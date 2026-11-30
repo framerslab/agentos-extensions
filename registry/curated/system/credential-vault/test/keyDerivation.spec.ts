@@ -114,6 +114,35 @@ describe('key derivation', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('calls a host getSecret with its receiver', () => {
+    delete process.env.CREDENTIAL_VAULT_PASSPHRASE;
+    const warn = vi.fn();
+    const host = {
+      store: new Map([['credential-vault.passphrase', 'host passphrase']]),
+      getSecret(id: string) {
+        return this.store.get(id);
+      },
+      logger: { warn },
+    };
+
+    expect(() => createExtensionPack(host)).not.toThrow();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('treats a host getSecret that throws as no passphrase configured', () => {
+    delete process.env.CREDENTIAL_VAULT_PASSPHRASE;
+    const warn = vi.fn();
+    const pack = createExtensionPack({
+      getSecret: () => {
+        throw new Error('unknown secret id');
+      },
+      logger: { warn },
+    });
+
+    expect(pack.name).toBe('@framers/agentos-ext-credential-vault');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   it('does not warn when a passphrase is configured', () => {
     const warn = vi.fn();
     createExtensionPack({ options: { passphrase: 'configured passphrase' }, logger: { warn } });
