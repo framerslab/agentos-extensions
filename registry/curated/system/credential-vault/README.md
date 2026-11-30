@@ -36,7 +36,7 @@ const agentos = await AgentOS.create({
 | `passphrase` | `credential-vault.passphrase` | `CREDENTIAL_VAULT_PASSPHRASE` | Recommended | None: a random key for the process, with a warning |
 | `secrets` | None | None | No | Context `secrets`, then `{}` |
 
-Passphrase resolution checks `options.passphrase`, the selected secrets map's `credential-vault.passphrase`, the host's `getSecret('credential-vault.passphrase')`, and `CREDENTIAL_VAULT_PASSPHRASE`, in that order. `options.secrets` takes precedence over context `secrets`; the maps are not merged. An empty or whitespace-only value counts as not configured.
+Passphrase resolution checks `options.passphrase`, the selected secrets map's `credential-vault.passphrase`, the host's `getSecret('credential-vault.passphrase')`, and `CREDENTIAL_VAULT_PASSPHRASE`, in that order. `options.secrets` takes precedence over context `secrets`; the maps are not merged. An empty or whitespace-only value counts as not configured, and so does a `getSecret` call that throws.
 
 There is no default passphrase. With none configured, the vault encrypts with a random key made for the process and warns once: through the host's `logger.warn` when the context carries a logger, otherwise as a Node.js process warning with the code `AGENTOS_CREDENTIAL_VAULT_NO_PASSPHRASE`. The vault keeps credentials in memory only, so this changes nothing a restart would have kept.
 

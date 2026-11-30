@@ -46,14 +46,29 @@ function configured(value: unknown): string | undefined {
 function resolvePassphrase(
   opts: CredentialVaultOptions,
   secrets: Record<string, string>,
-  getSecret?: (secretId: string) => string | undefined,
+  context: ExtensionContext,
 ): string | undefined {
   return (
     configured(opts.passphrase) ??
     configured(secrets[PASSPHRASE_SECRET_ID]) ??
-    configured(getSecret?.(PASSPHRASE_SECRET_ID)) ??
+    configured(hostSecret(context)) ??
     configured(process.env.CREDENTIAL_VAULT_PASSPHRASE)
   );
+}
+
+/**
+ * The passphrase from the host's secret lookup. getSecret is called as a method of the context, so
+ * a host whose lookup reads its own state keeps its receiver. A lookup that throws (some hosts throw
+ * for an unknown secret id) counts as no passphrase from the host: resolution goes on to
+ * CREDENTIAL_VAULT_PASSPHRASE, and the pack warns when that is unset too.
+ */
+function hostSecret(context: ExtensionContext): string | undefined {
+  if (typeof context.getSecret !== 'function') return undefined;
+  try {
+    return context.getSecret(PASSPHRASE_SECRET_ID);
+  } catch {
+    return undefined;
+  }
 }
 
 let warnedWithoutLogger = false;
@@ -100,7 +115,7 @@ export interface ExtensionPack {
 export function createExtensionPack(context: ExtensionContext): ExtensionPack {
   const opts = (context.options ?? {}) as CredentialVaultOptions;
   const secrets = opts.secrets ?? context.secrets ?? {};
-  let passphrase = resolvePassphrase(opts, secrets, context.getSecret);
+  let passphrase = resolvePassphrase(opts, secrets, context);
   if (passphrase === undefined) {
     // No public default: a random passphrase for this process, and a warning saying so.
     passphrase = crypto.randomBytes(32).toString('hex');
