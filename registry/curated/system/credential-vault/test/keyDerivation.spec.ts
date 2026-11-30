@@ -144,6 +144,7 @@ describe('key derivation', () => {
   });
 
   it('does not warn when a passphrase is configured', () => {
+    delete process.env.CREDENTIAL_VAULT_PASSPHRASE;
     const warn = vi.fn();
     createExtensionPack({ options: { passphrase: 'configured passphrase' }, logger: { warn } });
     createExtensionPack({ secrets: { 'credential-vault.passphrase': 'configured passphrase' }, logger: { warn } });
