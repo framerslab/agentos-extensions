@@ -49,8 +49,12 @@ export class CredentialVaultService {
   private running = false;
 
   constructor(passphrase: string) {
-    // Derive a 256-bit key from the passphrase using scrypt
-    this.masterKey = crypto.scryptSync(passphrase, 'agentos-credential-vault-salt', 32);
+    // Derive a 256-bit key from the passphrase with scrypt and a salt drawn at random for this
+    // vault. The salt and the key never leave process memory, so no two vaults share a key, not
+    // even two configured with the same passphrase, and ciphertext copied out of one vault does
+    // not decrypt in another. Export and import carry plaintext, so nothing depends on the salt.
+    const salt = crypto.randomBytes(16);
+    this.masterKey = crypto.scryptSync(passphrase, salt, 32);
   }
 
   async initialize(): Promise<void> {

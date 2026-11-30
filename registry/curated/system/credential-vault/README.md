@@ -33,10 +33,12 @@ const agentos = await AgentOS.create({
 
 | Option | Secret id | Environment variable | Required | Default |
 | --- | --- | --- | --- | --- |
-| `passphrase` | `credential-vault.passphrase` | `CREDENTIAL_VAULT_PASSPHRASE` | No | `agentos-default-vault-passphrase` |
+| `passphrase` | `credential-vault.passphrase` | `CREDENTIAL_VAULT_PASSPHRASE` | No | None: a random passphrase for the process, with a warning |
 | `secrets` | None | None | No | Context `secrets`, then `{}` |
 
-Passphrase resolution checks `options.passphrase`, the selected secrets map's `credential-vault.passphrase`, and `CREDENTIAL_VAULT_PASSPHRASE`, then uses the default. `options.secrets` takes precedence over context `secrets`; the maps are not merged. Resolution uses nullish coalescing, so an empty string passphrase is accepted.
+Passphrase resolution checks `options.passphrase`, the selected secrets map's `credential-vault.passphrase`, the host's `getSecret('credential-vault.passphrase')`, and `CREDENTIAL_VAULT_PASSPHRASE`, in that order. `options.secrets` takes precedence over context `secrets`; the maps are not merged. An empty or whitespace-only value counts as not configured, and so does a `getSecret` call that throws or returns a promise (the lookup is synchronous).
+
+There is no default passphrase. With none configured, the vault uses a random passphrase made for the process and warns once. The warning goes through the host's `logger.warn` when the context carries one; otherwise, or when that `warn` throws, it is a Node.js process warning with the code `AGENTOS_CREDENTIAL_VAULT_NO_PASSPHRASE`, once per process. The key is random per vault either way (see Notes), and the vault keeps credentials in memory only.
 
 ## Tools
 
@@ -87,7 +89,7 @@ Passphrase resolution checks `options.passphrase`, the selected secrets map's `c
 ## Notes
 
 - Activation initializes the vault. Before activation and after deactivation, tools return `success: false` with "CredentialVaultService not initialized". Deactivation clears stored credentials.
-- The passphrase derives the encryption key through `scryptSync` with the fixed salt `agentos-credential-vault-salt`. Each stored value uses a random initialization vector. Missing passphrase configuration uses the default shown above.
+- The passphrase derives the encryption key through `scryptSync` with a random 16-byte salt drawn for each vault. The salt and the key stay in process memory, so no two vaults share a key, including two configured with the same passphrase, and ciphertext copied out of one vault does not decrypt in another. Each stored value uses a random initialization vector.
 - Setting or importing an existing platform and key overwrites its value, preserves `createdAt`, and updates `updatedAt`.
 - `credentialsGet` returns the plaintext value in `data.value`. A missing credential returns `success: false`. Listing returns masked values and timestamps sorted by platform and key; masked values can reveal a prefix.
 - `credentialsRotate` requires an existing credential and stores `refreshToken` as its new value. It returns `rotatedAt` in its result but does not write that timestamp to the stored entry. It makes no external token refresh request.
