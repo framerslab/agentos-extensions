@@ -33,12 +33,12 @@ const agentos = await AgentOS.create({
 
 | Option | Secret id | Environment variable | Required | Default |
 | --- | --- | --- | --- | --- |
-| `passphrase` | `credential-vault.passphrase` | `CREDENTIAL_VAULT_PASSPHRASE` | Recommended | None: a random key for the process, with a warning |
+| `passphrase` | `credential-vault.passphrase` | `CREDENTIAL_VAULT_PASSPHRASE` | No | None: a random passphrase for the process, with a warning |
 | `secrets` | None | None | No | Context `secrets`, then `{}` |
 
-Passphrase resolution checks `options.passphrase`, the selected secrets map's `credential-vault.passphrase`, the host's `getSecret('credential-vault.passphrase')`, and `CREDENTIAL_VAULT_PASSPHRASE`, in that order. `options.secrets` takes precedence over context `secrets`; the maps are not merged. An empty or whitespace-only value counts as not configured, and so does a `getSecret` call that throws.
+Passphrase resolution checks `options.passphrase`, the selected secrets map's `credential-vault.passphrase`, the host's `getSecret('credential-vault.passphrase')`, and `CREDENTIAL_VAULT_PASSPHRASE`, in that order. `options.secrets` takes precedence over context `secrets`; the maps are not merged. An empty or whitespace-only value counts as not configured, and so does a `getSecret` call that throws or returns a promise (the lookup is synchronous).
 
-There is no default passphrase. With none configured, the vault encrypts with a random key made for the process and warns once: through the host's `logger.warn` when the context carries a logger, otherwise as a Node.js process warning with the code `AGENTOS_CREDENTIAL_VAULT_NO_PASSPHRASE`. The vault keeps credentials in memory only, so this changes nothing a restart would have kept.
+There is no default passphrase. With none configured, the vault uses a random passphrase made for the process and warns once. The warning goes through the host's `logger.warn` when the context carries one; otherwise, or when that `warn` throws, it is a Node.js process warning with the code `AGENTOS_CREDENTIAL_VAULT_NO_PASSPHRASE`, once per process. The key is random per vault either way (see Notes), and the vault keeps credentials in memory only.
 
 ## Tools
 

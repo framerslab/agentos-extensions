@@ -34,8 +34,8 @@ const PASSPHRASE_SECRET_ID = 'credential-vault.passphrase';
 
 const NO_PASSPHRASE_WARNING =
   'credential-vault: no passphrase is configured (options.passphrase, the ' +
-  `${PASSPHRASE_SECRET_ID} secret, or CREDENTIAL_VAULT_PASSPHRASE). The vault encrypts with a ` +
-  'random key made for this process, so stored credentials do not survive a restart.';
+  `${PASSPHRASE_SECRET_ID} secret, or CREDENTIAL_VAULT_PASSPHRASE), so the vault uses a random ` +
+  'one for this process. Its key is random per vault either way, and it keeps credentials in memory only.';
 
 /** A passphrase counts as configured only when it is a string with something besides whitespace. */
 function configured(value: unknown): string | undefined {
@@ -65,7 +65,14 @@ function resolvePassphrase(
 function hostSecret(context: ExtensionContext): string | undefined {
   if (typeof context.getSecret !== 'function') return undefined;
   try {
-    return context.getSecret(PASSPHRASE_SECRET_ID);
+    const value: unknown = context.getSecret(PASSPHRASE_SECRET_ID);
+    if (value && typeof (value as PromiseLike<unknown>).then === 'function') {
+      // The lookup is synchronous by contract. A promise counts as no passphrase, and its
+      // rejection is handled here so it cannot end the process as an unhandled rejection.
+      (value as PromiseLike<unknown>).then(undefined, () => undefined);
+      return undefined;
+    }
+    return value as string | undefined;
   } catch {
     return undefined;
   }
@@ -79,8 +86,13 @@ let warnedWithoutLogger = false;
  */
 function warnNoPassphrase(logger?: ExtensionContext['logger']): void {
   if (logger && typeof logger.warn === 'function') {
-    logger.warn(NO_PASSPHRASE_WARNING);
-    return;
+    try {
+      logger.warn(NO_PASSPHRASE_WARNING);
+      return;
+    } catch {
+      // A logger that throws (closed, misconfigured) must not stop the pack; the process warning
+      // below says it instead.
+    }
   }
   if (warnedWithoutLogger) return;
   warnedWithoutLogger = true;
@@ -96,8 +108,8 @@ export interface ExtensionContext {
   secrets?: Record<string, string>;
   /** The host's secret lookup (AgentOS `ExtensionPackContext.getSecret`). */
   getSecret?: (secretId: string) => string | undefined;
-  /** The host's logger (AgentOS `ExtensionPackContext.logger`). */
-  logger?: { warn: (message: string, ...meta: unknown[]) => void };
+  /** The host's logger (AgentOS `ExtensionPackContext.logger`); only its `warn` is used. */
+  logger?: { warn?(message: string, ...meta: any[]): void };
 }
 
 export interface ExtensionPack {
