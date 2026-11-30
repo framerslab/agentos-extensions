@@ -89,7 +89,7 @@ There is no default passphrase. With none configured, the vault uses a random pa
 ## Notes
 
 - Activation initializes the vault. Before activation and after deactivation, tools return `success: false` with "CredentialVaultService not initialized". Deactivation clears stored credentials.
-- The passphrase derives the encryption key through `scryptSync` with a random 16-byte salt drawn for each vault. The salt and the key stay in process memory, so no two vaults share a key, including two configured with the same passphrase, and ciphertext copied out of one vault does not decrypt in another. Each stored value uses a random initialization vector.
+- The passphrase derives the encryption key through `scryptSync` with a random 16-byte salt drawn for each vault. The salt is used once to derive the key and is not kept, and the key stays in process memory. The same passphrase therefore no longer gives two vaults the same key, and ciphertext copied out of one vault does not decrypt in another. Each stored value uses a random initialization vector.
 - Setting or importing an existing platform and key overwrites its value, preserves `createdAt`, and updates `updatedAt`.
 - `credentialsGet` returns the plaintext value in `data.value`. A missing credential returns `success: false`. Listing returns masked values and timestamps sorted by platform and key; masked values can reveal a prefix.
 - `credentialsRotate` requires an existing credential and stores `refreshToken` as its new value. It returns `rotatedAt` in its result but does not write that timestamp to the stored entry. It makes no external token refresh request.
