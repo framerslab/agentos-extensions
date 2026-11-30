@@ -8,6 +8,7 @@
  * @module @framers/agentos-ext-credential-vault
  */
 
+import * as crypto from 'crypto';
 import { CredentialVaultService } from './CredentialVaultService.js';
 import { CredentialsSetTool } from './tools/set.js';
 import { CredentialsGetTool } from './tools/get.js';
@@ -29,13 +30,46 @@ export interface CredentialVaultOptions {
 // Secret Resolution
 // ---------------------------------------------------------------------------
 
-function resolvePassphrase(opts: CredentialVaultOptions, secrets: Record<string, string>): string {
+const PASSPHRASE_SECRET_ID = 'credential-vault.passphrase';
+
+const NO_PASSPHRASE_WARNING =
+  'credential-vault: no passphrase is configured (options.passphrase, the ' +
+  `${PASSPHRASE_SECRET_ID} secret, or CREDENTIAL_VAULT_PASSPHRASE). The vault encrypts with a ` +
+  'random key made for this process, so stored credentials do not survive a restart.';
+
+/** A passphrase counts as configured only when it is a string with something besides whitespace. */
+function configured(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/** The configured passphrase, or undefined when none is configured. There is no default passphrase. */
+function resolvePassphrase(
+  opts: CredentialVaultOptions,
+  secrets: Record<string, string>,
+  getSecret?: (secretId: string) => string | undefined,
+): string | undefined {
   return (
-    opts.passphrase ??
-    secrets['credential-vault.passphrase'] ??
-    process.env.CREDENTIAL_VAULT_PASSPHRASE ??
-    'agentos-default-vault-passphrase'
+    configured(opts.passphrase) ??
+    configured(secrets[PASSPHRASE_SECRET_ID]) ??
+    configured(getSecret?.(PASSPHRASE_SECRET_ID)) ??
+    configured(process.env.CREDENTIAL_VAULT_PASSPHRASE)
   );
+}
+
+let warnedWithoutLogger = false;
+
+/**
+ * Says once that the vault runs without a configured passphrase: through the host's logger when
+ * the host passes one (once per pack), otherwise as a Node.js process warning (once per process).
+ */
+function warnNoPassphrase(logger?: ExtensionContext['logger']): void {
+  if (logger && typeof logger.warn === 'function') {
+    logger.warn(NO_PASSPHRASE_WARNING);
+    return;
+  }
+  if (warnedWithoutLogger) return;
+  warnedWithoutLogger = true;
+  process.emitWarning(NO_PASSPHRASE_WARNING, { code: 'AGENTOS_CREDENTIAL_VAULT_NO_PASSPHRASE' });
 }
 
 // ---------------------------------------------------------------------------
@@ -45,6 +79,10 @@ function resolvePassphrase(opts: CredentialVaultOptions, secrets: Record<string,
 export interface ExtensionContext {
   options?: Record<string, unknown>;
   secrets?: Record<string, string>;
+  /** The host's secret lookup (AgentOS `ExtensionPackContext.getSecret`). */
+  getSecret?: (secretId: string) => string | undefined;
+  /** The host's logger (AgentOS `ExtensionPackContext.logger`). */
+  logger?: { warn: (message: string, ...meta: unknown[]) => void };
 }
 
 export interface ExtensionPack {
@@ -62,7 +100,12 @@ export interface ExtensionPack {
 export function createExtensionPack(context: ExtensionContext): ExtensionPack {
   const opts = (context.options ?? {}) as CredentialVaultOptions;
   const secrets = opts.secrets ?? context.secrets ?? {};
-  const passphrase = resolvePassphrase(opts, secrets);
+  let passphrase = resolvePassphrase(opts, secrets, context.getSecret);
+  if (passphrase === undefined) {
+    // No public default: a random passphrase for this process, and a warning saying so.
+    passphrase = crypto.randomBytes(32).toString('hex');
+    warnNoPassphrase(context.logger);
+  }
 
   const service = new CredentialVaultService(passphrase);
 

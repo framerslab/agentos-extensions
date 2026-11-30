@@ -117,10 +117,27 @@ describe('Credential Vault – createExtensionPack', () => {
     p.onDeactivate?.();
   });
 
-  it('should fall back to default passphrase when none is provided', () => {
-    const ctx: ExtensionContext = {};
-    const p = createExtensionPack(ctx);
-    expect(p.name).toBe('@framers/agentos-ext-credential-vault');
-    p.onDeactivate?.();
+  it('should use a random key and warn when no passphrase is provided', async () => {
+    const saved = process.env.CREDENTIAL_VAULT_PASSPHRASE;
+    delete process.env.CREDENTIAL_VAULT_PASSPHRASE;
+    try {
+      const warn = vi.fn();
+      const p = createExtensionPack({ logger: { warn } } as ExtensionContext);
+      expect(p.name).toBe('@framers/agentos-ext-credential-vault');
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      // The vault still works for the life of the process.
+      await p.onActivate!();
+      const setTool = p.descriptors.find((d) => d.id === 'credentialsSet')!.payload as any;
+      const getTool = p.descriptors.find((d) => d.id === 'credentialsGet')!.payload as any;
+      await setTool.execute({ platform: 'test', key: 'apiKey', value: 'secret123' });
+      const got = await getTool.execute({ platform: 'test', key: 'apiKey' });
+      expect(got.success).toBe(true);
+      expect(got.data.value).toBe('secret123');
+      await p.onDeactivate?.();
+    } finally {
+      if (saved === undefined) delete process.env.CREDENTIAL_VAULT_PASSPHRASE;
+      else process.env.CREDENTIAL_VAULT_PASSPHRASE = saved;
+    }
   });
 });
