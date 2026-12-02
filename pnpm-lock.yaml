@@ -16,7 +16,7 @@ importers:
         version: 0.13.35
       masto:
         specifier: ^8.0.0
-        version: 8.0.0
+        version: 8.0.1
       typedoc:
         specifier: ^0.28.19
         version: 0.28.20(typescript@6.0.3)
@@ -336,7 +336,7 @@ importers:
     dependencies:
       masto:
         specifier: ^8.0.0
-        version: 8.0.0
+        version: 8.0.1
     devDependencies:
       '@framers/agentos':
         specifier: ^0.21.5
@@ -7906,8 +7906,8 @@ packages:
     engines: {node: '>= 18'}
     hasBin: true
 
-  masto@8.0.0:
-    resolution: {integrity: sha512-S5fD1qmw4tUjCWWJ1/UN1te2l6Sf0rZZY4SfGS6WgLcmPv3T2ygGO/Dd2LjHeiaQpxZgSk17beeMDDs4VtPh7w==}
+  masto@8.0.1:
+    resolution: {integrity: sha512-Gdg1QAA7qinl9i3Lft0TwgK2EWkhfRhN58rXXGeNdiuFB4otnREFUZ9T3mwTzBN9iV3fcEK7LdWP3vx9Pgjpew==}
     engines: {node: '>=22.0.0'}
 
   matcher@3.0.0:
@@ -17034,7 +17034,7 @@ snapshots:
 
   marked@15.0.12: {}
 
-  masto@8.0.0:
+  masto@8.0.1:
     dependencies:
       change-case: 5.4.4
       events-to-async: 2.0.2
