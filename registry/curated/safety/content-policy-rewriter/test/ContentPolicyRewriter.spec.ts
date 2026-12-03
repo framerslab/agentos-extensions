@@ -1,8 +1,41 @@
 // @ts-nocheck
 import { describe, it, expect, vi } from 'vitest';
+import { createContentPolicyRewriter } from '../src/index.js';
 import { ContentPolicyRewriterGuardrail } from '../src/ContentPolicyRewriterGuardrail.js';
 
 describe('ContentPolicyRewriterGuardrail', () => {
+  it('classifies final output through the current OpenRouter Haiku model', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: '{"violations":[]}' }, finish_reason: 'stop' }],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('OPENAI_API_KEY', '');
+    vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter-key');
+
+    try {
+      const pack = createContentPolicyRewriter({ categories: { profanity: { enabled: true } } });
+      await expect(pack.descriptors[0].payload.evaluateOutput({
+        chunk: { type: 'FINAL_RESPONSE', finalResponseText: 'Everything is fine.' },
+      })).resolves.toBeNull();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, request] = fetchMock.mock.calls[0];
+      const body = JSON.parse(request.body);
+      expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+      expect(body).toMatchObject({
+        model: 'anthropic/claude-haiku-5.5',
+        reasoning: { effort: 'low' },
+      });
+      expect(body).not.toHaveProperty('temperature');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('has correct guardrail config', () => {
     const g = new ContentPolicyRewriterGuardrail({
       llmInvoker: vi.fn(),
