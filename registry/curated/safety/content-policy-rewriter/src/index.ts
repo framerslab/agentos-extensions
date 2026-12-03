@@ -67,7 +67,9 @@ function createDefaultInvoker(config: ContentPolicyRewriterConfig): LlmInvoker {
 
     const isOpenRouter = !process.env.OPENAI_API_KEY && !!process.env.OPENROUTER_API_KEY;
     const baseUrl = isOpenRouter ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
-    const model = config.llm?.model ?? (isOpenRouter ? 'anthropic/claude-haiku-4-5-20251001' : 'gpt-4o-mini');
+    const model = config.llm?.model ?? (isOpenRouter ? 'anthropic/claude-haiku-5.5' : 'gpt-4o-mini');
+
+    const isClaude55 = isOpenRouter && /^anthropic\/claude-(haiku|sonnet|opus)-5\.5(?::|$)/.test(model);
 
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -83,12 +85,16 @@ function createDefaultInvoker(config: ContentPolicyRewriterConfig): LlmInvoker {
           { role: 'user', content: userPrompt },
         ],
         max_tokens: 2048,
-        temperature: 0.1,
+        ...(isClaude55 ? { reasoning: { effort: 'low' } } : { temperature: 0.1 }),
       }),
     });
 
     if (!res.ok) throw new Error(`LLM API returned ${res.status}`);
     const data = (await res.json()) as any;
-    return data.choices?.[0]?.message?.content ?? '';
+    const choice = data.choices?.[0];
+    if (choice?.finish_reason === 'content_filter' || choice?.finish_reason === 'refusal' || choice?.message?.refusal) {
+      throw new Error('LLM refused the content policy request');
+    }
+    return choice?.message?.content ?? '';
   };
 }
