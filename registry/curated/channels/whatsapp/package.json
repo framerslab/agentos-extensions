@@ -30,11 +30,12 @@
   ],
   "peerDependencies": {
     "@framers/agentos": ">=0.10.40",
-    "@whiskeysockets/baileys": ">=6.0.0"
+    "@whiskeysockets/baileys": ">=6.7.22"
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",
     "@types/node": "^20.0.0",
+    "@whiskeysockets/baileys": "6.7.24",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   },

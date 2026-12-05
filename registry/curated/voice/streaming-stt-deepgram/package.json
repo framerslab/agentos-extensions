@@ -28,7 +28,7 @@
     "@framers/agentos": ">=0.10.40"
   },
   "dependencies": {
-    "ws": "^8.17.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@framers/agentos": "^0.21.5",
