@@ -33,7 +33,7 @@ describe('password hashes written by earlier bcrypt releases', () => {
   });
 
   it.each(STORED_HASHES)('refuses a different password for the stored hash of %s', async (password, hash) => {
-    await expect(auth.verifyPassword(`${password}x`, hash)).resolves.toBe(false);
+    await expect(auth.verifyPassword(`x${password.slice(1)}`, hash)).resolves.toBe(false);
   });
 
   it('writes new hashes in the $2b$ format at the configured cost, which verify', async () => {
