@@ -259,7 +259,9 @@ export class TelegramBotService {
       return this.bot!.sendPhoto(chatId, photo, {
         caption: options.caption,
         parse_mode: options.parseMode || this.config.defaultParseMode,
-        reply_to_message_id: options.replyToMessageId
+        reply_parameters: options.replyToMessageId === undefined
+          ? undefined
+          : { message_id: options.replyToMessageId }
       });
     });
   }
@@ -294,7 +296,9 @@ export class TelegramBotService {
       const sendOptions: any = {
         caption: options.caption,
         parse_mode: options.parseMode || this.config.defaultParseMode,
-        reply_to_message_id: options.replyToMessageId
+        reply_parameters: options.replyToMessageId === undefined
+          ? undefined
+          : { message_id: options.replyToMessageId }
       };
       
       if (options.filename && Buffer.isBuffer(document)) {

@@ -375,3 +375,8 @@ test('no pack depends on a package that has no patched release', () => {
   }
   assert.deepEqual(problems, []);
 });
+
+test('the WhatsApp pack excludes the vulnerable Baileys release above its peer floor', () => {
+  const whatsapp = JSON.parse(fs.readFileSync(path.join(root, 'registry/curated/channels/whatsapp/package.json'), 'utf8'));
+  assert.equal(whatsapp.peerDependencies['@whiskeysockets/baileys'], '>=6.7.22 <6.17.16 || >=6.17.17');
+});

@@ -96,6 +96,9 @@ jobs:
       - name: The bump's lockfile integrity check
         run: node --test .github/scripts/check-lockfile-integrity.test.mjs
 
+      - name: Check committed dependency resolutions
+        run: node --test scripts/__tests__/patched-dependencies.test.mjs
+
       - name: Resolve published source-store peer floor
         # Pins the @framers/agentos override and the account-sources peer floor to the newest release tag
         # (v<x.y.z>) reachable from the core checkout's head, or, while npm does not serve it yet (the minutes

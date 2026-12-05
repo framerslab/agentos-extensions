@@ -14,6 +14,7 @@ Bidirectional WhatsApp messaging for AgentOS via Baileys.
 - Channels stay opt-in because they can connect, poll, or receive webhooks.
 - Enable it through `createCuratedManifest({ channels: ['whatsapp'] })` or a custom extension manifest.
 - Session bootstrap is transport-specific, so hosts should treat this adapter as an explicitly configured integration.
+- The Baileys peer range starts at `6.7.22` and excludes the affected `6.17.16` release.
 
 ## Required Secrets
 
