@@ -142,10 +142,11 @@ These advisories have no fix the workspace can take, and the test has no row for
 | --- | --- | --- |
 | `tar` below 8 | `@framers/agentos` and the safety packs' optional `@huggingface/transformers` 3, which pins `onnxruntime-node` 1.21.0 | tar 8 replaces the API that `onnxruntime-node` 1.21 calls; the move is a major release of `@huggingface/transformers`, made in agentos |
 | `request`, and `uuid` 3 under it | `snoowrap` (reddit), `plivo` (voice-plivo), `@vector-im/matrix-bot-sdk` 0.8 (matrix), `opentimestamps` (anchor-providers, an optional peer) | request has no patched release, and it imports `uuid/v4`, which no patched uuid has. Snoowrap, plivo and opentimestamps still depend on request. Matrix-bot-sdk drops it from 0.12, which requires Node 24. |
-| `zod` 3 | Browser protocol and Bluesky dependencies | The affected Zod 3 line has no patched release for [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). The parent packages need to support Zod 4 before a workspace pin can move these copies. |
+| `zod` 3 | `@atproto` (bluesky) and Bot Framework (teams) | The affected Zod 3 line has no patched release for [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). The parent packages need to support Zod 4 before a workspace pin can move these copies. |
 | `stream-json` below 3.6 | `jayson` 4 under `@solana/web3.js` 1 (wallet, anchor-providers) | `@solana/web3.js` 1 pins `jayson` 4, which calls stream-json 1 |
 | `bigint-buffer` | `@solana/buffer-layout-utils` under `@solana/spl-token` 0.3 (wallet) | no patched release |
 | `elliptic` | `bitcore-lib` under `opentimestamps` (anchor-providers) | no patched release |
+| `glob` 7 | older `archiver-utils` and `rimraf` dependencies | The affected version under [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) has no patch on the 7.x line. Its callers use the callback API. |
 | `minimatch` 10 | `typedoc` 0.28, a dev dependency | minimatch 11 removes `Minimatch#matchOne`, which typedoc calls |
 
 ## Maintainers

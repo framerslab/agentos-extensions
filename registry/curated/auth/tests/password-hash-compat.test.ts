@@ -4,10 +4,9 @@
  *
  * The adapter hashes with bcrypt's `$2b$` format. Hashes written by earlier releases of
  * this pack (bcrypt 5) and by other bcrypt implementations (`$2a$`) must keep verifying
- * after the library moves to a new major. The fixed vectors below are the ones bcrypt's own
- * test suite pins in both 5.1.1 and 6.0.0 (test/implementation.test.js and
- * test/sync.test.js); the `$2b$` rows are the same hashes with the `b` minor version, which
- * bcrypt computes identically for passwords shorter than 72 bytes.
+ * after the library moves to a new major. The expected hashes come from bcrypt 5.1.1's
+ * test/implementation.test.js and test/sync.test.js, including `$2b$` values that
+ * its hashSync tests produce.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -21,8 +20,8 @@ const STORED_HASHES: ReadonlyArray<readonly [string, string]> = [
     '$2a$05$abcdefghijklmnopqrstuu5s2v8.iXieOjg/.AySBTTZIIVFJeBui',
   ],
   ['envy1362987212538', '$2a$10$XOPbrlUPQdwdJUpSrIF6X.LbE14qsMmKGhM1A8W9iqaG3vv1BD7WC'],
-  ['U*U', '$2b$05$CCCCCCCCCCCCCCCCCCCCC.E5YPO9kmyuRGyh0XouQYb4YMJKvyOeW'],
-  ['envy1362987212538', '$2b$10$XOPbrlUPQdwdJUpSrIF6X.LbE14qsMmKGhM1A8W9iqaG3vv1BD7WC'],
+  ['0'.repeat(72), '$2b$05$CCCCCCCCCCCCCCCCCCCCC.6.O1dLNbjod2uo0DVcW.jHucKbPDdHS'],
+  ['ἓν οἶδα ὅτι οὐδὲν οἶδα', '$2b$12$LeHKWR2bmrazi/6P22JpauX5my/eKwwKpWqL7L5iEByBnxNc76FRW'],
 ];
 
 describe('password hashes written by earlier bcrypt releases', () => {
