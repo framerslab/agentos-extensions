@@ -75,6 +75,8 @@ const PATCHED_ADVISORIES = [
   ['body-parser', 'GHSA-27r3-jxmh-p828', ['>= 2.0.0, < 2.4.0', '< 1.20.9']],
   ['body-parser', 'GHSA-v422-hmwv-36x6', ['< 1.20.6', '>= 2.0.0, < 2.3.0']],
   ['cross-spawn', 'GHSA-ghv9-86vm-4v8m', ['>= 7.0.0, < 7.1.0', '< 6.0.7']],
+  ['cross-spawn', 'GHSA-m6qr-m48x-3xhh', ['>= 7.0.4, < 7.1.0']],
+  ['cross-spawn', 'GHSA-w3gc-668g-rf8f', ['>= 7.0.0, < 7.1.1']],
   ['fast-xml-parser', 'GHSA-7cfw-w2rf-f3jc', ['<= 5.12.0']],
   ['file-type', 'GHSA-5v7r-6r5c-r473', ['>= 13.0.0, < 21.3.1']],
   ['flatted', 'GHSA-25h7-pfq9-p65f', ['< 3.4.0']],
@@ -210,6 +212,7 @@ const PATCHED_ADVISORIES = [
   ['@whiskeysockets/baileys', 'GHSA-qvv5-jq5g-4cgg', ['< 6.7.22', '= 6.17.16', '>= 7.0.0-rc.1, < 7.0.0-rc12']],
   // bcrypt 5 installs through @mapbox/node-pre-gyp 1, which pins tar 6, and tar 6 has no patched release.
   ['bcrypt', 'tar 6 through @mapbox/node-pre-gyp', ['< 6.0.0']],
+  ['node-telegram-bot-api', 'request through the Telegram SDK', ['< 1.0.0']],
 ];
 
 /**
@@ -220,6 +223,7 @@ const PATCHED_ADVISORIES = [
 const PUBLISHED_FLOORS = [
   ['@whiskeysockets/baileys', '6.7.22', 'GHSA-qvv5-jq5g-4cgg'],
   ['bcrypt', '6.0.0', 'bcrypt 5 installs tar 6 through @mapbox/node-pre-gyp'],
+  ['node-telegram-bot-api', '1.0.0', '0.x depends on the legacy request transport'],
   ['nodemailer', '10.1.4', 'GHSA-85x2-q946-cp5h, GHSA-8c8m-p3m8-cjg8, GHSA-m943-m63m-w62w'],
   ['sigstore', '4.1.1', 'GHSA-52v5-jr5w-gjxr'],
   ['uuid', '11.1.1', 'GHSA-w5hq-g745-h8pq'],

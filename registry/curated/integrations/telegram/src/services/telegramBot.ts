@@ -4,7 +4,7 @@
  * Manages the Telegram bot connection and provides API methods
  */
 
-import TelegramBot from 'node-telegram-bot-api';
+import { TelegramBot, type CallbackQuery, type ChatFullInfo, type Message } from 'node-telegram-bot-api';
 
 /**
  * Configuration for the Telegram bot service
@@ -75,9 +75,10 @@ export class TelegramBotService {
     // Send-only mode: no polling, no webhook unless explicitly configured.
     // This avoids 409 Conflict errors when another process (Rabbithole,
     // another wunderland instance) is already polling the same bot token.
-    const options: TelegramBot.ConstructorOptions = {
+    const options = {
       polling: false,
       webHook: false,
+      request: { maxRetriesOn429: 0 },
     };
 
     this.bot = new TelegramBot(this.config.botToken, options);
@@ -206,9 +207,9 @@ export class TelegramBotService {
    * Sends a text message
    * 
    * @param {SendMessageOptions} options - Message options
-   * @returns {Promise<TelegramBot.Message>} Sent message
+   * @returns {Promise<Message>} Sent message
    */
-  async sendMessage(options: SendMessageOptions): Promise<TelegramBot.Message> {
+  async sendMessage(options: SendMessageOptions): Promise<Message> {
     if (!this.bot) {
       throw new Error('Bot not initialized. Call initialize() first.');
     }
@@ -220,7 +221,9 @@ export class TelegramBotService {
       
       return this.bot!.sendMessage(options.chatId, options.text, {
         parse_mode: options.parseMode || this.config.defaultParseMode,
-        reply_to_message_id: options.replyToMessageId,
+        reply_parameters: options.replyToMessageId === undefined
+          ? undefined
+          : { message_id: options.replyToMessageId },
         disable_notification: options.disableNotification,
         reply_markup: options.replyMarkup
       });
@@ -233,7 +236,7 @@ export class TelegramBotService {
    * @param {string | number} chatId - Chat ID
    * @param {string | Buffer} photo - Photo URL or buffer
    * @param {Object} options - Additional options
-   * @returns {Promise<TelegramBot.Message>} Sent message
+   * @returns {Promise<Message>} Sent message
    */
   async sendPhoto(
     chatId: string | number,
@@ -243,7 +246,7 @@ export class TelegramBotService {
       parseMode?: 'Markdown' | 'HTML';
       replyToMessageId?: number;
     } = {}
-  ): Promise<TelegramBot.Message> {
+  ): Promise<Message> {
     if (!this.bot) {
       throw new Error('Bot not initialized. Call initialize() first.');
     }
@@ -267,7 +270,7 @@ export class TelegramBotService {
    * @param {string | number} chatId - Chat ID
    * @param {string | Buffer} document - Document URL or buffer
    * @param {Object} options - Additional options
-   * @returns {Promise<TelegramBot.Message>} Sent message
+   * @returns {Promise<Message>} Sent message
    */
   async sendDocument(
     chatId: string | number,
@@ -278,7 +281,7 @@ export class TelegramBotService {
       replyToMessageId?: number;
       filename?: string;
     } = {}
-  ): Promise<TelegramBot.Message> {
+  ): Promise<Message> {
     if (!this.bot) {
       throw new Error('Bot not initialized. Call initialize() first.');
     }
@@ -309,9 +312,9 @@ export class TelegramBotService {
    * Gets chat information
    * 
    * @param {string | number} chatId - Chat ID
-   * @returns {Promise<TelegramBot.Chat>} Chat information
+   * @returns {Promise<ChatFullInfo>} Chat information
    */
-  async getChatInfo(chatId: string | number): Promise<TelegramBot.Chat> {
+  async getChatInfo(chatId: string | number): Promise<ChatFullInfo> {
     if (!this.bot) {
       throw new Error('Bot not initialized. Call initialize() first.');
     }
@@ -382,7 +385,7 @@ export class TelegramBotService {
    * @param {RegExp | string} pattern - Message pattern to match
    * @param {Function} handler - Handler function
    */
-  onMessage(pattern: RegExp | string, handler: (msg: TelegramBot.Message) => void): void {
+  onMessage(pattern: RegExp | string, handler: (msg: Message) => void): void {
     if (!this.bot) {
       throw new Error('Bot not initialized. Call initialize() first.');
     }
@@ -395,7 +398,7 @@ export class TelegramBotService {
    * 
    * @param {Function} handler - Handler function
    */
-  onCallbackQuery(handler: (query: TelegramBot.CallbackQuery) => void): void {
+  onCallbackQuery(handler: (query: CallbackQuery) => void): void {
     if (!this.bot) {
       throw new Error('Bot not initialized. Call initialize() first.');
     }

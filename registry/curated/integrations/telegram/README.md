@@ -2,6 +2,8 @@
 
 Professional Telegram Bot API integration for AgentOS agents.
 
+The bot service uses Node's built-in `fetch` to call the Telegram Bot API.
+
 ## Features
 
 - 📤 **Message Sending**: Text, photos, documents with formatting

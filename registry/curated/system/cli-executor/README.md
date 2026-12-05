@@ -149,6 +149,8 @@ const result = await gmi.executeTool('create_pdf', {
 
 Create an Excel (.xlsx) or CSV file from structured data.
 
+XLSX output preserves strings, numbers, booleans, and valid JavaScript dates. Missing values produce empty cells. Objects and arrays are written as JSON text.
+
 ```typescript
 // From headers + rows (2D array)
 const result = await gmi.executeTool('create_spreadsheet', {
