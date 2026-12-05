@@ -127,6 +127,16 @@ describe('CreateSpreadsheetTool', () => {
     expect(data[1]['Age']).toBe(25);
   });
 
+  it('round-trips text that shares a name with an object property', async () => {
+    const outPath = path.join(tmpDir, 'shared-text.xlsx');
+    const rows = [['constructor'], ['__proto__'], ['Alice']];
+
+    const result = await tool.execute({ path: outPath, headers: ['Label'], rows }, ctx);
+
+    expect(result.success).toBe(true);
+    expect((await readWorkbook(outPath)).rows).toEqual([['Label'], ...rows]);
+  });
+
   // ── XLSX from array of objects ─────────────────────────────────────────
 
   it('creates xlsx from array of objects (data param)', async () => {

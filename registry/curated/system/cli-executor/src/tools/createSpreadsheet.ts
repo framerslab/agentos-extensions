@@ -45,12 +45,12 @@ function parseMarkdownTable(markdown: string): { headers: string[]; rows: string
 }
 
 /**
- * Map one input value to a cell value that write-excel-file accepts: a string, a finite
- * number, a boolean or a Date stay as they are, a missing value is an empty cell, and any
+ * Map one input value to a cell value that ExcelJS accepts: a string, a finite
+ * number, a boolean or a Date stay as they are, missing or empty text is a blank cell, and any
  * other value (an object, an array, a bigint, NaN) is written as its text.
  */
 function toSpreadsheetCell(value: unknown): string | number | boolean | Date | null {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'string' || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
@@ -203,14 +203,13 @@ export class CreateSpreadsheetTool implements ITool {
         };
       }
 
-      // XLSX: one sheet, the header row first, written by write-excel-file.
-      const { default: writeExcelFile } = await import('write-excel-file/node');
-      const sheetData = [headers, ...rows].map((row) => row.map(toSpreadsheetCell));
-      const xlsxBuffer: Buffer = await writeExcelFile(sheetData, {
-        sheet: input.sheetName || 'Sheet1',
-        // A Date cell needs a number format; without one write-excel-file refuses the sheet.
-        dateFormat: 'yyyy-mm-dd hh:mm:ss',
-      }).toBuffer();
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet(input.sheetName || 'Sheet1');
+      for (const row of [headers, ...rows]) {
+        sheet.addRow(row.map(toSpreadsheetCell));
+      }
+      const xlsxBuffer = Buffer.from(await workbook.xlsx.writeBuffer({ useSharedStrings: false }));
       await writeFile(outPath, xlsxBuffer);
 
       return {
