@@ -44,6 +44,26 @@ function parseMarkdownTable(markdown: string): { headers: string[]; rows: string
   return { headers, rows };
 }
 
+/**
+ * Map one input value to a cell value that ExcelJS accepts: a string, a finite
+ * number, a boolean or a Date stay as they are, missing or empty text is a blank cell, and any
+ * other value (an object, an array, a bigint, NaN) is written as its text.
+ */
+function toSpreadsheetCell(value: unknown): string | number | boolean | Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
 export class CreateSpreadsheetTool implements ITool {
   public readonly id = 'cli-create-spreadsheet-v1';
   public readonly name = 'create_spreadsheet';
@@ -163,7 +183,7 @@ export class CreateSpreadsheetTool implements ITool {
       await mkdir(dirname(outPath), { recursive: true });
 
       if (format === 'csv') {
-        // Generate CSV without pulling in xlsx
+        // Generate CSV directly; no spreadsheet library is loaded for it
         const escapeCSV = (val: unknown): string => {
           const s = val === null || val === undefined ? '' : String(val);
           return s.includes(',') || s.includes('"') || s.includes('\n')
@@ -183,13 +203,13 @@ export class CreateSpreadsheetTool implements ITool {
         };
       }
 
-      // XLSX
-      const XLSX = await import('xlsx');
-      const wsData = [headers, ...rows];
-      const ws = XLSX.utils.aoa_to_sheet(wsData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, input.sheetName || 'Sheet1');
-      const xlsxBuffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+      const { default: ExcelJS } = await import('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet(input.sheetName || 'Sheet1');
+      for (const row of [headers, ...rows]) {
+        sheet.addRow(row.map(toSpreadsheetCell));
+      }
+      const xlsxBuffer = Buffer.from(await workbook.xlsx.writeBuffer({ useSharedStrings: false }));
       await writeFile(outPath, xlsxBuffer);
 
       return {

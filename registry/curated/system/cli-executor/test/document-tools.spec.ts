@@ -22,6 +22,63 @@ import { createExtensionPack } from '../src/index.js';
 /** Minimal ToolExecutionContext stub — none of the tools under test use it. */
 const ctx = {} as any;
 
+/** Decode the five XML entities a SpreadsheetML text node can carry. */
+function decodeXml(text: string): string {
+  return text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/**
+ * Open a written .xlsx file as the zip it is and read its first worksheet: the sheet's
+ * name from xl/workbook.xml, and each row's cells from xl/worksheets/sheet1.xml, with
+ * shared strings resolved, numbers as numbers and booleans as booleans. `records` maps
+ * every row after the first to an object keyed by the first row's text.
+ */
+async function readWorkbook(filePath: string): Promise<{
+  sheetName: string;
+  rows: Array<Array<string | number | boolean | null>>;
+  records: Array<Record<string, string | number | boolean | null>>;
+}> {
+  const JSZip = (await import('jszip')).default ?? (await import('jszip'));
+  const zip = await JSZip.loadAsync(await fs.readFile(filePath));
+  const workbookXml = await zip.file('xl/workbook.xml')!.async('string');
+  const sheetName = decodeXml(/<sheet\b[^>]*\bname="([^"]*)"/.exec(workbookXml)![1]);
+  const sharedXml = (await zip.file('xl/sharedStrings.xml')?.async('string')) ?? '';
+  const shared = [...sharedXml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((si) =>
+    decodeXml([...si[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')),
+  );
+  const sheetXml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+  const columnIndex = (ref: string): number =>
+    [...ref.replace(/\d+$/, '')].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+  const rows = [...sheetXml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map((row) => {
+    const cells: Array<string | number | boolean | null> = [];
+    for (const cell of row[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cell[1];
+      const ref = /\br="([A-Z]+\d+)"/.exec(attrs)![1];
+      const type = /\bt="([^"]*)"/.exec(attrs)?.[1];
+      const raw = /<v>([\s\S]*?)<\/v>/.exec(cell[2] ?? '')?.[1];
+      const inline = /<is>[\s\S]*?<t[^>]*>([\s\S]*?)<\/t>/.exec(cell[2] ?? '')?.[1];
+      let value: string | number | boolean | null = null;
+      if (type === 's' && raw !== undefined) value = shared[Number(raw)];
+      else if (type === 'inlineStr' && inline !== undefined) value = decodeXml(inline);
+      else if ((type === 'str' || type === 'e') && raw !== undefined) value = decodeXml(raw);
+      else if (type === 'b' && raw !== undefined) value = raw === '1';
+      else if (raw !== undefined) value = Number(raw);
+      cells[columnIndex(ref)] = value;
+    }
+    return Array.from(cells, (value) => (value === undefined ? null : value));
+  });
+  const [header = [], ...body] = rows;
+  const records = body.map((row) =>
+    Object.fromEntries(header.map((key, i) => [String(key), row[i] ?? null])),
+  );
+  return { sheetName, rows, records };
+}
+
 let tmpDir: string;
 
 beforeAll(async () => {
@@ -62,15 +119,22 @@ describe('CreateSpreadsheetTool', () => {
     expect(result.output!.rows).toBe(2);
     expect(result.output!.bytes).toBeGreaterThan(0);
 
-    // Verify the file exists and is a valid xlsx
-    const XLSX = await import('xlsx');
-    const buf = await fs.readFile(outPath);
-    const wb = XLSX.read(buf, { type: 'buffer' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+    // Verify the file is a workbook whose first sheet holds the header row and both rows
+    const { sheetName, records: data } = await readWorkbook(outPath);
+    expect(sheetName).toBe('Sheet1');
     expect(data).toHaveLength(2);
     expect(data[0]['Name']).toBe('Alice');
     expect(data[1]['Age']).toBe(25);
+  });
+
+  it('round-trips text that shares a name with an object property', async () => {
+    const outPath = path.join(tmpDir, 'shared-text.xlsx');
+    const rows = [['constructor'], ['__proto__'], ['Alice']];
+
+    const result = await tool.execute({ path: outPath, headers: ['Label'], rows }, ctx);
+
+    expect(result.success).toBe(true);
+    expect((await readWorkbook(outPath)).rows).toEqual([['Label'], ...rows]);
   });
 
   // ── XLSX from array of objects ─────────────────────────────────────────
@@ -91,11 +155,7 @@ describe('CreateSpreadsheetTool', () => {
     expect(result.success).toBe(true);
     expect(result.output!.rows).toBe(2);
 
-    const XLSX = await import('xlsx');
-    const buf = await fs.readFile(outPath);
-    const wb = XLSX.read(buf, { type: 'buffer' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+    const { records: data } = await readWorkbook(outPath);
     expect(data[0]['product']).toBe('Widget');
     expect(data[1]['price']).toBe(19.99);
   });
@@ -116,12 +176,39 @@ describe('CreateSpreadsheetTool', () => {
     expect(result.success).toBe(true);
     expect(result.output!.rows).toBe(2);
 
-    const XLSX = await import('xlsx');
-    const buf = await fs.readFile(outPath);
-    const wb = XLSX.read(buf, { type: 'buffer' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+    const { records: data } = await readWorkbook(outPath);
     expect(data[0]['City']).toBe('New York');
+  });
+
+  // ── XLSX sheet name, text escaping and cell types ─────────────────────
+
+  it('writes the sheet name and keeps markup characters, booleans, empty cells and objects', async () => {
+    const outPath = path.join(tmpDir, 'typed.xlsx');
+    const result = await tool.execute(
+      {
+        path: outPath,
+        sheetName: 'Q1 <Revenue> & Costs',
+        headers: ['Label', 'Paid', 'Note', 'Meta', 'When'],
+        rows: [
+          ['a < b & "c"', true, null, { region: 'EU' }, new Date(Date.UTC(2026, 0, 2, 12))],
+          ['=SUM(A1:A2)', false, undefined, [1, 2], ''],
+        ],
+      },
+      ctx,
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.output!.rows).toBe(2);
+    const { sheetName, rows } = await readWorkbook(outPath);
+    expect(sheetName).toBe('Q1 <Revenue> & Costs');
+    expect(rows[0]).toEqual(['Label', 'Paid', 'Note', 'Meta', 'When']);
+    expect(rows[1].slice(0, 4)).toEqual(['a < b & "c"', true, null, '{"region":"EU"}']);
+    // A Date is written as an Excel serial day number (2 January 2026 is day 46024).
+    expect(typeof rows[1][4]).toBe('number');
+    expect(Math.floor(rows[1][4] as number)).toBe(46024);
+    // Text that starts with "=" stays text: it is not written as a formula.
+    expect(rows[2].slice(0, 4)).toEqual(['=SUM(A1:A2)', false, null, '[1,2]']);
+    expect(rows[2][4] ?? null).toBeNull();
   });
 
   // ── CSV from headers + rows (auto-detected) ───────────────────────────

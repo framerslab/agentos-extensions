@@ -2,6 +2,8 @@
 
 Telegram Bot API communication tools for AgentOS agents.
 
+The bot service uses Node's built-in `fetch` to call the Telegram Bot API.
+
 ## What It Provides
 
 - `telegramSendMessage`
