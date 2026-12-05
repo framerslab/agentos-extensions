@@ -104,6 +104,8 @@ const PATCHED_ADVISORIES = [
   ['morgan', 'GHSA-4vj7-5mj6-jm8m', ['>= 1.2.0, <= 1.10.1']],
   ['morgan', 'GHSA-9f6g-j8ch-79g4', ['< 1.12.1']],
   ['morgan', 'GHSA-jxfw-x594-9x9m', ['< 1.12.0']],
+  ['mongoose', 'GHSA-25v4-hrwm-qj9f', ['>= 8.0.0, < 8.24.10']],
+  ['mongoose', 'GHSA-xfcm-rmv3-crmq', ['>= 8.5.0, < 8.24.10']],
   ['music-metadata', 'GHSA-53v6-4h7p-p4gj', ['< 11.16.0']],
   ['music-metadata', 'GHSA-5gfj-9q3v-qfp3', ['< 11.16.0']],
   ['music-metadata', 'GHSA-8j4c-6x6g-rq3j', ['<= 11.14.0']],
