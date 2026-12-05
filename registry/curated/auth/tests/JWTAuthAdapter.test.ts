@@ -3,7 +3,7 @@
  * @file Tests for JWTAuthAdapter
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { JWTAuthAdapter } from '../src/adapters/JWTAuthAdapter.js';
 
 describe('JWTAuthAdapter', () => {
@@ -95,12 +95,16 @@ describe('JWTAuthAdapter', () => {
   });
 
   describe('Token Refresh', () => {
+    afterEach(() => vi.useRealTimers());
+
     it('should refresh a token within refresh window', async () => {
-      // Create auth with short expiry for testing
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const issuedAt = Date.UTC(2026, 0, 1);
+      vi.setSystemTime(issuedAt);
       const shortAuth = new JWTAuthAdapter({
         jwtSecret: 'test-secret',
         jwtExpiresIn: '10s',
-        refreshWindow: 20, // 20 seconds
+        refreshWindow: 5,
         enableTokenRefresh: true,
       });
 
@@ -108,6 +112,8 @@ describe('JWTAuthAdapter', () => {
         email: 'test@example.com',
       });
 
+      await expect(shortAuth.refreshToken(originalToken)).resolves.toBeNull();
+      vi.setSystemTime(issuedAt + 6_000);
       const newToken = await shortAuth.refreshToken(originalToken);
 
       expect(newToken).toBeTruthy();
@@ -117,6 +123,7 @@ describe('JWTAuthAdapter', () => {
       const user = await shortAuth.validateToken(newToken!);
       expect(user?.id).toBe('user123');
       expect(user?.email).toBe('test@example.com');
+      expect(user?.metadata?.exp).toBe(issuedAt / 1000 + 16);
     });
 
     it('should not refresh when disabled', async () => {
