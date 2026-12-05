@@ -3,7 +3,7 @@
  * Telegram Bot service for managing bot instance and API calls
  */
 
-import TelegramBot from 'node-telegram-bot-api';
+import { TelegramBot } from 'node-telegram-bot-api';
 import { TelegramConfig } from '../config';
 
 /**
@@ -67,7 +67,8 @@ export class TelegramBotService {
     if (this.bot) return;
     
     this.bot = new TelegramBot(this.config.botToken, {
-      polling: false // We'll use webhook or manual polling
+      polling: false, // We'll use webhook or manual polling
+      request: { maxRetriesOn429: 0 }, // The service handles retries.
     });
     
     // Verify bot token is valid
@@ -97,7 +98,9 @@ export class TelegramBotService {
         return this.bot!.sendMessage(options.chatId, options.text, {
           parse_mode: parseMode,
           disable_notification: options.disableNotification,
-          reply_to_message_id: options.replyToMessageId,
+          reply_parameters: options.replyToMessageId === undefined
+            ? undefined
+            : { message_id: options.replyToMessageId },
           reply_markup: options.replyMarkup
         });
       });

@@ -52,7 +52,7 @@
     "docx": "^9.0.2",
     "mammoth": "^1.8.0",
     "pdf-parse": "^1.1.1",
-    "xlsx": "^0.18.5"
+    "write-excel-file": "^4.1.1"
   },
   "engines": {
     "node": ">=22"

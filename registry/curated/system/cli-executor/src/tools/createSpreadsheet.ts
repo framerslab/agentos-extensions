@@ -44,6 +44,26 @@ function parseMarkdownTable(markdown: string): { headers: string[]; rows: string
   return { headers, rows };
 }
 
+/**
+ * Map one input value to a cell value that write-excel-file accepts: a string, a finite
+ * number, a boolean or a Date stay as they are, a missing value is an empty cell, and any
+ * other value (an object, an array, a bigint, NaN) is written as its text.
+ */
+function toSpreadsheetCell(value: unknown): string | number | boolean | Date | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
 export class CreateSpreadsheetTool implements ITool {
   public readonly id = 'cli-create-spreadsheet-v1';
   public readonly name = 'create_spreadsheet';
@@ -163,7 +183,7 @@ export class CreateSpreadsheetTool implements ITool {
       await mkdir(dirname(outPath), { recursive: true });
 
       if (format === 'csv') {
-        // Generate CSV without pulling in xlsx
+        // Generate CSV directly; no spreadsheet library is loaded for it
         const escapeCSV = (val: unknown): string => {
           const s = val === null || val === undefined ? '' : String(val);
           return s.includes(',') || s.includes('"') || s.includes('\n')
@@ -183,13 +203,14 @@ export class CreateSpreadsheetTool implements ITool {
         };
       }
 
-      // XLSX
-      const XLSX = await import('xlsx');
-      const wsData = [headers, ...rows];
-      const ws = XLSX.utils.aoa_to_sheet(wsData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, input.sheetName || 'Sheet1');
-      const xlsxBuffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+      // XLSX: one sheet, the header row first, written by write-excel-file.
+      const { default: writeExcelFile } = await import('write-excel-file/node');
+      const sheetData = [headers, ...rows].map((row) => row.map(toSpreadsheetCell));
+      const xlsxBuffer: Buffer = await writeExcelFile(sheetData, {
+        sheet: input.sheetName || 'Sheet1',
+        // A Date cell needs a number format; without one write-excel-file refuses the sheet.
+        dateFormat: 'yyyy-mm-dd hh:mm:ss',
+      }).toBuffer();
       await writeFile(outPath, xlsxBuffer);
 
       return {

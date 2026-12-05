@@ -30,7 +30,7 @@ await agentos.initialize({
 ## Features
 
 - **JWT Authentication**: Token generation, validation, refresh
-- **Password Hashing**: BCrypt with configurable rounds
+- **Password Hashing**: bcrypt with configurable rounds. New hashes use the `$2b$` format; stored `$2a$` and `$2b$` hashes verify
 - **Subscription Tiers**: Multi-tier with feature flags
 - **Tool Permissions**: Integrate with AgentOS tool system
 - **Persona Gating**: Tier-based persona access
