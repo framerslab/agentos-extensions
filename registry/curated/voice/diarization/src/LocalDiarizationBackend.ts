@@ -1,17 +1,19 @@
 // @ts-nocheck
 /**
  * @file LocalDiarizationBackend.ts
- * @description Offline speaker diarization backend using a sliding-window
- * spectral-centroid voiceprint and cosine similarity matching.
+ * @description Experimental offline speaker diarization backend: a
+ * time-domain feature vector per audio chunk, matched to running speaker
+ * averages by cosine similarity.
  *
  * Audio is accumulated in a {@link SlidingWindowExtractor}.  When a full chunk
  * is ready, a 16-dimensional feature vector is extracted and matched against
- * cached speaker centroids.  If no centroid exceeds the similarity threshold a
+ * cached speaker centroids.  If no centroid reaches the similarity threshold a
  * new `Speaker_N` identity is created.
  *
- * The built-in feature extractor is intentionally lightweight.  An ONNX
- * x-vector model can replace {@link LocalDiarizationBackend.extractSimpleEmbedding}
- * later without changing the surrounding API.
+ * The vector is made of loudness and waveform statistics over four time
+ * slices of the chunk.  It computes no spectrum and uses no trained model, so
+ * it does not reliably tell two voices apart; speaker labels from an STT
+ * provider (the provider backend) are the dependable path.
  *
  * @module diarization/LocalDiarizationBackend
  */
@@ -28,11 +30,11 @@ import type { SpeakerIdentified } from './types.js';
 /** Size of the local feature vector in dimensions. */
 const FEATURE_DIMS = 16;
 
-/** Number of octave-band buckets used by the feature extractor. */
-const OCTAVE_BANDS = 4;
+/** Number of equal time slices a chunk is split into, in sample order. */
+const TIME_SLICES = 4;
 
-/** Dimensions per octave band (FEATURE_DIMS / OCTAVE_BANDS). */
-const DIMS_PER_BAND = FEATURE_DIMS / OCTAVE_BANDS;
+/** Statistics per time slice (FEATURE_DIMS / TIME_SLICES). */
+const DIMS_PER_SLICE = FEATURE_DIMS / TIME_SLICES;
 
 // ---------------------------------------------------------------------------
 // Main class
@@ -42,8 +44,8 @@ const DIMS_PER_BAND = FEATURE_DIMS / OCTAVE_BANDS;
  * Fully offline diarization backend.
  *
  * Connects a {@link SlidingWindowExtractor} to a {@link SpeakerEmbeddingCache}
- * and emits `speaker_identified` events whenever a speaker label is resolved
- * for a new audio chunk.
+ * and emits one `speaker_identified` event for every audio chunk, silent ones
+ * included, with that chunk's label and a fixed confidence of 0.7.
  *
  * @example
  * ```ts
@@ -124,22 +126,23 @@ export class LocalDiarizationBackend extends EventEmitter {
   // -------------------------------------------------------------------------
 
   /**
-   * Extract a 16-dimensional voiceprint from a raw PCM chunk.
+   * Extract a 16-dimensional feature vector from a raw PCM chunk.
    *
-   * Feature layout (4 octave bands × 4 features per band):
-   * - Band 0: sub-bass  (0 –  500 Hz equivalent bucket)
-   * - Band 1: bass      (500 – 2000 Hz equivalent bucket)
-   * - Band 2: mid       (2000 – 4000 Hz equivalent bucket)
-   * - Band 3: high      (4000 Hz+ equivalent bucket)
-   *
-   * For each band the following statistics are computed:
-   * - [0] RMS energy
-   * - [1] Spectral centroid (normalised to band range)
+   * The chunk's samples are split into 4 equal time slices, in sample order
+   * (with a 1.5 s chunk, each slice is about 375 ms).  These are slices of
+   * time, not frequency bands: no FFT or filter is applied.  For each slice
+   * `s`, four statistics are written at `s * 4 + k`:
+   * - [0] RMS energy of the slice
+   * - [1] Energy position: the amplitude-weighted mean sample index within
+   *   the slice, divided by the slice length (0 to 1)
    * - [2] Zero-crossing rate
-   * - [3] Delta energy (mean absolute frame-to-frame change)
+   * - [3] Mean absolute difference between consecutive samples
    *
-   * This is a placeholder implementation suitable for demos and testing.
-   * Replace with an ONNX x-vector model for production accuracy.
+   * So dimensions 0–3 describe the first slice, 4–7 the second, 8–11 the
+   * third and 12–15 the last.  An empty chunk returns 16 zeros.
+   *
+   * These statistics follow loudness and waveform shape over time rather than
+   * a speaker's voice; the method is meant for demos and testing.
    *
    * @param chunk - Float32 PCM audio data.
    * @returns 16-dimensional embedding vector.
@@ -150,10 +153,10 @@ export class LocalDiarizationBackend extends EventEmitter {
 
     if (n === 0) return features;
 
-    // Split the chunk index range into OCTAVE_BANDS equal bands.
-    const bandSize = Math.ceil(n / OCTAVE_BANDS);
+    // Split the chunk's sample index range into TIME_SLICES equal slices.
+    const bandSize = Math.ceil(n / TIME_SLICES);
 
-    for (let band = 0; band < OCTAVE_BANDS; band++) {
+    for (let band = 0; band < TIME_SLICES; band++) {
       const start = band * bandSize;
       const end = Math.min(start + bandSize, n);
       const bandLen = end - start;
@@ -165,7 +168,7 @@ export class LocalDiarizationBackend extends EventEmitter {
       for (let i = start; i < end; i++) sumSq += (chunk[i]!) ** 2;
       const rms = Math.sqrt(sumSq / bandLen);
 
-      // --- Spectral centroid (weighted mean index, normalised to [0,1]) ---
+      // --- Energy position (amplitude-weighted mean index, normalised to [0,1]) ---
       let weightedIdx = 0;
       let totalAbs = 0;
       for (let i = start; i < end; i++) {
@@ -190,7 +193,7 @@ export class LocalDiarizationBackend extends EventEmitter {
       const delta = deltaSum / (bandLen - 1);
 
       // Write into the feature vector.
-      const base = band * DIMS_PER_BAND;
+      const base = band * DIMS_PER_SLICE;
       features[base + 0] = rms;
       features[base + 1] = centroid;
       features[base + 2] = zcr;

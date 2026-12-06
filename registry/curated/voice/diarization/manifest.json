@@ -1,7 +1,7 @@
 {
   "name": "@framers/agentos-ext-diarization",
   "version": "0.2.4",
-  "description": "Speaker diarization with provider delegation and local spectral-centroid clustering",
+  "description": "Speaker diarization from STT provider labels, with an experimental local backend",
   "kind": "diarization-provider",
   "extensionId": "diarization",
   "entryPoint": "./dist/index.js"

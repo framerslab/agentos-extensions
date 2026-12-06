@@ -219,9 +219,10 @@ export class SpeakerEmbeddingCache {
   }
 
   /**
-   * Remove all centroids from the cache.
+   * Remove all centroids from the cache, enrolled ones included.
    *
-   * Useful for resetting state between test cases.
+   * {@link DiarizationSession.close} calls it, so a closed session keeps no
+   * speaker vector.
    */
   clear(): void {
     this._centroids.clear();

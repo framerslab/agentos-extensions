@@ -6,7 +6,9 @@
  *
  * The session implements {@link IDiarizationSession} and bridges the raw audio
  * / transcript inputs to the selected backend, forwarding `speaker_identified`
- * and `segment_ready` events to callers.
+ * and `segment_ready` events to callers.  In local mode it owns the
+ * {@link SpeakerEmbeddingCache} that holds every speaker vector of the session,
+ * and {@link DiarizationSession.close} empties it.
  *
  * @module diarization/DiarizationSession
  */
@@ -49,10 +51,15 @@ type BackendDescriptor = ProviderBackendDescriptor | LocalBackendDescriptor;
  * constructing directly.
  *
  * ### Events
- * - `speaker_identified` — payload: {@link SpeakerIdentified}
- * - `segment_ready`      — payload: {@link DiarizedSegment}
- * - `error`              — payload: `Error`
- * - `close`              — no payload
+ * - `speaker_identified` — payload: {@link SpeakerIdentified}.  Local mode
+ *   only: one per audio chunk, with that chunk's label, whether or not the
+ *   label changed.
+ * - `segment_ready`      — payload: {@link DiarizedSegment}.  Emitted
+ *   synchronously by {@link labelTranscript} when it returns a segment.
+ * - `close`              — no payload.  Emitted once by {@link close}, after
+ *   the speaker cache is cleared.
+ *
+ * The session emits no `error` event.
  */
 export class DiarizationSession extends EventEmitter implements IDiarizationSession {
   // -------------------------------------------------------------------------
@@ -144,15 +151,21 @@ export class DiarizationSession extends EventEmitter implements IDiarizationSess
   }
 
   /**
-   * Pre-register a known speaker voiceprint.
+   * Pre-register a known speaker voiceprint.  Synchronous; returns nothing.
    *
-   * Only has effect in local mode.  In provider mode, speaker IDs come
-   * directly from the STT provider and this call is a no-op.
+   * Only has effect in local mode, where it overwrites any centroid stored
+   * under `id`.  The voiceprint must come from the same feature space as the
+   * local backend (16 numbers, as
+   * {@link LocalDiarizationBackend.extractSimpleEmbedding} returns).  In
+   * provider mode, speaker IDs come directly from the STT provider and this
+   * call is a no-op.  After {@link close} it is a no-op too.
    *
    * @param id - Human-readable speaker name.
    * @param voiceprint - Reference embedding for this speaker.
    */
   enrollSpeaker(id: string, voiceprint: Float32Array): void {
+    if (this.closed) return;
+
     if (this.descriptor.kind === 'local') {
       this.descriptor.cache.enrollSpeaker(id, voiceprint);
     }
@@ -162,16 +175,25 @@ export class DiarizationSession extends EventEmitter implements IDiarizationSess
   /**
    * Terminate the session and release all resources.
    *
-   * After `close()` no further events are emitted.
+   * In local mode this stops chunk processing, discards any buffered audio
+   * and clears the speaker cache: every centroid built from audio and every
+   * enrolled vector is removed, so the cache's `centroids` getter returns an
+   * empty map.  It then emits `close` and removes all listeners.  After
+   * `close()` no further events are emitted, and audio, transcripts and
+   * enrolment are ignored.  A second call does nothing.
    */
   close(): void {
     if (this.closed) return;
     this.closed = true;
 
     if (this.descriptor.kind === 'local') {
+      // Stop first, so the flushed remainder reaches no listener and builds no centroid.
       this.descriptor.backend.stop();
       this.descriptor.extractor.flush();
+      this.descriptor.cache.clear();
     }
+
+    this.lastSpeakerId = null;
 
     this.emit('close');
     this.removeAllListeners();
