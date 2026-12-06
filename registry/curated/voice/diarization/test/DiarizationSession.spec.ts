@@ -24,13 +24,13 @@ import type { AudioFrame } from '../src/types.js';
 
 const SAMPLE_RATE = 16_000;
 
-/** A local session with 100 ms chunks and 20 ms overlap, and its cache. */
+/** A local session with 100 ms chunks and 20 ms overlap, its cache and its extractor. */
 function startLocalSession(threshold = 0.7) {
   const cache = new SpeakerEmbeddingCache(threshold);
   const extractor = new SlidingWindowExtractor(100, 20, SAMPLE_RATE);
   const backend = new LocalDiarizationBackend(cache, extractor);
   const session = new DiarizationSession({ kind: 'local', backend, cache, extractor });
-  return { session, cache };
+  return { session, cache, extractor };
 }
 
 /** A sine burst of `durationMs` at `hz`. */
@@ -106,6 +106,19 @@ describe('DiarizationSession.close', () => {
     expect(() => session.close()).not.toThrow();
 
     expect(closed).toHaveBeenCalledTimes(1);
+    expect(cache.size).toBe(0);
+  });
+
+  it('keeps no audio when a speaker_identified listener closes the session mid-frame', () => {
+    const { session, cache, extractor } = startLocalSession();
+    const identified = vi.fn(() => session.close());
+    session.on('speaker_identified', identified);
+
+    // 400 ms spans several 100 ms chunks; the listener closes the session inside the first chunk's emit.
+    session.pushAudio(sineFrame(440, 400));
+
+    expect(identified).toHaveBeenCalledTimes(1);
+    expect(extractor.bufferedSamples).toBe(0);
     expect(cache.size).toBe(0);
   });
 

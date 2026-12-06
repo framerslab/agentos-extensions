@@ -54,6 +54,12 @@ export class SlidingWindowExtractor extends EventEmitter {
   /** Current write position within {@link buffer}. */
   private writePos = 0;
 
+  /**
+   * Incremented by {@link reset}.  A push in progress compares it after each
+   * `chunk_ready` emit and stops when a listener reset the extractor.
+   */
+  private generation = 0;
+
   // -------------------------------------------------------------------------
   // Computed dimensions (from ms → samples)
   // -------------------------------------------------------------------------
@@ -126,10 +132,15 @@ export class SlidingWindowExtractor extends EventEmitter {
 
   /**
    * Clear the buffer without emitting a chunk.
+   *
+   * When a `chunk_ready` listener calls `reset()` or {@link flush} while a
+   * frame is being pushed, the rest of that frame is dropped: the push does
+   * not carry the overlap forward or buffer the remaining samples.
    */
   reset(): void {
     this.buffer = new Float32Array(this.chunkSizeSamples);
     this.writePos = 0;
+    this.generation++;
   }
 
   // -------------------------------------------------------------------------
@@ -151,6 +162,7 @@ export class SlidingWindowExtractor extends EventEmitter {
    * @param samples - Float32 PCM data to append.
    */
   private pushSamples(samples: Float32Array): void {
+    const generation = this.generation;
     let srcOffset = 0;
 
     while (srcOffset < samples.length) {
@@ -164,6 +176,9 @@ export class SlidingWindowExtractor extends EventEmitter {
       if (this.writePos >= this.chunkSizeSamples) {
         // Emit a copy — the buffer is reused for the next chunk.
         this.emit('chunk_ready', this.buffer.slice());
+
+        // A listener reset or flushed the extractor: drop the rest of this frame.
+        if (this.generation !== generation) return;
 
         // Copy the overlap region to the start of the buffer.
         const overlapStart = this.chunkSizeSamples - this.overlapSamples;
