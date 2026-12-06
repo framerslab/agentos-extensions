@@ -22,8 +22,10 @@ import { cosineSimilarity } from './SpeakerEmbeddingCache.js';
 /**
  * Agglomerative speaker-centroid merging strategy.
  *
- * This is an optional post-processing step applied by {@link DiarizationSession}
- * when the number of tracked centroids exceeds the expected speaker count.
+ * An optional post-processing step for hosts to call themselves: no
+ * {@link DiarizationSession} invokes it.  Pass a centroid snapshot (for
+ * example a {@link SpeakerEmbeddingCache}'s `centroids`) and apply the
+ * returned rename map to the labels already emitted.
  *
  * @example
  * ```ts

@@ -118,7 +118,8 @@ export interface DiarizationConfig {
   /**
    * Backend to use.
    * - `'provider'` — extract speaker labels from STT provider word results.
-   * - `'local'` — use the built-in spectral-centroid sliding-window backend.
+   * - `'local'` — use the built-in experimental backend: a time-domain
+   *   feature vector per sliding-window chunk, matched by cosine similarity.
    * @defaultValue 'local'
    */
   backend?: 'provider' | 'local';
@@ -132,9 +133,11 @@ export interface DiarizationConfig {
   similarityThreshold?: number;
 
   /**
-   * Hint for the clustering strategy — how many distinct speakers are expected
-   * in this session.  When set, the engine will try to merge centroids until
-   * this count is reached.
+   * How many distinct speakers are expected in this session.
+   *
+   * Declared for callers; {@link IDiarizationEngine.startSession} does not
+   * read it and no session merges centroids.  A host that wants merging calls
+   * `ClusteringStrategy.mergeClusters(centroids, expectedSpeakers)` itself.
    */
   expectedSpeakers?: number;
 
@@ -165,7 +168,7 @@ export interface DiarizationConfig {
  * A live diarization session.
  *
  * Extends `EventEmitter` so callers can subscribe to `speaker_identified`,
- * `segment_ready`, `error`, and `close` events.
+ * `segment_ready` and `close` events.
  */
 export interface IDiarizationSession extends EventEmitter {
   /**
@@ -199,7 +202,9 @@ export interface IDiarizationSession extends EventEmitter {
   /**
    * Terminate the session and release all resources.
    *
-   * After `close()` is called, no further events will be emitted.
+   * In local mode this clears every speaker vector the session holds,
+   * enrolled ones included.  After `close()` is called, no further events are
+   * emitted.
    */
   close(): void;
 }
