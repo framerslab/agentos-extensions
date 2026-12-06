@@ -49,7 +49,7 @@
     "directory": "registry/curated/research/web-browser"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   },
   "peerDependencies": {
     "@framers/agentos": ">=0.10.40"
