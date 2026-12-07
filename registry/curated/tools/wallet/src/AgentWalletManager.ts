@@ -77,8 +77,11 @@ export class AgentWalletManager {
   private readonly masterSecret: string;
   /** The master secrets whose keys open a sealed key: the current one, then the earlier ones. */
   private readonly masterSecrets: readonly string[];
-  /** For each wallet with a reseal running, a promise that settles when the last one queued for it has finished. */
-  private readonly reseals = new Map<string, Promise<void>>();
+  /**
+   * For each agent and chain with a `createWallet` or `resealWallet` running, a promise that settles when the last call
+   * queued for it has finished.
+   */
+  private readonly slots = new Map<string, Promise<void>>();
   readonly walletConfig: WalletConfig;
   private readonly store: IWalletStore;
   private readonly policy: SpendingPolicyEnforcer;
@@ -101,8 +104,19 @@ export class AgentWalletManager {
   // Wallet lifecycle
   // -----------------------------------------------------------------------
 
-  /** Create a new wallet for the agent on the specified chain. */
+  /**
+   * Create a new wallet for the agent on the specified chain.
+   *
+   * Calls to `createWallet` and `resealWallet` for one agent and chain through one manager run one after another, so
+   * two overlapping calls cannot both find no wallet and the second cannot replace a record whose address the first
+   * handed out: it throws because a wallet exists. Managers that share a store do not coordinate with each other.
+   */
   async createWallet(agentId: string, chain: ChainId): Promise<AgentWalletRecord> {
+    return this.inSlot(agentId, chain, () => this.createOnce(agentId, chain));
+  }
+
+  /** One wallet creation; `createWallet` runs it in the agent and chain's queue. */
+  private async createOnce(agentId: string, chain: ChainId): Promise<AgentWalletRecord> {
     const adapter = this.getAdapter(chain);
 
     // Check if wallet already exists
@@ -170,8 +184,9 @@ export class AgentWalletManager {
    * written, and that text opens to the same key. Otherwise the earlier record is written back and the call throws,
    * unless the store answers a record with another id: that wallet belongs to another writer and is left in place.
    *
-   * Reseals of one wallet through one manager run one after another, so a reseal that fails never writes its earlier
-   * record over one that finished. Managers that share a store do not coordinate: run a wallet's reseal through one.
+   * Calls to `resealWallet` and `createWallet` for one agent and chain through one manager run one after another, so a
+   * reseal that fails never writes its earlier record over one that finished. Managers that share a store do not
+   * coordinate with each other, so a wallet's creation and reseals go through one manager.
    *
    * @returns True when the record was rewritten, false when its key is already sealed under the current master secret.
    * @throws WalletKeyError when the stored key does not open (nothing is written), when the store does not keep the
@@ -181,22 +196,30 @@ export class AgentWalletManager {
    * every master secret until a reseal returns.
    */
   async resealWallet(agentId: string, chain: ChainId): Promise<boolean> {
+    return this.inSlot(agentId, chain, () => this.resealOnce(agentId, chain));
+  }
+
+  /**
+   * Runs `task` after every `createWallet` and `resealWallet` call queued before it for the same agent and chain has
+   * settled, and answers its result.
+   */
+  private async inSlot<T>(agentId: string, chain: ChainId, task: () => Promise<T>): Promise<T> {
     const slot = JSON.stringify([agentId, chain]);
-    const earlier = this.reseals.get(slot) ?? Promise.resolve();
-    const run = earlier.then(() => this.resealOnce(agentId, chain));
+    const earlier = this.slots.get(slot) ?? Promise.resolve();
+    const run = earlier.then(task);
     const settled = run.then(
       () => undefined,
       () => undefined,
     );
-    this.reseals.set(slot, settled);
+    this.slots.set(slot, settled);
     try {
       return await run;
     } finally {
-      if (this.reseals.get(slot) === settled) this.reseals.delete(slot);
+      if (this.slots.get(slot) === settled) this.slots.delete(slot);
     }
   }
 
-  /** One reseal of one wallet; `resealWallet` runs them one after another. */
+  /** One reseal of one wallet; `resealWallet` runs it in the agent and chain's queue. */
   private async resealOnce(agentId: string, chain: ChainId): Promise<boolean> {
     const wallet = await this.requireWallet(agentId, chain);
     const secretKey = this.openKey(wallet);

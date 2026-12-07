@@ -474,6 +474,41 @@ describe('sealed wallet keys', () => {
       expect(Buffer.from(signedWith(current.adapter))).toEqual(Buffer.from(secretKey));
     });
 
+    it('creates one wallet when two createWallet calls for one agent and chain overlap through the same manager', async () => {
+      const store = createStore();
+      const adapter = createAdapter();
+      const generate = adapter.generateKeypair as any;
+      const first = { publicKey: 'solana-address-first-call', secretKey: new Uint8Array(randomBytes(64)) };
+      const second = { publicKey: 'solana-address-second-call', secretKey: new Uint8Array(randomBytes(64)) };
+      // The second key pair arrives only after the first call has handed out its address.
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      generate.mockImplementationOnce(async () => first);
+      generate.mockImplementationOnce(async () => {
+        await gate;
+        return second;
+      });
+      const { manager } = createManager({ store, adapter });
+
+      const one = manager.createWallet(AGENT, 'solana');
+      const two = manager.createWallet(AGENT, 'solana');
+      // Released after every step that does not wait on the gate has run.
+      setTimeout(release, 0);
+      const [oneResult, twoResult] = await Promise.allSettled([one, two]);
+
+      expect(oneResult).toMatchObject({ status: 'fulfilled', value: { address: first.publicKey } });
+      expect(twoResult.status).toBe('rejected');
+      expect(String(twoResult.reason.message)).toContain('already has a solana wallet');
+      // The address the first call handed out is the one stored, and its key signs.
+      const stored = await store.getWallet(AGENT, 'solana');
+      expect(stored.address).toBe(first.publicKey);
+      expect(stored.id).toBe(oneResult.value.id);
+      await send(manager);
+      expect(Buffer.from(signedWith(adapter))).toEqual(Buffer.from(first.secretKey));
+    });
+
     it('leaves a different wallet in place when resealWallet reads one back', async () => {
       const store = createStore();
       const secretKey = new Uint8Array(randomBytes(64));
