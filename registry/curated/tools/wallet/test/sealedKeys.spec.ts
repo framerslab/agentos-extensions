@@ -369,6 +369,162 @@ describe('sealed wallet keys', () => {
       await expect(created).rejects.toBeInstanceOf(WalletKeyError);
       await expect(created).rejects.toThrow('do not fund this wallet');
     });
+
+    it('is told by createWallet when the store answers no record after the save', async () => {
+      const store = createStore();
+      // A store that acknowledges the write and keeps nothing.
+      store.saveWallet = async () => {};
+      const { manager } = createManager({ store });
+
+      const created = manager.createWallet(AGENT, 'solana');
+      await expect(created).rejects.toMatchObject({ name: 'WalletKeyError', reason: 'format' });
+      await expect(created).rejects.toThrow('do not fund this wallet');
+    });
+
+    it('has the record createWallet could not read back removed by a store that can delete, so a retry creates the wallet', async () => {
+      const store = createStore();
+      const keep = store.saveWallet;
+      let assignOwnId = true;
+      store.saveWallet = async (record: AgentWalletRecord) => keep(assignOwnId ? { ...record, id: 'id-the-store-assigned' } : record);
+      const deleted: string[] = [];
+      (store as any).deleteWallet = async (agentId: string, chain: ChainId) => {
+        deleted.push(`${agentId}:${chain}`);
+        store.wallets.delete(`${agentId}:${chain}`);
+      };
+      const { manager, adapter } = createManager({ store });
+
+      await expect(manager.createWallet(AGENT, 'solana')).rejects.toThrow('do not fund this wallet');
+      expect(deleted).toEqual([`${AGENT}:solana`]);
+      expect(await manager.getWallet(AGENT, 'solana')).toBeNull();
+
+      assignOwnId = false;
+      const record = await manager.createWallet(AGENT, 'solana');
+      expect(record.encryptedKey).toMatch(SEALED);
+      await send(manager);
+      const generated = (await (adapter.generateKeypair as any).mock.results[1].value).secretKey;
+      expect(Buffer.from(signedWith(adapter))).toEqual(Buffer.from(generated));
+    });
+
+    it('gets an error from resealWallet when it acknowledges the write and keeps the earlier record', async () => {
+      const store = createStore();
+      const secretKey = new Uint8Array(randomBytes(64));
+      const legacy = legacyRecord(AGENT, secretKey, SECRET);
+      await store.saveWallet({ ...legacy });
+      const keep = store.saveWallet;
+      // An insert that ignores a row that exists: every write after the first leaves the record as it was.
+      store.saveWallet = async (record: AgentWalletRecord) => {
+        if (!store.wallets.has(`${record.agentId}:${record.chain}`)) await keep(record);
+      };
+      const turned = createManager({ masterSecret: NEXT_SECRET, previousMasterSecrets: [SECRET], store });
+
+      const resealed = turned.manager.resealWallet(AGENT, 'solana');
+      await expect(resealed).rejects.toMatchObject({ name: 'WalletKeyError', reason: 'tampered' });
+      await expect(resealed).rejects.toThrow('the earlier sealed key was written back');
+
+      // The record still needs the earlier secret, and the error said so instead of reporting the turnover done.
+      expect(await store.getWallet(AGENT, 'solana')).toEqual(legacy);
+      const current = createManager({ masterSecret: NEXT_SECRET, store });
+      await expect(send(current.manager)).rejects.toMatchObject({ name: 'WalletKeyError' });
+    });
+
+    it('keeps a finished reseal when an overlapping reseal through the same manager fails', async () => {
+      const store = createStore();
+      const secretKey = new Uint8Array(randomBytes(64));
+      await store.saveWallet(legacyRecord(AGENT, secretKey, SECRET));
+      const read = store.getWallet;
+      const keep = store.saveWallet;
+      // The read that follows the first sealed write waits for `release`, then fails. Every other read answers.
+      let holdNextRead = false;
+      let heldOnce = false;
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      store.saveWallet = async (record: AgentWalletRecord) => {
+        await keep(record);
+        if (!heldOnce && record.encryptedKey.startsWith('v1.')) {
+          heldOnce = true;
+          holdNextRead = true;
+        }
+      };
+      store.getWallet = async (agentId: string, chain: ChainId) => {
+        if (holdNextRead) {
+          holdNextRead = false;
+          await gate;
+          throw new Error('the wallet table did not answer');
+        }
+        return read(agentId, chain);
+      };
+      const turned = createManager({ masterSecret: NEXT_SECRET, previousMasterSecrets: [SECRET], store });
+
+      const first = turned.manager.resealWallet(AGENT, 'solana');
+      const second = turned.manager.resealWallet(AGENT, 'solana');
+      // Released after every step that does not wait on the gate has run.
+      setTimeout(release, 0);
+      const [firstResult, secondResult] = await Promise.allSettled([first, second]);
+
+      expect(firstResult.status).toBe('rejected');
+      expect(secondResult).toEqual({ status: 'fulfilled', value: true });
+      // The wallet opens with the current secret alone: the failed reseal did not write the earlier record over the
+      // finished one.
+      const stored = await read(AGENT, 'solana');
+      expect(stored.encryptedKey).toMatch(SEALED);
+      const current = createManager({ masterSecret: NEXT_SECRET, store: { ...store, getWallet: read } });
+      await send(current.manager);
+      expect(Buffer.from(signedWith(current.adapter))).toEqual(Buffer.from(secretKey));
+    });
+
+    it('leaves a different wallet in place when resealWallet reads one back', async () => {
+      const store = createStore();
+      const secretKey = new Uint8Array(randomBytes(64));
+      const legacy = legacyRecord(AGENT, secretKey, SECRET);
+      await store.saveWallet({ ...legacy });
+      const keep = store.saveWallet;
+      const other = { ...legacyRecord(AGENT, new Uint8Array(randomBytes(64)), SECRET), id: 'wallet-another-writer-saved', address: 'solana-address-another-writer-saved' };
+      // Another writer replaces the record between the reseal's write and its read-back.
+      store.saveWallet = async (record: AgentWalletRecord) => {
+        await keep(record);
+        if (record.encryptedKey.startsWith('v1.')) await keep(other);
+      };
+      const turned = createManager({ masterSecret: NEXT_SECRET, previousMasterSecrets: [SECRET], store });
+
+      await expect(turned.manager.resealWallet(AGENT, 'solana')).rejects.toMatchObject({ name: 'WalletKeyError' });
+
+      expect(await store.getWallet(AGENT, 'solana')).toEqual(other);
+    });
+
+    it('keeps the read-back failure as the cause when writing the earlier record back fails too', async () => {
+      const store = createStore();
+      const secretKey = new Uint8Array(randomBytes(64));
+      await store.saveWallet(legacyRecord(AGENT, secretKey, SECRET));
+      const read = store.getWallet;
+      const keep = store.saveWallet;
+      const readFailure = new Error('the wallet table did not answer');
+      let writes = 0;
+      store.saveWallet = async (record: AgentWalletRecord) => {
+        writes += 1;
+        if (writes > 1) throw new Error('the wallet table is read-only');
+        await keep(record);
+      };
+      let reads = 0;
+      store.getWallet = async (agentId: string, chain: ChainId) => {
+        reads += 1;
+        if (reads > 1) throw readFailure;
+        return read(agentId, chain);
+      };
+      const turned = createManager({ masterSecret: NEXT_SECRET, previousMasterSecrets: [SECRET], store });
+
+      const err = await turned.manager.resealWallet(AGENT, 'solana').then(
+        () => undefined,
+        (failure: unknown) => failure as Error,
+      );
+
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toContain('writing the earlier sealed key back failed');
+      expect(err.cause).toBe(readFailure);
+      expect(err.message).not.toContain(SECRET);
+      expect(err.message).not.toContain(NEXT_SECRET);
+    });
   });
 
   describe('errors', () => {

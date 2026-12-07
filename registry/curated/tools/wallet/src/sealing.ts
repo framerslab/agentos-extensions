@@ -85,9 +85,10 @@ export class WalletKeyError extends Error {
   /**
    * @param reason Why the key did not open.
    * @param message What happened, when it is more than a key that did not open.
+   * @param options The error that came with it, as `cause`.
    */
-  constructor(reason: WalletKeyReason, message = `wallet: the wallet's sealed key did not open (${reason})`) {
-    super(message);
+  constructor(reason: WalletKeyReason, message = `wallet: the wallet's sealed key did not open (${reason})`, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'WalletKeyError';
     this.reason = reason;
   }

@@ -168,9 +168,11 @@ The input schema is an empty object with no parameters.
 | Key id | The first 16 hex characters of HMAC-SHA256(key, `agentos-seal-key-id`): a fingerprint of the wallet's derived key. The pack computes it; it is not configurable. Two wallets under one master secret carry different ids, and the id does not reveal the key or the master secret. |
 | Context | The record's identity, as the JSON text of `["wallet", id]`, bound as additional authenticated data. A sealed key copied into another wallet's record does not open there, even with its salt copied beside it. |
 
-A store returns each record with the `id` and the `encryptedKey` it was saved with. The sealed text is 143 characters for a 64-byte key (Solana) and 100 for a 32-byte key (the EVM chains); the value releases before 0.3.0 stored was 124 and 80. `createWallet` reads the record back after saving it and throws `WalletKeyError` when the record the store answers does not open to the key that was sealed, so a wallet whose key the store did not keep is never handed out as an address to fund.
+A store returns each record with the `id` and the `encryptedKey` it was saved with. The sealed text is 143 characters for a 64-byte key (Solana) and 100 for a 32-byte key (the EVM chains); the value releases before 0.3.0 stored was 124 and 80. `createWallet` reads the record back after saving it and throws `WalletKeyError`, whose message ends "do not fund this wallet", when the store answers no record, a record whose `encryptedKey` is not the text written, or one that does not open to the key that was sealed. An address is handed out only for a key the store kept as written.
 
-To turn the master secret over, construct the manager with the new secret as `masterSecret` and the earlier one in `previousMasterSecrets`. A key sealed under an earlier secret still opens, and `resealWallet(agentId, chain)` seals it under `masterSecret`. An earlier secret can be dropped once every wallet it sealed is resealed. The pack factory keeps wallets in memory and takes one master secret.
+A store may implement `deleteWallet(agentId, chain)`. When it does, `createWallet` removes a record it saved and could not read back as written (one with the address just generated) before it throws, so the address is not served and a later `createWallet` for the agent and chain can run. Without it the record stays in the store: `getWallet` still answers its address, `createWallet` for that agent and chain throws because a wallet exists, and the host removes the record.
+
+To turn the master secret over, construct the manager with the new secret as `masterSecret` and the earlier one in `previousMasterSecrets`. A key sealed under an earlier secret still opens, and `resealWallet(agentId, chain)` seals it under `masterSecret`. An earlier secret can be dropped once `resealWallet` has returned for every wallet it sealed. The pack factory keeps wallets in memory and takes one master secret.
 
 A sealed key that does not open throws `WalletKeyError`, exported by the pack, whose `reason` is one of:
 
@@ -191,9 +193,10 @@ Sending leaves the record as it is. `resealWallet(agentId, chain)` is the write 
 1. It opens the stored key. A key that does not open throws, and nothing is written.
 2. It seals the key with `sealSecret` under the current master secret's key for that wallet, and opens the new text again to the same bytes.
 3. It saves the record with the new text, every other field as it was.
-4. It reads the record back. When the store does not answer a record that opens to the same key, it writes the earlier record back and throws.
+4. It reads the record back. The reseal counts only when the store answers the wallet with the very text written and that text opens to the same key; a record that still opens through an earlier master secret does not count. Otherwise it writes the earlier record back and throws `WalletKeyError`. When the read itself fails, it writes the earlier record back and throws the store's error. When the store answers a record with another `id`, that wallet belongs to another writer: it is left in place and the call throws `WalletKeyError`.
+5. When writing the earlier record back fails as well, it throws an `Error` whose `cause` is the failure that started the write-back. The store may then hold either sealed text, and both open, so keep every master secret until a reseal returns.
 
-It returns `true` when it rewrote the record and `false` when the key is already sealed under the current master secret. Until a record is resealed, its key is not bound to its record.
+It returns `true` when it rewrote the record and `false` when the key is already sealed under the current master secret. Reseals of one wallet through one manager run one after another, so a reseal that fails never writes its earlier record over one that finished. Managers that share a store do not coordinate with each other, so run each wallet's reseal through one manager. Until a record is resealed, its key is not bound to its record.
 
 ## Notes
 

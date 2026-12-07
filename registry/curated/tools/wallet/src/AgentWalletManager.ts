@@ -39,9 +39,16 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface IWalletStore {
+  /** The agent's wallet on `chain`, with the `id`, `encryptedKey` and `keyDerivationSalt` it was saved with. */
   getWallet(agentId: string, chain: ChainId): Promise<AgentWalletRecord | null>;
   getAllWallets(agentId: string): Promise<AgentWalletRecord[]>;
+  /** Writes the record, replacing the agent's wallet on the same chain. */
   saveWallet(record: AgentWalletRecord): Promise<void>;
+  /**
+   * Removes the agent's wallet on `chain`. Optional: `createWallet` calls it to remove a record it saved and could not
+   * read back as written, so the address is not served and a later `createWallet` can run.
+   */
+  deleteWallet?(agentId: string, chain: ChainId): Promise<void>;
   insertTransaction(record: WalletTransactionRecord): Promise<void>;
   updateTransactionStatus(id: string, status: WalletTxStatus, txHash?: string): Promise<void>;
   getTransactions(walletId: string, limit?: number): Promise<WalletTransactionRecord[]>;
@@ -70,6 +77,8 @@ export class AgentWalletManager {
   private readonly masterSecret: string;
   /** The master secrets whose keys open a sealed key: the current one, then the earlier ones. */
   private readonly masterSecrets: readonly string[];
+  /** For each wallet with a reseal running, a promise that settles when the last one queued for it has finished. */
+  private readonly reseals = new Map<string, Promise<void>>();
   readonly walletConfig: WalletConfig;
   private readonly store: IWalletStore;
   private readonly policy: SpendingPolicyEnforcer;
@@ -121,18 +130,31 @@ export class AgentWalletManager {
 
     await this.store.saveWallet(record);
 
-    // The address is handed out only for a key the store gives back. A record the store answers must open to the key
-    // that was sealed: a store that shortens the sealed text or changes the record's id would otherwise hold a wallet
-    // nobody can sign for. A store that answers nothing here is not judged.
+    // The address is handed out only for a key the store gives back as it was written. A store that keeps nothing,
+    // shortens the sealed text or changes the record's id would otherwise hold a wallet nobody can sign for.
     const stored = await this.store.getWallet(agentId, chain);
-    if (stored) {
-      const reason = this.keptKey(stored, secretKey);
-      if (reason) {
-        throw new WalletKeyError(
-          reason,
-          `wallet: the store did not return the ${chain} wallet's sealed key as it was written (${reason}); do not fund this wallet`,
-        );
+    const reason = this.keptAsWritten(stored, record, secretKey);
+    if (reason) {
+      // The record this call saved (its address is the key pair generated above) is removed when the store can remove
+      // it, so the address is not served. A record with another address belongs to another writer and stays.
+      let removal = '';
+      let removalError: unknown;
+      if (stored && stored.address === record.address && typeof this.store.deleteWallet === 'function') {
+        try {
+          await this.store.deleteWallet(agentId, chain);
+          removal = '; the record was removed';
+        } catch (err) {
+          removal = '; removing the record failed';
+          removalError = err;
+        }
       }
+      throw new WalletKeyError(
+        reason,
+        stored
+          ? `wallet: the store did not return the ${chain} wallet's sealed key as it was written (${reason})${removal}; do not fund this wallet`
+          : `wallet: the store answered no ${chain} wallet after it was saved; do not fund this wallet`,
+        removalError === undefined ? undefined : { cause: removalError },
+      );
     }
     return record;
   }
@@ -144,14 +166,38 @@ export class AgentWalletManager {
    * wallet record.
    *
    * The stored record is replaced only by a sealed key that has already opened to the same private key, and the
-   * record is read back afterwards: when the store does not answer a record that opens to that key, the earlier
-   * record is written back and the call throws.
+   * record is read back afterwards. The reseal counts only when the store answers the record with the very text
+   * written, and that text opens to the same key. Otherwise the earlier record is written back and the call throws,
+   * unless the store answers a record with another id: that wallet belongs to another writer and is left in place.
+   *
+   * Reseals of one wallet through one manager run one after another, so a reseal that fails never writes its earlier
+   * record over one that finished. Managers that share a store do not coordinate: run a wallet's reseal through one.
    *
    * @returns True when the record was rewritten, false when its key is already sealed under the current master secret.
-   * @throws WalletKeyError when the stored key does not open (nothing is written), or when the store does not keep
-   * the new sealed key (the earlier record is written back).
+   * @throws WalletKeyError when the stored key does not open (nothing is written), when the store does not keep the
+   * new sealed text (the earlier record is written back), or when the store answers another wallet (left in place).
+   * The store's own error when its read-back fails (the earlier record is written back). An `Error` whose `cause` is
+   * one of those when writing the earlier record back fails too: the store may then hold either sealed text, so keep
+   * every master secret until a reseal returns.
    */
   async resealWallet(agentId: string, chain: ChainId): Promise<boolean> {
+    const slot = JSON.stringify([agentId, chain]);
+    const earlier = this.reseals.get(slot) ?? Promise.resolve();
+    const run = earlier.then(() => this.resealOnce(agentId, chain));
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.reseals.set(slot, settled);
+    try {
+      return await run;
+    } finally {
+      if (this.reseals.get(slot) === settled) this.reseals.delete(slot);
+    }
+  }
+
+  /** One reseal of one wallet; `resealWallet` runs them one after another. */
+  private async resealOnce(agentId: string, chain: ChainId): Promise<boolean> {
     const wallet = await this.requireWallet(agentId, chain);
     const secretKey = this.openKey(wallet);
 
@@ -160,29 +206,52 @@ export class AgentWalletManager {
     if (sealedNow.startsWith(SEALED_PREFIX) && sealedNow.split('.')[1] === keyIdOf(key)) return false;
 
     // Sealed, and opened again, before the store is touched.
-    const encryptedKey = sealWalletKey(secretKey, key, wallet.id);
-    await this.store.saveWallet({ ...wallet, encryptedKey });
+    const written: AgentWalletRecord = { ...wallet, encryptedKey: sealWalletKey(secretKey, key, wallet.id) };
+    await this.store.saveWallet(written);
 
-    // The earlier record opened a moment ago. It goes back whenever the store does not answer a record that opens to
-    // the same key: a read that fails, no record, or a sealed key the store shortened or changed.
+    // The earlier record opened a moment ago. It goes back whenever the store does not answer this wallet with the
+    // text just written: a read that fails, no record, or a sealed key the store kept, shortened or changed.
     let stored: AgentWalletRecord | null;
     try {
       stored = await this.store.getWallet(agentId, chain);
     } catch (err) {
-      await this.store.saveWallet(wallet);
+      await this.writeBack(wallet, err);
       throw err;
     }
-    const reason = stored ? this.keptKey(stored, secretKey) : 'format';
-    if (reason) {
-      await this.store.saveWallet(wallet);
+    const reason = this.keptAsWritten(stored, written, secretKey);
+    if (!reason) return true;
+    if (stored && stored.id !== wallet.id) {
       throw new WalletKeyError(
-        reason,
-        stored
-          ? `wallet: the store did not keep the ${chain} wallet's resealed key (${reason}); the earlier sealed key was written back`
-          : `wallet: the store answered no ${chain} wallet after its resealed key was written; the earlier sealed key was written back`,
+        'tampered',
+        `wallet: the store answered another ${chain} wallet after the resealed key was written; that wallet was left in place`,
       );
     }
-    return true;
+    const failure = new WalletKeyError(
+      reason,
+      stored
+        ? `wallet: the store did not keep the ${chain} wallet's resealed key (${reason}); the earlier sealed key was written back`
+        : `wallet: the store answered no ${chain} wallet after its resealed key was written; the earlier sealed key was written back`,
+    );
+    await this.writeBack(wallet, failure);
+    throw failure;
+  }
+
+  /**
+   * Writes a wallet's earlier record back after a reseal the store did not confirm.
+   *
+   * @param wallet The record as it was before the reseal.
+   * @param failure Why the reseal is undone.
+   * @throws Error, with `failure` as its cause, when the write fails.
+   */
+  private async writeBack(wallet: AgentWalletRecord, failure: unknown): Promise<void> {
+    try {
+      await this.store.saveWallet(wallet);
+    } catch {
+      throw new Error(
+        `wallet: the ${wallet.chain} wallet's resealed key was not confirmed, and writing the earlier sealed key back failed; the store may hold either sealed key, so keep every master secret until resealWallet returns`,
+        { cause: failure },
+      );
+    }
   }
 
   /** Get an existing wallet or null. */
@@ -341,6 +410,21 @@ export class AgentWalletManager {
     } catch (err) {
       return asWalletKeyError(err).reason;
     }
+  }
+
+  /**
+   * Whether the store answered a record as it was written: undefined when it holds the sealed text written and that
+   * text opens to `secretKey` as the record answered, otherwise the reason (`format` for no record, `tampered` for
+   * another text). A record that opens through an earlier master secret but is not the text written does not count.
+   */
+  private keptAsWritten(
+    stored: AgentWalletRecord | null,
+    written: AgentWalletRecord,
+    secretKey: Uint8Array,
+  ): WalletKeyError['reason'] | undefined {
+    if (!stored) return 'format';
+    if (stored.encryptedKey !== written.encryptedKey) return 'tampered';
+    return this.keptKey(stored, secretKey);
   }
 }
 
