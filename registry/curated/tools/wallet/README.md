@@ -8,7 +8,7 @@ This pack gives an agent wallet balance, crypto transfer and transaction history
 npm install @framers/agentos-ext-wallet
 ```
 
-Peer dependency: `@framers/agentos` with range `>=0.10.40`. Optional peers: `@solana/web3.js` with range `^1.0.0`, `@solana/spl-token` with range `^0.3.0`, and `ethers` with range `^6.0.0`.
+Peer dependency: `@framers/agentos` with range `>=0.13.40`, the first release whose `@framers/agentos/auth` exports `sealSecret` and `openSecret`. Optional peers: `@solana/web3.js` with range `^1.0.0`, `@solana/spl-token` with range `^0.3.0`, and `ethers` with range `^6.0.0`.
 
 ## Usage
 
@@ -158,13 +158,53 @@ The input schema is an empty object with no parameters.
 | `category` | `string`, enum: `api_costs`, `web_services`, `shopping`, `subscriptions`, `transfers`, `defi`, `dining`, `travel`, `entertainment`, `utilities`, `other` | No | Spending category for budget tracking. Defaults to `shopping`. |
 | `description` | `string` | No | What the payment is for (logged for audit trail). |
 
+## Sealed keys
+
+`AgentWalletManager.createWallet` seals the wallet's private key with [`sealSecret`](https://github.com/framerslab/agentos/blob/master/docs/features/OAUTH_AUTH.md#sealed-secrets) and stores the sealed text in the record's `encryptedKey`: `v1.<keyId>.<base64url(nonce | ciphertext | tag)>`, AES-256-GCM with a random 96-bit nonce for each seal.
+
+| Part | What it is |
+| --- | --- |
+| Key | 32 bytes for each wallet: scrypt (N = 16384) over the master secret and the wallet's random 32-byte salt, which the record keeps in `keyDerivationSalt`. |
+| Key id | The first 16 hex characters of HMAC-SHA256(key, `agentos-seal-key-id`): a fingerprint of the wallet's derived key. The pack computes it; it is not configurable. Two wallets under one master secret carry different ids, and the id does not reveal the key or the master secret. |
+| Context | The record's identity, as the JSON text of `["wallet", id]`, bound as additional authenticated data. A sealed key copied into another wallet's record does not open there, even with its salt copied beside it. |
+
+A store returns each record with the `id` and the `encryptedKey` it was saved with. The sealed text is 143 characters for a 64-byte key (Solana) and 100 for a 32-byte key (the EVM chains); the value releases before 0.3.0 stored was 124 and 80. `createWallet` reads the record back after saving it and throws `WalletKeyError`, whose message ends "do not fund this wallet", when the store answers no record, a record whose `encryptedKey` is not the text written, or one that does not open to the key that was sealed. An address is handed out only for a key the store kept as written.
+
+A store may implement `deleteWallet(agentId, chain)`. When it does, `createWallet` removes a record it saved and could not read back as written (one with the address just generated) before it throws, so the address is not served and a later `createWallet` for the agent and chain can run. Without it the record stays in the store: `getWallet` still answers its address, `createWallet` for that agent and chain throws because a wallet exists, and the host removes the record.
+
+To turn the master secret over, construct the manager with the new secret as `masterSecret` and the earlier one in `previousMasterSecrets`. A key sealed under an earlier secret still opens, and `resealWallet(agentId, chain)` seals it under `masterSecret`. An earlier secret can be dropped once `resealWallet` has returned for every wallet it sealed. The pack factory keeps wallets in memory and takes one master secret.
+
+A sealed key that does not open throws `WalletKeyError`, exported by the pack, whose `reason` is one of:
+
+| Reason | When |
+| --- | --- |
+| `format` | The value is not a version 1 sealed text, or a value in the earlier form is too short to hold a nonce and a tag. |
+| `key` | No master secret the manager holds derives the key the sealed text names. |
+| `tampered` | The key, the bytes or the record differ from what was sealed. A value in the earlier form that no master secret opens reports this reason, since it names no key. |
+
+`sendNative` throws it before a transaction is recorded or signed, and `send_crypto` returns it as `success: false` with the message `wallet: the wallet's sealed key did not open (<reason>)`. The message carries no private key, derived key or master secret.
+
+### Keys in the form releases before 0.3.0 wrote
+
+Releases before 0.3.0 stored `encryptedKey` as base64(nonce | tag | ciphertext): AES-256-GCM under the same per-wallet key, with no key id and no additional authenticated data. A record in that form still opens. A value without the `v1.` prefix goes to a reader kept for it (`openLegacyWalletKey` in `src/sealing.ts`), which tries the current master secret and then each earlier one. A value with the `v1.` prefix is opened by `openSecret` alone: when it does not open, that is the error, and the earlier reader is never tried on it.
+
+Sending leaves the record as it is. `resealWallet(agentId, chain)` is the write that seals an existing wallet's key in the current form, and the only call that writes an existing wallet record:
+
+1. It opens the stored key. A key that does not open throws, and nothing is written.
+2. It seals the key with `sealSecret` under the current master secret's key for that wallet, and opens the new text again to the same bytes.
+3. It saves the record with the new text, every other field as it was.
+4. It reads the record back. The reseal counts only when the store answers the wallet with the very text written and that text opens to the same key; a record that still opens through an earlier master secret does not count. Otherwise it writes the earlier record back and throws `WalletKeyError`. When the read itself fails, it writes the earlier record back and throws the store's error. When the store answers a record with another `id`, that wallet belongs to another writer: it is left in place and the call throws `WalletKeyError`.
+5. When writing the earlier record back fails as well, it throws an `Error` whose `cause` is the failure that started the write-back. The store may then hold either sealed text, and both open, so keep every master secret until a reseal returns.
+
+It returns `true` when it rewrote the record and `false` when the key is already sealed under the current master secret. Calls to `createWallet` and `resealWallet` for one agent and chain through one manager run one after another. A reseal that fails never writes its earlier record over one that finished, and two overlapping `createWallet` calls cannot both find no wallet. The second throws because a wallet exists, so it never replaces a record whose address the first handed out. Managers that share a store do not coordinate with each other, so run each wallet's creation and reseals through one manager. Until a record is resealed, its key is not bound to its record.
+
 ## Notes
 
 The factory uses in-memory wallet, card and spending ledger stores. Records and budget totals do not persist across pack recreation. It creates no wallets and exposes no wallet creation tool or manager handle. Crypto tools fail when the agent has no wallet. The exported `AgentWalletManager` and tool factories support a separately constructed manager with caller-provided stores and adapters.
 
 Tools identify the agent through `context.gmiId`. They declare `capability:wallet`; crypto sending also declares `capability:wallet_send`. Card tools declare `capability:wallet_card`, and payment detail retrieval also declares `capability:wallet_card_pay`.
 
-`enabled`, `custodyMode` and `allowedTokens` are copied into configuration but do not gate registration or execution. Wallet creation encrypts private keys regardless of the custody mode. Chain adapters default to mainnet RPC endpoints and load their optional peers when needed. Missing peers return dependency errors. Balance results are cached for `30000` ms.
+`enabled`, `custodyMode` and `allowedTokens` are copied into configuration but do not gate registration or execution. Wallet creation seals private keys regardless of the custody mode. Chain adapters default to mainnet RPC endpoints and load their optional peers when needed. Missing peers return dependency errors. Balance results are cached for `30000` ms.
 
 `send_crypto` signs and broadcasts native transfers, spends funds and records successful spending against the policy. It treats `SOL` as native on Solana and `ETH` as native on every EVM chain, including Polygon. It rejects `USDC` and `USDT` transfers despite their presence in the schema. Spending checks use configurable reference USD prices rather than a live price feed. Transactions above the approval threshold return an approval-required error before signing; the tool provides no approval continuation.
 

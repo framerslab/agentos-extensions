@@ -3,7 +3,8 @@
  * @fileoverview Credential Vault Extension for AgentOS.
  *
  * Provides 5 tools for encrypted credential management — store, retrieve,
- * list, rotate, and import credentials using AES-256-GCM encryption.
+ * list, rotate, and import credentials, sealed with AES-256-GCM through
+ * `sealSecret` of `@framers/agentos/auth`.
  *
  * @module @framers/agentos-ext-credential-vault
  */
@@ -167,6 +168,8 @@ export function createExtensionPack(context: ExtensionContext): ExtensionPack {
 
 export { CredentialVaultService } from './CredentialVaultService.js';
 export type { CredentialEntry, CredentialInfo, ImportResult } from './CredentialVaultService.js';
+export { CredentialSealError } from './sealing.js';
+export type { CredentialSealReason } from './sealing.js';
 export { CredentialsSetTool } from './tools/set.js';
 export { CredentialsGetTool } from './tools/get.js';
 export { CredentialsListTool } from './tools/list.js';
