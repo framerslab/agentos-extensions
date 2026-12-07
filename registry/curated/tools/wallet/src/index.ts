@@ -246,8 +246,8 @@ export function createExtensionPack(context: ExtensionContext): ExtensionPack {
 /* ------------------------------------------------------------------ */
 
 // Core
-export { AgentWalletManager, ApprovalRequiredError, SpendingPolicyViolation } from './AgentWalletManager.js';
-export type { AgentWalletManagerOptions, IWalletStore } from './AgentWalletManager.js';
+export { AgentWalletManager, ApprovalRequiredError, SpendingPolicyViolation, WalletKeyError } from './AgentWalletManager.js';
+export type { AgentWalletManagerOptions, IWalletStore, WalletKeyReason } from './AgentWalletManager.js';
 export { SpendingPolicyEnforcer } from './SpendingPolicyEnforcer.js';
 export type { ISpendingLedgerStore } from './SpendingPolicyEnforcer.js';
 

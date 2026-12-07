@@ -1,6 +1,7 @@
 // @ts-nocheck
 import * as crypto from 'crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { openSecret } from '@framers/agentos/auth';
 import { CredentialVaultService } from '../src/CredentialVaultService';
 import { createExtensionPack } from '../src/index';
 
@@ -26,10 +27,14 @@ function serviceOf(pack: any): CredentialVaultService {
   return pack.descriptors.find((d: any) => d.id === 'credentialsSet').payload.service;
 }
 
+/**
+ * Opens a stored entry with a key of the caller's choosing, as someone holding the sealed text and a candidate key
+ * would: the key is offered under the id the text names, with the record's own context.
+ */
 function decryptWith(key: Buffer, entry: any): string {
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(entry.iv, 'hex'));
-  decipher.setAuthTag(Buffer.from(entry.authTag, 'hex'));
-  return decipher.update(entry.encryptedValue, 'hex', 'utf8') + decipher.final('utf8');
+  const keyId = entry.encryptedValue.split('.')[1];
+  const context = JSON.stringify(['credential-vault', entry.platform, entry.key]);
+  return Buffer.from(openSecret(entry.encryptedValue, [{ id: keyId, key }], context)).toString('utf8');
 }
 
 const savedEnv = process.env.CREDENTIAL_VAULT_PASSPHRASE;
@@ -60,6 +65,8 @@ describe('key derivation', () => {
 
     const fixedSaltKey = crypto.scryptSync('operator passphrase', OLD_FIXED_SALT, 32);
     expect(() => decryptWith(fixedSaltKey, storedEntry(a, 'aws', 'secretAccessKey'))).toThrow();
+    // The vault's own key opens the same entry the same way, so the refusal above is the key's.
+    expect(decryptWith(a['masterKey'], storedEntry(a, 'aws', 'secretAccessKey'))).toBe('aws_regression_value');
   });
 
   it('a vault with no passphrase cannot be decrypted with the old public default passphrase', async () => {

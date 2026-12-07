@@ -9,7 +9,7 @@
  * @module wunderland/wallet/AgentWalletManager
  */
 
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 
 import type {
@@ -23,6 +23,16 @@ import type {
   WalletTxStatus,
 } from './types.js';
 import type { SpendingPolicyEnforcer } from './SpendingPolicyEnforcer.js';
+import {
+  SEALED_PREFIX,
+  WalletKeyError,
+  asWalletKeyError,
+  deriveKey,
+  keyIdOf,
+  openWalletKey,
+  sameBytes,
+  sealWalletKey,
+} from './sealing.js';
 
 // ---------------------------------------------------------------------------
 // DB store interface (agnostic — callers provide SQLite/Postgres impl)
@@ -38,51 +48,17 @@ export interface IWalletStore {
 }
 
 // ---------------------------------------------------------------------------
-// Encryption helpers
-// ---------------------------------------------------------------------------
-
-const ALGO = 'aes-256-gcm';
-const KEY_LEN = 32;
-const IV_LEN = 12;
-const TAG_LEN = 16;
-const SCRYPT_N = 16384;
-
-/** Derive a 256-bit key from a master secret + salt. */
-function deriveKey(masterSecret: string, salt: Buffer): Buffer {
-  return scryptSync(masterSecret, salt, KEY_LEN, { N: SCRYPT_N }) as Buffer;
-}
-
-/** Encrypt raw bytes → base64 string (IV + ciphertext + authTag). */
-function encrypt(data: Uint8Array, masterSecret: string, salt: Buffer): string {
-  const key = deriveKey(masterSecret, salt);
-  const iv = randomBytes(IV_LEN);
-  const cipher = createCipheriv(ALGO, key, iv);
-  const encrypted = Buffer.concat([cipher.update(data), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  // Pack: IV (12) + Tag (16) + Ciphertext
-  return Buffer.concat([iv, tag, encrypted]).toString('base64');
-}
-
-/** Decrypt base64 string → raw bytes. */
-function decrypt(packed: string, masterSecret: string, salt: Buffer): Uint8Array {
-  const buf = Buffer.from(packed, 'base64');
-  const iv = buf.subarray(0, IV_LEN);
-  const tag = buf.subarray(IV_LEN, IV_LEN + TAG_LEN);
-  const ciphertext = buf.subarray(IV_LEN + TAG_LEN);
-  const key = deriveKey(masterSecret, salt);
-  const decipher = createDecipheriv(ALGO, key, iv);
-  decipher.setAuthTag(tag);
-  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return new Uint8Array(decrypted);
-}
-
-// ---------------------------------------------------------------------------
 // AgentWalletManager
 // ---------------------------------------------------------------------------
 
 export interface AgentWalletManagerOptions {
   /** Master secret for key encryption. Should come from env (WALLET_MASTER_SECRET). */
   masterSecret: string;
+  /**
+   * Master secrets that sealed wallets before a turnover. A key sealed under one of them still opens, and
+   * `resealWallet` seals it under `masterSecret`. Keep a secret here until every wallet it sealed is resealed.
+   */
+  previousMasterSecrets?: readonly string[];
   walletConfig: WalletConfig;
   store: IWalletStore;
   policyEnforcer: SpendingPolicyEnforcer;
@@ -92,6 +68,8 @@ export interface AgentWalletManagerOptions {
 
 export class AgentWalletManager {
   private readonly masterSecret: string;
+  /** The master secrets whose keys open a sealed key: the current one, then the earlier ones. */
+  private readonly masterSecrets: readonly string[];
   readonly walletConfig: WalletConfig;
   private readonly store: IWalletStore;
   private readonly policy: SpendingPolicyEnforcer;
@@ -103,6 +81,7 @@ export class AgentWalletManager {
 
   constructor(opts: AgentWalletManagerOptions) {
     this.masterSecret = opts.masterSecret;
+    this.masterSecrets = [opts.masterSecret, ...(opts.previousMasterSecrets ?? [])];
     this.walletConfig = opts.walletConfig;
     this.store = opts.store;
     this.policy = opts.policyEnforcer;
@@ -125,12 +104,13 @@ export class AgentWalletManager {
 
     const { publicKey, secretKey } = await adapter.generateKeypair();
 
-    // Encrypt the secret key
+    // Seal the secret key under a key derived for this wallet alone, bound to the record's id.
+    const id = uuidv4();
     const salt = randomBytes(32);
-    const encryptedKey = encrypt(secretKey, this.masterSecret, salt);
+    const encryptedKey = sealWalletKey(secretKey, deriveKey(this.masterSecret, salt), id);
 
     const record: AgentWalletRecord = {
-      id: uuidv4(),
+      id,
       agentId,
       chain,
       address: publicKey,
@@ -140,7 +120,69 @@ export class AgentWalletManager {
     };
 
     await this.store.saveWallet(record);
+
+    // The address is handed out only for a key the store gives back. A record the store answers must open to the key
+    // that was sealed: a store that shortens the sealed text or changes the record's id would otherwise hold a wallet
+    // nobody can sign for. A store that answers nothing here is not judged.
+    const stored = await this.store.getWallet(agentId, chain);
+    if (stored) {
+      const reason = this.keptKey(stored, secretKey);
+      if (reason) {
+        throw new WalletKeyError(
+          reason,
+          `wallet: the store did not return the ${chain} wallet's sealed key as it was written (${reason}); do not fund this wallet`,
+        );
+      }
+    }
     return record;
+  }
+
+  /**
+   * Seals a wallet's private key again in the current form: with `sealSecret`, under the key derived from the current
+   * master secret and the wallet's salt, bound to the record's id. It is the write that brings a key sealed by a
+   * release before 0.3.0, or under an earlier master secret, to the current form; no other call writes an existing
+   * wallet record.
+   *
+   * The stored record is replaced only by a sealed key that has already opened to the same private key, and the
+   * record is read back afterwards: when the store does not answer a record that opens to that key, the earlier
+   * record is written back and the call throws.
+   *
+   * @returns True when the record was rewritten, false when its key is already sealed under the current master secret.
+   * @throws WalletKeyError when the stored key does not open (nothing is written), or when the store does not keep
+   * the new sealed key (the earlier record is written back).
+   */
+  async resealWallet(agentId: string, chain: ChainId): Promise<boolean> {
+    const wallet = await this.requireWallet(agentId, chain);
+    const secretKey = this.openKey(wallet);
+
+    const key = deriveKey(this.masterSecret, Buffer.from(wallet.keyDerivationSalt, 'hex'));
+    const sealedNow = wallet.encryptedKey;
+    if (sealedNow.startsWith(SEALED_PREFIX) && sealedNow.split('.')[1] === keyIdOf(key)) return false;
+
+    // Sealed, and opened again, before the store is touched.
+    const encryptedKey = sealWalletKey(secretKey, key, wallet.id);
+    await this.store.saveWallet({ ...wallet, encryptedKey });
+
+    // The earlier record opened a moment ago. It goes back whenever the store does not answer a record that opens to
+    // the same key: a read that fails, no record, or a sealed key the store shortened or changed.
+    let stored: AgentWalletRecord | null;
+    try {
+      stored = await this.store.getWallet(agentId, chain);
+    } catch (err) {
+      await this.store.saveWallet(wallet);
+      throw err;
+    }
+    const reason = stored ? this.keptKey(stored, secretKey) : 'format';
+    if (reason) {
+      await this.store.saveWallet(wallet);
+      throw new WalletKeyError(
+        reason,
+        stored
+          ? `wallet: the store did not keep the ${chain} wallet's resealed key (${reason}); the earlier sealed key was written back`
+          : `wallet: the store answered no ${chain} wallet after its resealed key was written; the earlier sealed key was written back`,
+      );
+    }
+    return true;
   }
 
   /** Get an existing wallet or null. */
@@ -211,7 +253,7 @@ export class AgentWalletManager {
 
     const wallet = await this.requireWallet(agentId, chain);
     const adapter = this.getAdapter(chain);
-    const secretKey = this.decryptKey(wallet);
+    const secretKey = this.openKey(wallet);
 
     // Create pending transaction record
     const txRecord: WalletTransactionRecord = {
@@ -280,15 +322,34 @@ export class AgentWalletManager {
     return wallet;
   }
 
-  private decryptKey(wallet: AgentWalletRecord): Uint8Array {
-    const salt = Buffer.from(wallet.keyDerivationSalt, 'hex');
-    return decrypt(wallet.encryptedKey, this.masterSecret, salt);
+  /**
+   * Opens a wallet's sealed private key with the current master secret or an earlier one.
+   *
+   * @throws WalletKeyError when the key does not open.
+   */
+  private openKey(wallet: AgentWalletRecord): Uint8Array {
+    return openWalletKey(wallet, this.masterSecrets);
+  }
+
+  /**
+   * Whether a record the store answered holds `secretKey`: undefined when it opens to that key, otherwise the reason
+   * it does not.
+   */
+  private keptKey(stored: AgentWalletRecord, secretKey: Uint8Array): WalletKeyError['reason'] | undefined {
+    try {
+      return sameBytes(this.openKey(stored), secretKey) ? undefined : 'tampered';
+    } catch (err) {
+      return asWalletKeyError(err).reason;
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
 // Error classes
 // ---------------------------------------------------------------------------
+
+export { WalletKeyError } from './sealing.js';
+export type { WalletKeyReason } from './sealing.js';
 
 export class SpendingPolicyViolation extends Error {
   constructor(reason: string) {
