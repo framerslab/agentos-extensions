@@ -1,0 +1,26 @@
+{
+  "packages": [
+    {
+      "package": "@framers/agentos-ext-ml-classifiers",
+      "id": "com.framers.safety.ml-classifiers",
+      "category": "safety",
+      "name": "Content classifier guardrail for AgentOS — one local English toxicity model (toxic-bert, ONNX), with an LLM judge or keyword patterns as fallbacks",
+      "description": "Content classifier guardrail for AgentOS — one local English toxicity model (toxic-bert, ONNX), with an LLM judge or keyword patterns as fallbacks",
+      "author": "Frame.dev",
+      "features": [],
+      "tools": [],
+      "keywords": []
+    },
+    {
+      "package": "@framers/agentos-ext-topicality",
+      "id": "com.framers.safety.topicality",
+      "category": "safety",
+      "name": "Topic enforcement guardrail for AgentOS — embedding-based on/off-topic detection with LLM fallback",
+      "description": "Topic enforcement guardrail for AgentOS — embedding-based on/off-topic detection with LLM fallback",
+      "author": "Frame.dev",
+      "features": [],
+      "tools": [],
+      "keywords": []
+    }
+  ]
+}

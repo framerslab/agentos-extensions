@@ -129,7 +129,7 @@ As the LLM streams tokens, each `TEXT_DELTA` chunk passes through the guardrail'
 
 ### What changes for the other guardrail packs
 
-Each pack defers its heavy resource to first use, but not all of them through `SharedServiceRegistry`: the classifier and topicality packs import their model directly, so the registry steps above do not apply to them.
+Each pack defers its heavy resource to first use, but not all of them through `SharedServiceRegistry`: the classifier and topicality packs import their model directly, so the registry steps above do not apply to them. The five packs in the table are published to npm from the AgentOS monorepo's `packages/agentos-ext-*`, not from this repository; the catalog lists `agentos-ext-ml-classifiers` and `agentos-ext-topicality` through [`registry/published-elsewhere.json`](./registry/published-elsewhere.json).
 
 | Pack | Heavy resource | Lazy via |
 |------|---------------|----------|
