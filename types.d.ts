@@ -16,6 +16,10 @@ export interface ExtensionEntry {
   package: string;
   version: string;
   category: string;
+  /**
+   * The pack's folder in this repository (`registry/curated/<category>/<name>`), or `npm:<package>` for a pack
+   * published to npm from another source tree, which no folder here holds.
+   */
   path: string;
   description: string;
   author?: ExtensionAuthor;
@@ -23,6 +27,7 @@ export interface ExtensionEntry {
   tools: string[];
   keywords: string[];
   npm?: string;
+  /** The pack's folder on GitHub; absent for a pack published from another source tree. */
   repository?: string;
   verified: boolean;
   verifiedAt?: string;

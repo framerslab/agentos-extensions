@@ -6,6 +6,14 @@
  *
  *   node scripts/update-registry.js               # this repository: its registry.json, from its own tree
  *   node scripts/update-registry.js --root <dir>  # <dir>/registry.json, from <dir>/registry and <dir>/templates
+ *   node scripts/update-registry.js --published-elsewhere-versions <file>  # with the versions of the packs below
+ *
+ * The catalog lists each pack with a folder under registry/curated or registry/community, each template, and each
+ * pack registry/published-elsewhere.json lists: a pack published to npm from its own source tree, which has no folder
+ * here. Such an entry's `path` is `npm:<package>` and its `version` is npm's `latest`, read by the release plan's apply
+ * and handed over in --published-elsewhere-versions (a JSON object of package name to version); without that file
+ * the version the existing registry.json gives the package is kept, and a package neither names is left out of the
+ * catalog, with a line in the log. A listed package that also has a folder here fails the run.
  *
  * --root lets the release regenerate the catalog in a checkout where it has placed the published copy first, and
  * lets the tests run the generator on a workspace outside the repository. An option it does not know, or --root
@@ -16,18 +24,61 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseArgs } from 'util';
+import { readPublishedElsewhere } from './release-plan.mjs';
 import { stabilizeRegistry } from './registry-stability.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const { values } = parseArgs({ options: { root: { type: 'string' } } });
+const { values } = parseArgs({ options: { root: { type: 'string' }, 'published-elsewhere-versions': { type: 'string' } } });
 if (values.root === '') {
   console.error('update-registry: --root names no folder');
+  process.exit(1);
+}
+if (values['published-elsewhere-versions'] === '') {
+  console.error('update-registry: --published-elsewhere-versions names no file');
   process.exit(1);
 }
 const rootDir = values.root === undefined ? path.join(__dirname, '..') : path.resolve(values.root);
 const registryPath = path.join(rootDir, 'registry.json');
 const leftOut = [];
+const leftOutUnversioned = [];
+
+/**
+ * The versions --published-elsewhere-versions names, by package; an empty map without the option. A file that does
+ * not parse or is not an object of package names to x.y.z versions fails the run.
+ * @returns {Map<string, string>}
+ */
+function readElsewhereVersions() {
+  const file = values['published-elsewhere-versions'];
+  if (file === undefined) return new Map();
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  } catch (error) {
+    throw new Error(`--published-elsewhere-versions ${file} could not be read: ${error.message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`--published-elsewhere-versions ${file} is not an object of package names to versions`);
+  }
+  const versions = new Map();
+  for (const [name, version] of Object.entries(parsed)) {
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
+      throw new Error(`--published-elsewhere-versions ${file} gives ${name} the version ${JSON.stringify(version)}, which is not a version`);
+    }
+    versions.set(name, version);
+  }
+  return versions;
+}
+
+/** The version the existing registry.json gives `name`, from any of its lists; null when it lists none. */
+function previousVersionOf(previous, name) {
+  for (const group of Object.values(previous?.extensions || {})) {
+    for (const entry of Array.isArray(group) ? group : []) {
+      if (entry && entry.package === name && typeof entry.version === 'string') return entry.version;
+    }
+  }
+  return null;
+}
 
 /**
  * Whether a package is private. npm never serves a private package, and a consumer installs a catalog entry by its
@@ -49,7 +100,10 @@ function listSubdirectories(dirPath) {
     .sort();
 }
 
-function scanExtensions() {
+/**
+ * @param {object | null} previous The existing registry.json, or null when there is none.
+ */
+function scanExtensions(previous) {
   const curatedDir = path.join(rootDir, 'registry', 'curated');
   const communityDir = path.join(rootDir, 'registry', 'community');
 
@@ -183,6 +237,45 @@ function scanExtensions() {
     });
   }
   
+  // The packs published from another source tree: no folder here, their versions npm's.
+  const versions = readElsewhereVersions();
+  const onDisk = new Set(
+    [...registry.extensions.curated, ...registry.extensions.community, ...registry.extensions.templates].map((entry) => entry.package),
+  );
+  for (const pack of readPublishedElsewhere(rootDir)) {
+    if (onDisk.has(pack.package)) {
+      throw new Error(`registry/published-elsewhere.json lists ${pack.package}, which also has a folder here: remove one of the two`);
+    }
+    const version = versions.get(pack.package) ?? previousVersionOf(previous, pack.package);
+    if (version === null) {
+      leftOutUnversioned.push(pack.package);
+      continue;
+    }
+    if (!registry.categories.curated.includes(pack.category)) {
+      registry.categories.curated.push(pack.category);
+      registry.categories.curated.sort();
+    }
+    registry.extensions.curated.push({
+      id: pack.id,
+      name: pack.name,
+      package: pack.package,
+      version,
+      category: pack.category,
+      path: `npm:${pack.package}`,
+      description: pack.description,
+      author: pack.author,
+      features: pack.features || [],
+      tools: pack.tools || [],
+      keywords: pack.keywords || [],
+      npm: `https://www.npmjs.com/package/${pack.package}`,
+      verified: true,
+      verifiedAt: registry.updated,
+      verificationChecklistVersion: registry.version,
+      downloads: 0
+    });
+    registry.stats.curatedCount++;
+  }
+
   // A category whose folder lists no entry (its every package private, or none its own, as the flat auth library's)
   // is no category a consumer can install from, so it is left out with its packages.
   for (const group of ['curated', 'community']) {
@@ -213,7 +306,7 @@ function updateRegistry() {
       console.warn(`registry.json did not parse (${error.message}); regenerating it without its timestamps`);
     }
   }
-  const registry = stabilizeRegistry(previous, scanExtensions());
+  const registry = stabilizeRegistry(previous, scanExtensions(previous));
   fs.writeFileSync(registryPath, JSON.stringify(registry, null, 2));
   
   console.log('✅ Registry updated:');
@@ -222,6 +315,14 @@ function updateRegistry() {
   console.log(`  - Templates: ${registry.stats.templateCount}`);
   console.log(`  - Total: ${registry.stats.totalExtensions}`);
   for (const name of leftOut) console.log(`  - Left out ${name}: its package.json is private, so npm never serves it`);
+  for (const name of leftOutUnversioned) {
+    console.log(`  - Left out ${name}: registry/published-elsewhere.json lists it, and neither --published-elsewhere-versions nor the existing registry.json gives its version`);
+  }
 }
 
-updateRegistry();
+try {
+  updateRegistry();
+} catch (error) {
+  console.error(`update-registry: ${error.message}`);
+  process.exit(1);
+}

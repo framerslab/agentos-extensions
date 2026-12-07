@@ -1942,31 +1942,6 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
-  registry/curated/safety/ml-classifiers:
-    devDependencies:
-      '@framers/agentos':
-        specifier: ^0.21.5
-        version: 0.21.5(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
-      '@semantic-release/github':
-        specifier: ^12.0.10
-        version: 12.0.11(semantic-release@25.0.9(typescript@6.0.3))
-      '@types/node':
-        specifier: ^20.0.0
-        version: 20.19.43
-      semantic-release:
-        specifier: ^25.0.9
-        version: 25.0.9(typescript@6.0.3)
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
-    optionalDependencies:
-      '@huggingface/transformers':
-        specifier: ^3.0.0
-        version: 3.8.1(@types/node@20.19.43)
-
   registry/curated/safety/self-harm-referral:
     devDependencies:
       '@framers/agentos':
@@ -1981,31 +1956,6 @@ importers:
       vitest:
         specifier: ^5.1.0
         version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
-
-  registry/curated/safety/topicality:
-    devDependencies:
-      '@framers/agentos':
-        specifier: ^0.21.5
-        version: 0.21.5(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
-      '@semantic-release/github':
-        specifier: ^12.0.10
-        version: 12.0.11(semantic-release@25.0.9(typescript@6.0.3))
-      '@types/node':
-        specifier: ^20.0.0
-        version: 20.19.43
-      semantic-release:
-        specifier: ^25.0.9
-        version: 25.0.9(typescript@6.0.3)
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
-    optionalDependencies:
-      '@huggingface/transformers':
-        specifier: ^3.0.0
-        version: 3.8.1(@types/node@20.19.43)
 
   registry/curated/system/browser-automation:
     dependencies:

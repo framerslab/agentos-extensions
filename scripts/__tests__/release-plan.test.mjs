@@ -2728,6 +2728,44 @@ test("12n a commit changing only the root's LICENSE, which npm packs whatever th
   assert.deepEqual([nestedRun.written.root.planned, nestedRun.written.root.ownFilesChanged], [null, false]);
 });
 
+// A pack published to npm from its own source tree: registry/published-elsewhere.json lists it, no folder here holds
+// it, and the catalog carries npm's latest for it.
+const ELSEWHERE = '@framers/agentos-ext-elsewhere';
+const ELSEWHERE_LIST = json({
+  packages: [{ package: ELSEWHERE, id: 'com.framers.safety.elsewhere', category: 'safety', name: 'Elsewhere guardrail', description: 'A guardrail published from another source tree', author: 'Frame.dev' }],
+});
+
+test("12o apply writes npm's latest of each pack registry/published-elsewhere.json lists into the catalog, and the root release records the entry's move", async () => {
+  const { ws, base, table, releases } = withRoot(one());
+  const head = ws.commit({ 'registry/published-elsewhere.json': ELSEWHERE_LIST }, 'chore(registry): list a pack published from another source tree');
+  table[ELSEWHERE] = { latest: '0.3.6', versions: { '0.3.5': {}, '0.3.6': {} } };
+
+  const { applied, written } = await runApply(ws, { table, releases, tip: head });
+
+  assert.equal(applied.status, 0, applied.stderr);
+  const catalog = readJson(ws, 'registry.json');
+  const entry = catalog.extensions.curated.find((candidate) => candidate.package === ELSEWHERE);
+  assert.ok(entry, `the catalog lists ${ELSEWHERE}`);
+  assert.equal(entry.version, '0.3.6');
+  assert.equal(entry.path, `npm:${ELSEWHERE}`);
+  assert.deepEqual(catalog.categories.curated, ['research', 'safety']);
+  // The listed pack is no package of the plan: nothing publishes it.
+  assert.equal(written.packages.some((candidate) => candidate.name === ELSEWHERE), false);
+  assert.deepEqual(pick(written.root), { planned: '1.0.1', bump: 'patch', newest: '1.0.0', baseCommit: base, baseSource: 'tag' });
+  assert.deepEqual(written.root.moved, [{ package: ELSEWHERE, from: null, to: '0.3.6' }]);
+  assert.deepEqual(written.order, ['.']);
+});
+
+test('12p apply fails naming a pack registry/published-elsewhere.json lists that npm does not hold, so the catalog never drops it', async () => {
+  const { ws, table, releases } = withRoot(one());
+  const head = ws.commit({ 'registry/published-elsewhere.json': ELSEWHERE_LIST }, 'chore(registry): list a pack published from another source tree');
+
+  const { applied } = await runApply(ws, { table, releases, tip: head });
+
+  assert.notEqual(applied.status, 0, applied.stdout);
+  assert.match(applied.stderr, /registry\/published-elsewhere\.json lists @framers\/agentos-ext-elsewhere, and npm serves no such package/);
+});
+
 test('the outputs: $GITHUB_OUTPUT, the summary table with the root, and expected.json in the publish order', async () => {
   const { ws, table, releases } = withRoot(two());
   const head = ws.commit(src(2), 'fix(alpha): a save keeps its writes');
