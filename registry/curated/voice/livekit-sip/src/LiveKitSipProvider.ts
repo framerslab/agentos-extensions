@@ -14,6 +14,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type {
+  AnswerCallInput,
   CallControlCapability,
   HangupCallInput,
   ICallControl,
@@ -236,6 +237,20 @@ export class LiveKitSipProvider implements IVoiceCallProvider, ICallControl {
         },
       );
     return { providerCallId, success: true };
+  }
+
+  /**
+   * Takes an admitted inbound call as answered. LiveKit connects the caller once the agent's session subscribes to its
+   * audio in the room (the participant's `sip.callStatus` turns `active`), which the host starts as it admits the call,
+   * and no webhook reports it: the provider reports `call-answered` to `onEvent` on the next turn of the event loop,
+   * after the manager's admission step, and sends nothing to LiveKit.
+   *
+   * @throws {TypeError} For a `providerCallId` this provider did not make.
+   */
+  async answerCall(input: AnswerCallInput): Promise<void> {
+    this.callOf(input.providerCallId);
+    const answered: NormalizedCallEvent = { kind: 'call-answered', eventId: randomUUID(), providerCallId: input.providerCallId, timestamp: Date.now(), provider: this.name };
+    setImmediate(() => this.options.onEvent?.(answered));
   }
 
   /**

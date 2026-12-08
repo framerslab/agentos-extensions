@@ -153,9 +153,11 @@ describe('LiveKitSipProvider commands', () => {
 });
 
 describe('LiveKitSipProvider webhooks through a CallManager', () => {
-  it('admits a SIP caller from a signed join, ends the call from a signed leave, and changes nothing for a forged one', async () => {
-    const f = provider();
+  it('admits a SIP caller from a signed join, takes it as answered, ends the call from a signed leave, and changes nothing for a forged one', async () => {
     const manager = new CallManager({ provider: { provider: 'custom', name: LIVEKIT_SIP_PROVIDER_NAME }, inboundPolicy: 'open' });
+    const fake = fakeSdk();
+    const instance = new LiveKitSipProvider({ url: URL, ...KEYS, importer: fake.importer, onEvent: (event) => manager.processNormalizedEvent(event) });
+    const f = { ...fake, provider: instance };
     manager.registerProvider(f.provider);
     try {
       const forged = await webhook('participant_joined', 'sip-caller', {}, { apiKey: KEYS.apiKey, apiSecret: 'another-secret-long-enough-for-hs256-keys' });
@@ -165,8 +167,12 @@ describe('LiveKitSipProvider webhooks through a CallManager', () => {
       expect(manager.getActiveCalls()).toEqual([]);
 
       manager.processWebhook(LIVEKIT_SIP_PROVIDER_NAME, await webhook('participant_joined', 'sip-caller'));
+      await vi.waitFor(() => expect(manager.getActiveCalls()).toHaveLength(1));
       const [call] = manager.getActiveCalls();
       expect(call).toMatchObject({ provider: LIVEKIT_SIP_PROVIDER_NAME, providerCallId: sipCallKey('call-room', 'sip-caller'), direction: 'inbound' });
+      // The manager answers the admitted call; the provider reports the answer, with no request to LiveKit.
+      await vi.waitFor(() => expect(['answered', 'active', 'listening']).toContain(manager.getCall(call!.callId)?.state));
+      expect(fake.calls).toEqual([]);
 
       manager.processWebhook(LIVEKIT_SIP_PROVIDER_NAME, await webhook('participant_left', 'sip-caller', { disconnectReason: 'CLIENT_INITIATED' }));
       expect(manager.getCall(call!.callId)?.state).toBe('hangup-user');
