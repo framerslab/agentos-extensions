@@ -1,0 +1,43 @@
+{
+  "name": "@framers/agentos-ext-voice-livekit-sip",
+  "version": "0.1.0",
+  "description": "LiveKit SIP telephony provider for AgentOS: dial, hang up, reject and transfer phone calls in LiveKit rooms, with LiveKit webhooks verified synchronously",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" },
+    "./manifest.json": "./manifest.json",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest watch",
+    "clean": "rm -rf dist"
+  },
+  "keywords": ["agentos", "extension", "voice", "telephony", "livekit", "sip", "phone-calls"],
+  "author": { "name": "Frame", "url": "https://frame.dev" },
+  "license": "Apache-2.0",
+  "files": ["dist", "manifest.json", "README.md"],
+  "peerDependencies": {
+    "@framers/agentos": ">=0.23.3",
+    "livekit-server-sdk": "^2.19.2"
+  },
+  "peerDependenciesMeta": {
+    "livekit-server-sdk": { "optional": true }
+  },
+  "devDependencies": {
+    "@framers/agentos": "workspace:^",
+    "@types/node": "^22.0.0",
+    "livekit-server-sdk": "2.19.2",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
+  },
+  "engines": { "node": ">=22" },
+  "repository": { "type": "git", "url": "git+https://github.com/framerslab/agentos-extensions.git", "directory": "registry/curated/voice/livekit-sip" },
+  "homepage": "https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/voice/livekit-sip#readme",
+  "bugs": { "url": "https://github.com/framerslab/agentos-extensions/issues" }
+}

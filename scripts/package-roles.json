@@ -118,6 +118,7 @@
     "registry/curated/voice/endpoint-semantic": "pack",
     "registry/curated/voice/google-cloud-stt": "pack",
     "registry/curated/voice/google-cloud-tts": "pack",
+    "registry/curated/voice/livekit-sip": "pack",
     "registry/curated/voice/openwakeword": "pack",
     "registry/curated/voice/piper": "pack",
     "registry/curated/voice/plivo": "pack",
@@ -322,6 +323,13 @@
     },
     "registry/curated/auth": {
       "installScripts": ["bcrypt"]
+    },
+    "registry/curated/voice/livekit-sip": {
+      "options": {
+        "url": "https://livekit.example.invalid",
+        "apiKey": "APIfixturekey",
+        "apiSecret": "fixture-secret-for-the-pack-guard"
+      }
     },
     "registry/curated/voice/plivo": {
       "options": {

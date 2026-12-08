@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agentos.sh/schemas/extension-manifest-v1.json",
+  "id": "com.framers.voice.livekit-sip",
+  "name": "LiveKit SIP Telephony Extension",
+  "version": "0.1.0",
+  "description": "LiveKit SIP telephony provider: phone calls whose caller is a SIP participant in a LiveKit room, dialled, hung up, rejected and transferred through LiveKit's server API, with LiveKit webhooks verified synchronously.",
+  "categories": ["voice", "telephony"],
+  "platforms": ["livekit"],
+  "sdk": "livekit-server-sdk",
+  "extensions": [
+    {
+      "kind": "voice-provider",
+      "id": "livekitSipVoiceProvider",
+      "displayName": "LiveKit SIP Voice Provider"
+    }
+  ],
+  "requiredSecrets": ["livekit.apiKey", "livekit.apiSecret"],
+  "features": [
+    "Outbound calls through a LiveKit outbound SIP trunk, with the dial's answer, busy, no answer or failure reported to the call manager",
+    "Inbound callers admitted from signed participant webhooks under the call manager's inbound policy",
+    "Hang up and reject by removing the SIP participant",
+    "Cold transfer by SIP REFER to a phone number or a SIP URI",
+    "LiveKit webhook verification with node:crypto, matching livekit-server-sdk's WebhookReceiver",
+    "livekit-server-sdk imported on the first call, never at the pack's import"
+  ]
+}
