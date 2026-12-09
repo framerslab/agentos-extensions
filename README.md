@@ -140,7 +140,7 @@ canonical core packages at the monorepo root. The source code of code-safety,
 pii-redaction, grounding-guard, ml-classifiers and topicality lives in
 `packages/agentos-ext-*` at the monorepo root, which publishes them to npm; this
 repository holds no copy of them. The catalog lists ml-classifiers and topicality
-from [`registry/published-elsewhere.json`](./registry/published-elsewhere.json), at the
+from [`registry/published-elsewhere.json`](https://github.com/framerslab/agentos-extensions/blob/master/registry/published-elsewhere.json), at the
 version npm's `latest` names, with the npm package as their location
 ([RELEASING.md](./RELEASING.md#packs-published-from-another-source-tree)). Two
 guardrails live only here and publish from this repository:
