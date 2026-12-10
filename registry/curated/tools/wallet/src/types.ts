@@ -119,7 +119,10 @@ export interface AgentWalletRecord {
   chain: ChainId;
   /** Public address (base58 for Solana, 0x-prefixed hex for EVM). */
   address: string;
-  /** AES-256-GCM encrypted private key (base64). */
+  /**
+   * The sealed private key: `v1.<keyId>.<base64url(nonce | ciphertext | tag)>` as `sealSecret` writes it, AES-256-GCM
+   * bound to this record's `id`. On a record a release before 0.3.0 wrote, base64(nonce | tag | ciphertext).
+   */
   encryptedKey: string;
   /** Salt used for key derivation (hex). */
   keyDerivationSalt: string;

@@ -63,13 +63,17 @@ registry/
 │   ├── ai-models/    # LLM/AI integrations
 │   └── enterprise/   # Enterprise features
 │
-└── community/        # Community contributions
-    ├── research/     
-    ├── productivity/ 
-    ├── development/  
-    ├── integrations/ 
-    └── utilities/    
+├── community/        # Community contributions
+│   ├── research/     
+│   ├── productivity/ 
+│   ├── development/  
+│   ├── integrations/ 
+│   └── utilities/    
+│
+└── published-elsewhere.json  # Catalog packs whose source lives in another repository
 ```
+
+`published-elsewhere.json` lists the packs the catalog carries whose source and releases live in another repository: `@framers/agentos-ext-ml-classifiers` and `@framers/agentos-ext-topicality`. No folder here holds them; their catalog entries carry npm's `latest` version and `npm:<package>` as their path ([RELEASING.md](../RELEASING.md#packs-published-from-another-source-tree)).
 
 ## 🎯 Featured Extensions
 

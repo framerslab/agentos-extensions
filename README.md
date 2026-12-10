@@ -136,14 +136,14 @@ shipped files changed on `master` since its last release ([RELEASING.md](./RELEA
 ### Where do safety guardrails live?
 
 The `registry/curated/safety/` directory contains **stub READMEs** pointing to the
-canonical core packages at the monorepo root. The actual source code for code-safety,
-pii-redaction, and grounding-guard lives exclusively in `packages/agentos-ext-*` at
-the monorepo root. The ml-classifiers and topicality packages have copies here; npm
-receives both from the root packages until
-[issue 121](https://github.com/framerslab/agentos-extensions/issues/121) moves their
-releases here. The ml-classifiers copy is older than the package on npm: it has no
-`/moderation` entry point.
-Two guardrails live only here and publish from this repository:
+canonical core packages at the monorepo root. The source code of code-safety,
+pii-redaction, grounding-guard, ml-classifiers and topicality lives in
+`packages/agentos-ext-*` at the monorepo root, which publishes them to npm; this
+repository holds no copy of them. The catalog lists ml-classifiers and topicality
+from [`registry/published-elsewhere.json`](https://github.com/framerslab/agentos-extensions/blob/master/registry/published-elsewhere.json), at the
+version npm's `latest` names, with the npm package as their location
+([RELEASING.md](./RELEASING.md#packs-published-from-another-source-tree)). Two
+guardrails live only here and publish from this repository:
 `content-policy-rewriter` and `self-harm-referral`.
 
 ## Repository Structure

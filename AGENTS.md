@@ -10,6 +10,7 @@ The source of the AgentOS extension packs: channel adapters, tools, voice provid
 
 - `registry/curated/<category>/<name>/`: one pack per folder (`registry/curated/auth` sits one level up). A pack has `package.json`, `manifest.json`, `src/` and usually `test/` and a README
 - `registry/community/`: the folder for community packs; it holds a README
+- `registry/published-elsewhere.json`: the packs the catalog lists whose source lives in another repository (`@framers/agentos-ext-ml-classifiers`, `@framers/agentos-ext-topicality`); no folder here holds them, nothing here publishes them, and the catalog carries npm's `latest` for each ([RELEASING.md](https://github.com/framerslab/agentos-extensions/blob/master/RELEASING.md#packs-published-from-another-source-tree))
 - `templates/`: starting points for new packs; `templates/basic-tool` is the complete one
 - `scripts/`: the build, the registry generator, the release plan (`release-plan.mjs`), the pack guard and their tests (`scripts/__tests__/`)
 - `contracts/source-foundation/`: a consumer contract that installs published releases of the core, account-sources and the SQL adapter from npm into an empty project and runs them against PostgreSQL; it imports no workspace code

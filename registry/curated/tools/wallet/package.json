@@ -1,6 +1,6 @@
 {
   "name": "@framers/agentos-ext-wallet",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Agent Personal Wallet — autonomous crypto spending with guardrails, multi-chain support (Solana + EVM), and virtual card integration.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -46,7 +46,7 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@framers/agentos": ">=0.10.40",
+    "@framers/agentos": ">=0.13.40",
     "@solana/web3.js": "^1.0.0",
     "@solana/spl-token": "^0.3.0",
     "ethers": "^6.0.0"

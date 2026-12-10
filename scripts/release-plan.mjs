@@ -110,7 +110,9 @@
 // as it is), each planned package's manifest.json version and `gitHead`; then,
 // with a root role, it places the published catalog at registry.json, regenerates
 // it with scripts/update-registry.js --root (the placed copy's timestamps kept
-// where nothing changed), compares the two, records on the root's entry each
+// where nothing changed; each pack registry/published-elsewhere.json lists at
+// npm's `latest`, which apply reads, and a listed pack npm serves no `latest`
+// for fails the apply), compares the two, records on the root's entry each
 // catalog entry whose version moved (`moved`: package, from, to), and decides the
 // root (step 9: planned when the catalog differs or its own shipped files changed
 // since its base, those files being its `files` list and the README, LICENSE,
@@ -1813,6 +1815,91 @@ export async function planRoot(plan, { rootPackage, catalogChanged, ownFilesChan
   return result;
 }
 
+// The packs the catalog lists whose source and releases live outside this
+// repository: registry/published-elsewhere.json. Each is published to npm from
+// its own source tree, so no folder here holds it, nothing here plans it, and
+// the catalog takes its version from npm's `latest`, which apply reads and hands
+// to scripts/update-registry.js, which reads the list through the export below.
+
+/** The list's path inside a workspace. */
+export const PUBLISHED_ELSEWHERE_FILE = path.join('registry', 'published-elsewhere.json');
+
+const ELSEWHERE_NAME = /^@framers\/agentos-ext-[a-z0-9-]+$/;
+const ELSEWHERE_WORD = /^[a-z0-9-]+$/;
+const ELSEWHERE_REQUIRED = ['package', 'id', 'category', 'name', 'description'];
+const ELSEWHERE_LISTS = ['features', 'tools', 'keywords'];
+
+/**
+ * @typedef {{ package: string, id: string, category: string, name: string, description: string, author?: string,
+ *   features?: string[], tools?: string[], keywords?: string[] }} PublishedElsewhere
+ */
+
+/**
+ * The packs `<root>/registry/published-elsewhere.json` lists, in its order; none when the file is absent. A file that
+ * does not parse, that is not `{ "packages": [...] }`, or whose entry misses a field, names a package outside
+ * `@framers/agentos-ext-*`, gives a category outside lower-case words, or repeats a package fails with the reason.
+ * @param {string} root
+ * @returns {PublishedElsewhere[]}
+ */
+export function readPublishedElsewhere(root) {
+  const file = path.join(root, PUBLISHED_ELSEWHERE_FILE);
+  if (!fs.existsSync(file)) return [];
+  const shown = PUBLISHED_ELSEWHERE_FILE.split(path.sep).join('/');
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`${shown} does not parse: ${error.message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.packages)) {
+    throw new Error(`${shown} must be { "packages": [...] }`);
+  }
+  const seen = new Set();
+  return parsed.packages.map((entry, index) => {
+    const at = `${shown} packages[${index}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`${at} is not an object`);
+    for (const field of ELSEWHERE_REQUIRED) {
+      if (typeof entry[field] !== 'string' || entry[field].trim() === '') throw new Error(`${at} has no ${field}`);
+    }
+    if (!ELSEWHERE_NAME.test(entry.package)) throw new Error(`${at} names ${entry.package}, which is not an @framers/agentos-ext-* package`);
+    if (!ELSEWHERE_WORD.test(entry.category)) throw new Error(`${at} gives the category ${entry.category}, which is not a lower-case word`);
+    if (entry.author !== undefined && typeof entry.author !== 'string') throw new Error(`${at} gives an author that is not a string`);
+    for (const list of ELSEWHERE_LISTS) {
+      if (entry[list] !== undefined && (!Array.isArray(entry[list]) || entry[list].some((item) => typeof item !== 'string'))) {
+        throw new Error(`${at} gives ${list} that is not a list of strings`);
+      }
+    }
+    if (seen.has(entry.package)) throw new Error(`${shown} lists ${entry.package} twice`);
+    seen.add(entry.package);
+    return entry;
+  });
+}
+
+/**
+ * The catalog's versions of the packs `registry/published-elsewhere.json` lists: npm's `latest` of each, written as a
+ * JSON object of package name to version into a file of a temporary folder of its own, whose path is returned for
+ * scripts/update-registry.js --published-elsewhere-versions; null when the list names none. A pack npm does not hold,
+ * or holds with no `latest`, fails the apply naming it, so the catalog never drops a pack it lists.
+ */
+async function publishedElsewhereVersions(root, reader) {
+  const packs = readPublishedElsewhere(root);
+  if (packs.length === 0) return null;
+  const shown = PUBLISHED_ELSEWHERE_FILE.split(path.sep).join('/');
+  const versions = {};
+  for (const pack of packs) {
+    const document = await reader.document(pack.package);
+    const latest = document?.['dist-tags']?.latest;
+    if (typeof latest !== 'string' || !VERSION.test(latest)) {
+      throw new Error(`${shown} lists ${pack.package}, and npm serves ${document === null ? 'no such package' : 'no latest version of it'}`);
+    }
+    versions[pack.package] = latest;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'published-elsewhere-'));
+  const file = path.join(dir, 'versions.json');
+  fs.writeFileSync(file, `${JSON.stringify(versions, null, 2)}\n`);
+  return file;
+}
+
 /**
  * U1 apply: writes the plan into the checkout at `root`, whose HEAD must be the plan's head, and decides the root.
  * In order: every listed package's version (its planned version, else its newest published one, else npm's for a
@@ -1820,7 +1907,8 @@ export async function planRoot(plan, { rootPackage, catalogChanged, ownFilesChan
  * package's manifest.json version (raised in place when behind; one ahead is left with a warning; one that does not
  * parse fails naming the file) and `gitHead`; then, with a root role, the published catalog placed at registry.json,
  * the catalog regenerated by scripts/update-registry.js --root (the placed copy's timestamps kept where nothing
- * changed), compared with that copy, the entries whose versions moved recorded on the root's entry (`moved`, each
+ * changed, and each pack registry/published-elsewhere.json lists at npm's `latest`), compared with that copy, the
+ * entries whose versions moved recorded on the root's entry (`moved`, each
  * `{ package, from, to }`), and the root decided (planRoot) and its version written. CHANGELOG.md is never
  * touched. Resolves to the plan with `root`, `order` and every `checkoutVersion` filled. `fetch`, `registry` and
  * `releases` are the test seams of the root's decision; `releases` defaults to the repository's release list through gh.
@@ -1866,7 +1954,12 @@ export async function applyPlan({ root = REPO_ROOT, plan, publishedRegistry = nu
   if (publishedRegistry !== null) fs.writeFileSync(catalogFile, publishedRegistry);
   const generator = path.join(SCRIPT_DIR, 'update-registry.js');
   if (!fs.existsSync(generator)) throw new Error(`${generator} does not exist, so the catalog cannot be regenerated for the root's decision`);
-  const generated = spawnSync(process.execPath, [generator, '--root', root], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const elsewhere = await publishedElsewhereVersions(root, registryReader({ fetch, registry }));
+  const generated = spawnSync(process.execPath, [generator, '--root', root, ...(elsewhere === null ? [] : ['--published-elsewhere-versions', elsewhere])], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (elsewhere !== null) fs.rmSync(path.dirname(elsewhere), { recursive: true, force: true });
   if (generated.error) throw new Error(`update-registry.js could not start: ${generated.error.message}`);
   if (generated.status !== 0) throw new Error(`update-registry.js --root ${root} failed: ${said(generated)}`);
   if (!fs.existsSync(catalogFile)) throw new Error(`update-registry.js --root ${root} wrote no registry.json`);

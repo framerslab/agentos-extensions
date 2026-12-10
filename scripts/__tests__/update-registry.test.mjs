@@ -148,3 +148,131 @@ test('an option the generator does not know, or --root with no folder, fails bef
     assert.equal(fs.existsSync(path.join(dir, 'registry.json')), false, `${args.join(' ')} wrote a registry.json`);
   }
 });
+
+// Packs published to npm from their own source tree: registry/published-elsewhere.json lists them, no folder here
+// holds them, and their catalog entries point at npm with npm's version.
+const ELSEWHERE = '@framers/agentos-ext-elsewhere';
+const ELSEWHERE_ENTRY = {
+  package: ELSEWHERE,
+  id: 'com.framers.safety.elsewhere',
+  category: 'safety',
+  name: 'Elsewhere guardrail',
+  description: 'A guardrail published from another source tree',
+  author: 'Frame.dev',
+  features: [],
+  tools: [],
+  keywords: ['guardrail'],
+};
+
+/** A versions file as the release plan's apply writes one: package name to npm's latest. */
+function versionsFile(dir, versions) {
+  const file = path.join(dir, 'elsewhere-versions.json');
+  fs.writeFileSync(file, JSON.stringify(versions));
+  return file;
+}
+
+test('a pack registry/published-elsewhere.json lists is a curated entry at the version the release plan read from npm, pointing at npm', (t) => {
+  const dir = workspace(t);
+  writeJson(dir, 'registry/published-elsewhere.json', { packages: [ELSEWHERE_ENTRY] });
+
+  const result = generate(['--root', dir, '--published-elsewhere-versions', versionsFile(dir, { [ELSEWHERE]: '0.3.6' })]);
+  assert.equal(result.status, 0, result.stderr);
+  const written = JSON.parse(fs.readFileSync(path.join(dir, 'registry.json'), 'utf8'));
+  const entry = written.extensions.curated.find((item) => item.package === ELSEWHERE);
+  assert.ok(entry, `the catalog lists ${ELSEWHERE}`);
+  assert.equal(entry.version, '0.3.6');
+  assert.equal(entry.id, 'com.framers.safety.elsewhere');
+  assert.equal(entry.category, 'safety');
+  assert.equal(entry.path, `npm:${ELSEWHERE}`);
+  assert.equal(entry.npm, `https://www.npmjs.com/package/${ELSEWHERE}`);
+  // No folder of this repository holds it, so the entry names none.
+  assert.equal('repository' in entry, false);
+  assert.deepEqual(entry.keywords, ['guardrail']);
+  assert.equal(entry.verified, true);
+  // Its category has no folder here, and is listed all the same.
+  assert.deepEqual(written.categories.curated, ['research', 'safety']);
+  assert.equal(written.stats.curatedCount, 2);
+  assert.equal(written.stats.totalExtensions, 4);
+});
+
+test("without the versions file a listed pack keeps the version the existing registry.json gives it, and one neither names is left out and named", (t) => {
+  // ci.yml's build regenerates the catalog after the release plan's apply wrote it, with no versions file: the
+  // version apply read from npm is carried. A local build with no catalog at all has no version to give.
+  const dir = workspace(t);
+  writeJson(dir, 'registry/published-elsewhere.json', { packages: [ELSEWHERE_ENTRY] });
+  const first = generate(['--root', dir, '--published-elsewhere-versions', versionsFile(dir, { [ELSEWHERE]: '0.3.6' })]);
+  assert.equal(first.status, 0, first.stderr);
+  const firstText = fs.readFileSync(path.join(dir, 'registry.json'), 'utf8');
+
+  const carried = generate(['--root', dir]);
+  assert.equal(carried.status, 0, carried.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, 'registry.json'), 'utf8'), firstText);
+
+  fs.rmSync(path.join(dir, 'registry.json'));
+  const bare = generate(['--root', dir]);
+  assert.equal(bare.status, 0, bare.stderr);
+  const written = JSON.parse(fs.readFileSync(path.join(dir, 'registry.json'), 'utf8'));
+  assert.deepEqual(written.extensions.curated.map((entry) => entry.package), ['@framers/agentos-ext-alpha']);
+  assert.deepEqual(written.categories.curated, ['research']);
+  assert.ok(
+    bare.stdout.split('\n').some((line) => line.includes(ELSEWHERE) && line.includes('Left out')),
+    `the run names ${ELSEWHERE} as left out:\n${bare.stdout}`,
+  );
+});
+
+test('a listed pack that also has a folder here, a malformed list or a malformed versions file fails before anything is written', (t) => {
+  const cases = [
+    ['a folder and a list entry', (dir) => {
+      writeJson(dir, 'registry/published-elsewhere.json', { packages: [{ ...ELSEWHERE_ENTRY, package: '@framers/agentos-ext-alpha' }] });
+      return [];
+    }],
+    ['a list that is not { packages: [...] }', (dir) => {
+      writeJson(dir, 'registry/published-elsewhere.json', [ELSEWHERE_ENTRY]);
+      return [];
+    }],
+    ['an entry with no category', (dir) => {
+      const { category, ...rest } = ELSEWHERE_ENTRY;
+      writeJson(dir, 'registry/published-elsewhere.json', { packages: [rest] });
+      return [];
+    }],
+    ['a package listed twice', (dir) => {
+      writeJson(dir, 'registry/published-elsewhere.json', { packages: [ELSEWHERE_ENTRY, ELSEWHERE_ENTRY] });
+      return [];
+    }],
+    ['a version that is not one', (dir) => {
+      writeJson(dir, 'registry/published-elsewhere.json', { packages: [ELSEWHERE_ENTRY] });
+      return ['--published-elsewhere-versions', versionsFile(dir, { [ELSEWHERE]: 'latest' })];
+    }],
+    ['a versions flag with no file', (dir) => {
+      writeJson(dir, 'registry/published-elsewhere.json', { packages: [ELSEWHERE_ENTRY] });
+      return ['--published-elsewhere-versions', ''];
+    }],
+  ];
+  for (const [label, arrange] of cases) {
+    const dir = workspace(t);
+    const extra = arrange(dir);
+    const result = generate(['--root', dir, ...extra]);
+    assert.notEqual(result.status, 0, `${label}: exited 0\n${result.stdout}`);
+    assert.equal(fs.existsSync(path.join(dir, 'registry.json')), false, `${label}: wrote a registry.json`);
+  }
+});
+
+test("the repository's registry/published-elsewhere.json parses, and names no package a folder of this repository holds", async () => {
+  const { readPublishedElsewhere } = await import('../release-plan.mjs');
+  const repositoryRoot = path.join(here, '..', '..');
+  const listed = readPublishedElsewhere(repositoryRoot).map((pack) => pack.package);
+  assert.ok(listed.length > 0, 'the repository lists the packs published from another source tree');
+  const onDisk = new Set();
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === 'dist') continue;
+      const child = path.join(dir, entry.name);
+      const manifest = path.join(child, 'package.json');
+      if (fs.existsSync(manifest)) onDisk.add(JSON.parse(fs.readFileSync(manifest, 'utf8')).name);
+      walk(child);
+    }
+  };
+  walk(path.join(repositoryRoot, 'registry'));
+  walk(path.join(repositoryRoot, 'templates'));
+  for (const name of listed) assert.equal(onDisk.has(name), false, `${name} is listed as published elsewhere and has a folder here`);
+});
