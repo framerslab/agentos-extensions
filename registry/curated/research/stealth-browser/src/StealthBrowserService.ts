@@ -425,7 +425,8 @@ export class StealthBrowserService {
       });
 
       if (options?.clear) {
-        await this.page.click(selector, { clickCount: 3 }); // Select all
+        // Triple-click selects the field's text. Puppeteer's option is `count`; it dropped `clickCount`.
+        await this.page.click(selector, { count: 3 });
         await this.page.keyboard.press('Backspace');
       }
 
