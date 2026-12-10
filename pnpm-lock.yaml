@@ -82,7 +82,7 @@ importers:
         version: 22.19.17
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/blog-publisher:
     dependencies:
@@ -101,7 +101,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/bluesky:
     dependencies:
@@ -120,7 +120,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/discord:
     dependencies:
@@ -139,7 +139,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/email:
     dependencies:
@@ -167,7 +167,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/facebook:
     dependencies:
@@ -186,7 +186,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/farcaster:
     dependencies:
@@ -205,7 +205,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/feishu:
     dependencies:
@@ -224,7 +224,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/google-business:
     dependencies:
@@ -243,7 +243,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/google-chat:
     dependencies:
@@ -262,7 +262,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/imessage:
     devDependencies:
@@ -277,7 +277,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/instagram:
     dependencies:
@@ -296,7 +296,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/irc:
     devDependencies:
@@ -311,7 +311,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/lemmy:
     dependencies:
@@ -330,7 +330,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/line:
     dependencies:
@@ -349,7 +349,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/linkedin:
     dependencies:
@@ -368,7 +368,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/mastodon:
     dependencies:
@@ -387,7 +387,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/matrix:
     dependencies:
@@ -406,7 +406,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/mattermost:
     dependencies:
@@ -425,7 +425,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/nextcloud:
     devDependencies:
@@ -440,7 +440,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/nostr:
     dependencies:
@@ -462,7 +462,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/pinterest:
     dependencies:
@@ -481,7 +481,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/reddit:
     dependencies:
@@ -500,7 +500,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/signal:
     devDependencies:
@@ -515,7 +515,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/slack:
     dependencies:
@@ -534,7 +534,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/sms:
     dependencies:
@@ -553,7 +553,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/teams:
     dependencies:
@@ -572,7 +572,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/telegram:
     dependencies:
@@ -591,7 +591,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/threads:
     dependencies:
@@ -610,7 +610,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/tiktok:
     dependencies:
@@ -629,7 +629,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/tlon:
     dependencies:
@@ -648,7 +648,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/twitch:
     dependencies:
@@ -670,7 +670,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/twitter:
     dependencies:
@@ -689,7 +689,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/webchat:
     devDependencies:
@@ -704,7 +704,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/whatsapp:
     devDependencies:
@@ -722,7 +722,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/youtube:
     dependencies:
@@ -741,7 +741,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/zalo:
     devDependencies:
@@ -756,7 +756,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/channels/zalouser:
     devDependencies:
@@ -771,7 +771,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/aws:
     devDependencies:
@@ -789,7 +789,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/cloudflare-pages:
     devDependencies:
@@ -807,7 +807,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/digitalocean:
     devDependencies:
@@ -825,7 +825,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/flyio:
     devDependencies:
@@ -843,7 +843,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/heroku:
     devDependencies:
@@ -861,7 +861,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/linode:
     devDependencies:
@@ -879,7 +879,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/netlify:
     devDependencies:
@@ -897,7 +897,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/railway:
     devDependencies:
@@ -915,7 +915,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/cloud/vercel:
     devDependencies:
@@ -933,7 +933,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/communications/notifications:
     devDependencies:
@@ -948,7 +948,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/communications/telegram-bot:
     dependencies:
@@ -967,7 +967,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       typedoc:
         specifier: ^0.28.20
         version: 0.28.20(typescript@6.0.3)
@@ -976,7 +976,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/domains/cloudflare-registrar:
     devDependencies:
@@ -994,7 +994,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/domains/godaddy:
     devDependencies:
@@ -1012,7 +1012,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/domains/namecheap:
     devDependencies:
@@ -1030,7 +1030,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/domains/porkbun:
     devDependencies:
@@ -1048,7 +1048,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/integrations/clearbit:
     devDependencies:
@@ -1060,7 +1060,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1069,7 +1069,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/integrations/github:
     dependencies:
@@ -1091,7 +1091,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/integrations/jira:
     devDependencies:
@@ -1109,7 +1109,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/integrations/linear:
     devDependencies:
@@ -1127,7 +1127,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/integrations/notion:
     devDependencies:
@@ -1145,7 +1145,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/integrations/telegram:
     dependencies:
@@ -1167,7 +1167,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       typedoc:
         specifier: ^0.28.20
         version: 0.28.20(typescript@6.0.3)
@@ -1176,7 +1176,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/media/giphy:
     devDependencies:
@@ -1188,7 +1188,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1197,7 +1197,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/media/image-search:
     devDependencies:
@@ -1209,7 +1209,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1218,7 +1218,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/media/letterboxd:
     devDependencies:
@@ -1230,7 +1230,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1239,7 +1239,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/media/omdb:
     devDependencies:
@@ -1251,7 +1251,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1260,7 +1260,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/media/voice-synthesis:
     devDependencies:
@@ -1272,7 +1272,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1281,7 +1281,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/meetings/browser:
     dependencies:
@@ -1312,7 +1312,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/meetings/zoom-rtms:
     dependencies:
@@ -1346,7 +1346,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/memory/postgres-memory:
     dependencies:
@@ -1414,7 +1414,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/productivity/email-intelligence:
     devDependencies:
@@ -1445,7 +1445,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/productivity/gmail-source:
     devDependencies:
@@ -1460,13 +1460,13 @@ importers:
         version: 22.20.1
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/productivity/google-calendar:
     dependencies:
@@ -1491,7 +1491,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/productivity/google-drive:
     dependencies:
@@ -1513,7 +1513,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1525,7 +1525,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/productivity/slack-source:
     devDependencies:
@@ -1543,13 +1543,13 @@ importers:
         version: 22.20.1
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/productivity/widget-generator:
     devDependencies:
@@ -1567,7 +1567,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/provenance/anchor-providers:
     dependencies:
@@ -1598,7 +1598,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1610,7 +1610,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/account-sources:
     dependencies:
@@ -1629,7 +1629,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1641,7 +1641,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/citation-check:
     dependencies:
@@ -1675,7 +1675,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/citation-verifier:
     devDependencies:
@@ -1693,7 +1693,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/content-extraction:
     dependencies:
@@ -1712,7 +1712,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/deep-research:
     dependencies:
@@ -1731,7 +1731,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/hacker-news:
     devDependencies:
@@ -1743,7 +1743,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/news-search:
     devDependencies:
@@ -1755,7 +1755,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1764,7 +1764,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/public-sources:
     dependencies:
@@ -1780,7 +1780,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1792,7 +1792,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/stealth-browser:
     dependencies:
@@ -1820,7 +1820,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/trulia-search:
     devDependencies:
@@ -1838,7 +1838,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/weather:
     devDependencies:
@@ -1853,7 +1853,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/web-browser:
     dependencies:
@@ -1875,7 +1875,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/web-scraper:
     dependencies:
@@ -1897,7 +1897,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/research/web-search:
     dependencies:
@@ -1916,7 +1916,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -1928,7 +1928,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/safety/content-policy-rewriter:
     devDependencies:
@@ -1940,7 +1940,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/safety/self-harm-referral:
     devDependencies:
@@ -1955,7 +1955,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/system/browser-automation:
     dependencies:
@@ -1974,7 +1974,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
       ws:
         specifier: 8.23.1
         version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
@@ -2012,7 +2012,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/system/credential-vault:
     devDependencies:
@@ -2027,7 +2027,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/system/operations:
     dependencies:
@@ -2046,7 +2046,7 @@ importers:
         version: 10.4.2
       '@testing-library/jest-dom':
         specifier: 7.0.1
-        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.0)
+        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.2)
       '@testing-library/react':
         specifier: 16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2094,7 +2094,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2112,7 +2112,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/agent-delegation:
     devDependencies:
@@ -2130,7 +2130,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/bulk-scheduler:
     devDependencies:
@@ -2142,7 +2142,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -2151,7 +2151,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/document-parser:
     devDependencies:
@@ -2163,13 +2163,13 @@ importers:
         version: 22.20.1
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/image-editing:
     devDependencies:
@@ -2187,7 +2187,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/image-generation:
     devDependencies:
@@ -2202,7 +2202,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/local-file-search:
     devDependencies:
@@ -2220,7 +2220,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/media-upload:
     devDependencies:
@@ -2232,7 +2232,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -2241,7 +2241,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/multi-channel-post:
     devDependencies:
@@ -2253,7 +2253,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -2262,7 +2262,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/send-file-to-channel:
     devDependencies:
@@ -2280,7 +2280,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/site-deploy:
     devDependencies:
@@ -2292,7 +2292,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -2301,7 +2301,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/social-analytics:
     devDependencies:
@@ -2313,7 +2313,7 @@ importers:
         version: 20.19.32
       '@vitest/coverage-v8':
         specifier: ^5.1.0
-        version: 5.1.0(vitest@5.1.0)
+        version: 5.1.2(vitest@5.1.2)
       rimraf:
         specifier: 6.1.4
         version: 6.1.4
@@ -2322,7 +2322,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/vision-pipeline:
     devDependencies:
@@ -2340,7 +2340,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/wallet:
     dependencies:
@@ -2371,7 +2371,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/tools/zip-files:
     dependencies:
@@ -2393,7 +2393,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/amazon-polly:
     devDependencies:
@@ -2408,7 +2408,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/diarization:
     devDependencies:
@@ -2423,7 +2423,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/endpoint-semantic:
     devDependencies:
@@ -2435,7 +2435,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/google-cloud-stt:
     devDependencies:
@@ -2450,7 +2450,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/google-cloud-tts:
     devDependencies:
@@ -2465,7 +2465,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/openwakeword:
     devDependencies:
@@ -2480,7 +2480,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/piper:
     devDependencies:
@@ -2495,7 +2495,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/plivo:
     dependencies:
@@ -2514,7 +2514,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/porcupine:
     dependencies:
@@ -2530,7 +2530,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/streaming-stt-deepgram:
     dependencies:
@@ -2549,7 +2549,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/streaming-stt-whisper:
     devDependencies:
@@ -2561,7 +2561,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/streaming-tts-elevenlabs:
     dependencies:
@@ -2580,7 +2580,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/streaming-tts-openai:
     devDependencies:
@@ -2592,7 +2592,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/telnyx:
     dependencies:
@@ -2611,7 +2611,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/twilio:
     dependencies:
@@ -2630,7 +2630,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/voice/vosk:
     dependencies:
@@ -2646,7 +2646,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
 
   templates/basic-tool:
     devDependencies:
@@ -2661,7 +2661,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   templates/guardrail:
     devDependencies:
@@ -2676,7 +2676,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   templates/multi-tool:
     devDependencies:
@@ -2691,7 +2691,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^5.1.0
-        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
 packages:
 
@@ -4730,25 +4730,25 @@ packages:
     resolution: {integrity: sha512-2FFo/Kz2vTnOZDv59Q0s803LHf7KzuQ2EwOYYAtO0zUKJ8pV5CPsVC/IHyFb+Fsxl3R9XWFiX529yhslb4v9cQ==}
     engines: {node: '>=22.0.0'}
 
-  '@vitest/coverage-v8@5.1.0':
-    resolution: {integrity: sha512-OY9aShBQG5KOIw2zCo9fDoCHI9RHliNHJ//nM7m6jGg41Hyke9JOGWmeMlK74xYErsxMoK8mIB3gAeEyFVA7LA==}
+  '@vitest/coverage-v8@5.1.2':
+    resolution: {integrity: sha512-VG0JLv0T4kr1fR6QAfe8PTou+Frc4t0u4j+oKgDH3djJpFawzBfGyX14/z56NXoCTNem3OEphzCJhc4DkE62xQ==}
     peerDependencies:
-      '@vitest/browser': 5.1.0
-      vitest: 5.1.0
+      '@vitest/browser': 5.1.2
+      vitest: 5.1.2
     peerDependenciesMeta:
       '@vitest/browser':
         optional: true
 
-  '@vitest/istanbul-lib-coverage@2.1.0':
-    resolution: {integrity: sha512-WOjuS+xcjSIy7ruYBQ+9BUcV7XZQ0FyVcbWbWxW9TRx/kLGx5SQaeFRIFDJxjNplb6YsT7SpKo2zuXXUo91OIQ==}
+  '@vitest/istanbul-lib-coverage@2.1.1':
+    resolution: {integrity: sha512-pF9nMHHuyQzyEXdkWX3d4wElEKjymfL5TEoofegJn/jK2WjmTLOcJKfJ7/YwYGYdbZf8Ebrt4VDUoBPiTuO9zg==}
     engines: {node: '>=22'}
 
-  '@vitest/istanbul-lib-report@2.1.0':
-    resolution: {integrity: sha512-+ZFta25nWtGCOBG9/IET8w1RO5Oawsd6H8Uf6AJ9EA/StFuKVtKAEJEJ6uRt84OH+T4YkI0ASmIHAhRA+0KVxw==}
+  '@vitest/istanbul-lib-report@2.1.1':
+    resolution: {integrity: sha512-Qba+8OpQQAbWrmq3u1olh6jqE/vyW4OYJe6TLrrTBpXhjJhbY7Os69wyVvMQmNA64KJhGd5nQ/c7l4io8tPCHQ==}
     engines: {node: '>=22'}
 
-  '@vitest/mocker@5.1.0':
-    resolution: {integrity: sha512-5umB9/jlWcqVS6fsrFmv5Gdnpu6wAUio/lEOwAmvB7v+lFo/IW2B9FhAD0p19GCULTgMzLCdUmuCDCnAzWgppQ==}
+  '@vitest/mocker@5.1.2':
+    resolution: {integrity: sha512-UGc97wUIy0Ji2+9GxzHEJiOhiwkaukgE7VYcUNnjpX3sWnwQ8XogmNXX4WyOukxYgKb8Nh2XFa7KId0ZjpmVhQ==}
     peerDependencies:
       msw: ^2.4.9 || ^3.0.0
       vite: ^6.0.0 || ^7.0.0 || ^8.0.0
@@ -4758,8 +4758,8 @@ packages:
       vite:
         optional: true
 
-  '@vitest/spy@5.1.0':
-    resolution: {integrity: sha512-2DPO5OMHWKrBngC+fCmTQqemNF0gidRhp3lxbBmRhW+M1XJrfgPpqNqWVevXtn2f2ufD5ZaR1B6B641aAlcX5A==}
+  '@vitest/spy@5.1.2':
+    resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
   '@vladfrangu/async_event_emitter@2.4.7':
     resolution: {integrity: sha512-Xfe6rpCTxSxfbswi/W/Pz7zp1WWSNn4A0eW4mLkQUewCrXXtMj31lCg+iQyTkh/CkusZSq9eDflu7tjEDXUY6g==}
@@ -8552,20 +8552,20 @@ packages:
       yaml:
         optional: true
 
-  vitest@5.1.0:
-    resolution: {integrity: sha512-MzmNFnrwa8v8lF1bLxw3UJ4EREwVOVb75VqJZmUDRjJ6EluK/x9th7qTbaeDk41WxE1GxWqmTXcdsfobfH5sOA==}
+  vitest@5.1.2:
+    resolution: {integrity: sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==}
     engines: {node: ^22.12.0 || ^24.0.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@edge-runtime/vm': '*'
       '@opentelemetry/api': ^1.9.0
       '@types/node': ^22.0.0 || >=24.0.0
-      '@vitest/browser-playwright': 5.1.0
-      '@vitest/browser-preview': 5.1.0
+      '@vitest/browser-playwright': 5.1.2
+      '@vitest/browser-preview': 5.1.2
       '@vitest/browser-webdriverio': ^5.0.0-beta.5 || >=5.0.0
-      '@vitest/coverage-istanbul': 5.1.0
-      '@vitest/coverage-v8': 5.1.0
-      '@vitest/ui': 5.1.0
+      '@vitest/coverage-istanbul': 5.1.2
+      '@vitest/coverage-v8': 5.1.2
+      '@vitest/ui': 5.1.2
       happy-dom: '*'
       jsdom: '*'
       vite: ^6.4.0 || ^7.0.0 || ^8.0.0
@@ -11210,7 +11210,7 @@ snapshots:
       picocolors: 1.1.1
       pretty-format: 27.5.1
 
-  '@testing-library/jest-dom@7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.0)':
+  '@testing-library/jest-dom@7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.2)':
     dependencies:
       '@adobe/css-tools': 4.5.0
       '@testing-library/dom': 10.4.2
@@ -11220,7 +11220,7 @@ snapshots:
       picocolors: 1.1.1
       redent: 3.0.0
     optionalDependencies:
-      vitest: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
 
   '@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -11521,79 +11521,79 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitest/coverage-v8@5.1.0(vitest@5.1.0)':
+  '@vitest/coverage-v8@5.1.2(vitest@5.1.2)':
     dependencies:
       '@bcoe/v8-coverage': 1.0.2
-      '@vitest/istanbul-lib-coverage': 2.1.0
-      '@vitest/istanbul-lib-report': 2.1.0
+      '@vitest/istanbul-lib-coverage': 2.1.1
+      '@vitest/istanbul-lib-report': 2.1.1
       ast-v8-to-istanbul: 1.0.8
       magicast: 0.5.5
       obug: 3.0.0
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
 
-  '@vitest/istanbul-lib-coverage@2.1.0': {}
+  '@vitest/istanbul-lib-coverage@2.1.1': {}
 
-  '@vitest/istanbul-lib-report@2.1.0':
+  '@vitest/istanbul-lib-report@2.1.1':
     dependencies:
-      '@vitest/istanbul-lib-coverage': 2.1.0
+      '@vitest/istanbul-lib-coverage': 2.1.1
 
-  '@vitest/mocker@5.1.0(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.0
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1)
 
-  '@vitest/mocker@5.1.0(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.0
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1)
 
-  '@vitest/mocker@5.1.0(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.0
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1)
 
-  '@vitest/mocker@5.1.0(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.0
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1)
 
-  '@vitest/mocker@5.1.0(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.0
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1)
 
-  '@vitest/mocker@5.1.0(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))':
+  '@vitest/mocker@5.1.2(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
-      '@vitest/spy': 5.1.0
+      '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
       vite: 7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1)
 
-  '@vitest/spy@5.1.0': {}
+  '@vitest/spy@5.1.2': {}
 
   '@vladfrangu/async_event_emitter@2.4.7': {}
 
@@ -16518,10 +16518,10 @@ snapshots:
       sass: 1.107.1
       yaml: 2.9.1
 
-  vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -16537,15 +16537,15 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 20.19.32
-      '@vitest/coverage-v8': 5.1.0(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@noble/hashes@2.0.1)
     transitivePeerDependencies:
       - msw
 
-  vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.43)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@7.3.7(@types/node@20.19.43)(sass@1.107.1)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -16561,15 +16561,15 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 20.19.43
-      '@vitest/coverage-v8': 5.1.0(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@noble/hashes@2.0.1)
     transitivePeerDependencies:
       - msw
 
-  vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -16585,15 +16585,15 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 22.19.17
-      '@vitest/coverage-v8': 5.1.0(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@noble/hashes@2.0.1)
     transitivePeerDependencies:
       - msw
 
-  vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.1)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@7.3.7(@types/node@22.20.1)(sass@1.107.1)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -16609,15 +16609,15 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 22.20.1
-      '@vitest/coverage-v8': 5.1.0(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@noble/hashes@2.0.1)
     transitivePeerDependencies:
       - msw
 
-  vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@7.3.7(@types/node@22.20.5)(sass@1.107.1)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -16633,15 +16633,15 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 22.20.5
-      '@vitest/coverage-v8': 5.1.0(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@noble/hashes@2.0.1)
     transitivePeerDependencies:
       - msw
 
-  vitest@5.1.0(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.6)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.0(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
+      '@vitest/mocker': 5.1.2(vite@7.3.7(@types/node@26.6.6)(sass@1.107.1)(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -16657,7 +16657,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
       '@types/node': 26.6.6
-      '@vitest/coverage-v8': 5.1.0(vitest@5.1.0)
+      '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
       jsdom: 31.0.1(@noble/hashes@2.0.1)
     transitivePeerDependencies:
       - msw
