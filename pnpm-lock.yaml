@@ -1800,14 +1800,14 @@ importers:
         specifier: ^1.0.0-rc.12
         version: 1.2.0
       puppeteer-core:
-        specifier: ^25.19.0
-        version: 25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
+        specifier: ^26.0.0
+        version: 26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
       puppeteer-extra:
         specifier: ^3.3.6
-        version: 3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
+        version: 3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
       puppeteer-extra-plugin-stealth:
         specifier: ^2.11.2
-        version: 2.11.2(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
+        version: 2.11.2(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.2
@@ -1861,8 +1861,8 @@ importers:
         specifier: ^1.0.0-rc.12
         version: 1.2.0
       puppeteer-core:
-        specifier: ^25.19.0
-        version: 25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
+        specifier: ^26.0.0
+        version: 26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.2
@@ -3917,8 +3917,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@puppeteer/browsers@3.3.0':
-    resolution: {integrity: sha512-ZiOVHQ5KmsinwZJMwRc/a3xsGHbi9dRuAyf2gq4i9J5vRaI4r7SSIaJUniF1JVClG+qNoVdtBBWfL08N9Oib6g==}
+  '@puppeteer/browsers@3.3.2':
+    resolution: {integrity: sha512-1rWoNCQQycUgZX0Wtn3yQBO58zxFaQa6DXMXLHZC4lNPpS5SJ1FDEzdl5iNf6d4TXERXdAl9j7aw1h8it8VqFA==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -5572,8 +5572,8 @@ packages:
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
-  devtools-protocol@0.0.1724436:
-    resolution: {integrity: sha512-GcO1782pvzpmY4pQO1zjr8WZ95Wv8GodOs0v5J9QWwLGulTzfYIYECEd9iUsnqJmcehu+VMKxZquvjY8T2jhAA==}
+  devtools-protocol@0.0.1734725:
+    resolution: {integrity: sha512-MR4wa1X950I/Xah+jSm5WyquFKm/7vWX1tzTCxqDlu2Oxb7sGHkZ3kMk/xKpCbJt1iwSvKTxwV6PSnJNw73Xqg==}
 
   dfa@1.2.0:
     resolution: {integrity: sha512-ED3jP8saaweFTjeGX8HQPjeC1YYyZs98jGNZx6IiBvxW7JG5v492kamAQB3m2wop07CvU/RQmzcKr6bgcC5D/Q==}
@@ -6979,8 +6979,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  modern-tar@0.8.6:
-    resolution: {integrity: sha512-LYSks0tNVqbtez/9OB0YFP6qLRSqkdAxJWOQpVaR67lNTbj2zNLyYpowkRMia5lXLCZKzxwoxkxH2MbbBR2aEg==}
+  modern-tar@0.8.7:
+    resolution: {integrity: sha512-q17gyzLiCw2wf/Rcl5c3EA5ynB2hOHb5+qMpbaILOQBaTiBx9bumfXC5sMk0wQrVoLtlBhW77dJTnLArlczsGg==}
     engines: {node: '>=18.0.0'}
 
   moment-timezone@0.5.48:
@@ -7559,8 +7559,8 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
-  puppeteer-core@25.19.0:
-    resolution: {integrity: sha512-F4pw8kpSczJS3TCHBw7/qskDxv4cMj09oOv7BwhHGYOerxLF1Sk2t4tpWlLvy6Vx/mM6TuqkDj4j0j3PRN1FiA==}
+  puppeteer-core@26.1.0:
+    resolution: {integrity: sha512-zDIIi8ja5hGSg4uujrrUELLe2neNDSwRIdmzRCjVMGyUJyf72cpMxYvVZUW8PG1mjQSaflcBM++4aZe4ZRIOrA==}
     engines: {node: '>=22.12.0'}
 
   puppeteer-extra-plugin-stealth@2.11.2:
@@ -10583,9 +10583,9 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@puppeteer/browsers@3.3.0(yauzl@2.10.0)':
+  '@puppeteer/browsers@3.3.2(yauzl@2.10.0)':
     dependencies:
-      modern-tar: 0.8.6
+      modern-tar: 0.8.7
       yargs: 18.2.0
     optionalDependencies:
       yauzl: 2.10.0
@@ -12277,9 +12277,9 @@ snapshots:
   chownr@3.0.0:
     optional: true
 
-  chromium-bidi@157.0.8090-0(devtools-protocol@0.0.1724436):
+  chromium-bidi@157.0.8090-0(devtools-protocol@0.0.1734725):
     dependencies:
-      devtools-protocol: 0.0.1724436
+      devtools-protocol: 0.0.1734725
       mitt: 3.0.1
       zod: 4.6.7
 
@@ -12500,7 +12500,7 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
-  devtools-protocol@0.0.1724436: {}
+  devtools-protocol@0.0.1734725: {}
 
   dfa@1.2.0: {}
 
@@ -14378,7 +14378,7 @@ snapshots:
 
   mkdirp@3.0.1: {}
 
-  modern-tar@0.8.6: {}
+  modern-tar@0.8.7: {}
 
   moment-timezone@0.5.48:
     dependencies:
@@ -15053,11 +15053,11 @@ snapshots:
 
   punycode@2.3.1: {}
 
-  puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0):
+  puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0):
     dependencies:
-      '@puppeteer/browsers': 3.3.0(yauzl@2.10.0)
-      chromium-bidi: 157.0.8090-0(devtools-protocol@0.0.1724436)
-      devtools-protocol: 0.0.1724436
+      '@puppeteer/browsers': 3.3.2(yauzl@2.10.0)
+      chromium-bidi: 157.0.8090-0(devtools-protocol@0.0.1734725)
+      devtools-protocol: 0.0.1734725
       typed-query-selector: 2.12.4
       webdriver-bidi-protocol: 1.0.2
       ws: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
@@ -15067,55 +15067,55 @@ snapshots:
       - utf-8-validate
       - yauzl
 
-  puppeteer-extra-plugin-stealth@2.11.2(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
+  puppeteer-extra-plugin-stealth@2.11.2(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
     dependencies:
       debug: 4.4.3
-      puppeteer-extra-plugin: 3.2.3(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
-      puppeteer-extra-plugin-user-preferences: 2.4.1(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
+      puppeteer-extra-plugin: 3.2.3(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
+      puppeteer-extra-plugin-user-preferences: 2.4.1(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
     optionalDependencies:
-      puppeteer-extra: 3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
+      puppeteer-extra: 3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
     transitivePeerDependencies:
       - supports-color
 
-  puppeteer-extra-plugin-user-data-dir@2.4.1(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
+  puppeteer-extra-plugin-user-data-dir@2.4.1(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
     dependencies:
       debug: 4.4.3
       fs-extra: 10.1.0
-      puppeteer-extra-plugin: 3.2.3(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
+      puppeteer-extra-plugin: 3.2.3(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
       rimraf: 3.0.2
     optionalDependencies:
-      puppeteer-extra: 3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
+      puppeteer-extra: 3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
     transitivePeerDependencies:
       - supports-color
 
-  puppeteer-extra-plugin-user-preferences@2.4.1(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
+  puppeteer-extra-plugin-user-preferences@2.4.1(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
     dependencies:
       debug: 4.4.3
       deepmerge: 4.3.1
-      puppeteer-extra-plugin: 3.2.3(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
-      puppeteer-extra-plugin-user-data-dir: 2.4.1(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
+      puppeteer-extra-plugin: 3.2.3(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
+      puppeteer-extra-plugin-user-data-dir: 2.4.1(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
     optionalDependencies:
-      puppeteer-extra: 3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
+      puppeteer-extra: 3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
     transitivePeerDependencies:
       - supports-color
 
-  puppeteer-extra-plugin@3.2.3(puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
+  puppeteer-extra-plugin@3.2.3(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))):
     dependencies:
       '@types/debug': 4.1.12
       debug: 4.4.3
       merge-deep: 3.0.3
     optionalDependencies:
-      puppeteer-extra: 3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
+      puppeteer-extra: 3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0))
     transitivePeerDependencies:
       - supports-color
 
-  puppeteer-extra@3.3.6(puppeteer-core@25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)):
+  puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)):
     dependencies:
       '@types/debug': 4.1.12
       debug: 4.4.3
       deepmerge: 4.3.1
     optionalDependencies:
-      puppeteer-core: 25.19.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
+      puppeteer-core: 26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
     transitivePeerDependencies:
       - supports-color
 

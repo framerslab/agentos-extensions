@@ -312,6 +312,32 @@ describe('StealthBrowserService', () => {
     });
   });
 
+  describe('type', () => {
+    it('clears the field with a triple click (count: 3) and Backspace before typing', async () => {
+      const service = new StealthBrowserService();
+      const result = await service.type('#q', 'Hello', { clear: true, delay: 0 });
+
+      expect(result.success).toBe(true);
+      expect(mockPage.click).toHaveBeenCalledWith('#q', { count: 3 });
+      expect(mockPage.click.mock.calls[0][1]).not.toHaveProperty('clickCount');
+      expect(mockPage.keyboard.press).toHaveBeenCalledWith('Backspace');
+      expect(mockPage.type).toHaveBeenCalledWith('#q', 'Hello', { delay: 0 });
+
+      await service.close();
+    });
+
+    it('does not click or press Backspace without clear', async () => {
+      const service = new StealthBrowserService();
+      await service.type('#q', 'Hello');
+
+      expect(mockPage.click).not.toHaveBeenCalled();
+      expect(mockPage.keyboard.press).not.toHaveBeenCalled();
+      expect(mockPage.type).toHaveBeenCalledWith('#q', 'Hello', { delay: 50 });
+
+      await service.close();
+    });
+  });
+
   describe('close', () => {
     it('closes browser and nullifies references', async () => {
       const service = new StealthBrowserService();
