@@ -57,7 +57,7 @@ overrides:
   # 3 -> 5 under snoowrap, which opens a client socket and reads messages, the same in 5.
   "ws@<5.2.8": "5.2.8"
   "ws@^7": "7.5.14"
-  "ws@^8": "8.23.0"
+  "ws@^8": "8.23.1"
 # Dependabot updates pnpm-lock.yaml with pnpm's minimumReleaseAge at 4320
 # minutes (three days). The weekly bump moves every @framers pin to the newest
 # release, younger than that for days, so pnpm takes this family's releases at
