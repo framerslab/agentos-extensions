@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg16-bookworm
         env:
           POSTGRES_PASSWORD: ci_test_password
         ports: ['5432:5432']
