@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@framers/agentos': ^0.24.2
+  '@framers/agentos': ^0.24.7
   bn.js@<5: 4.12.5
   bn.js@^5: 5.2.5
   body-parser@<2: 1.20.9
@@ -62,8 +62,8 @@ importers:
   registry/curated/auth:
     dependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       bcrypt:
         specifier: ^6.0.0
         version: 6.0.0
@@ -91,8 +91,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -110,8 +110,8 @@ importers:
         version: 0.13.35
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -129,8 +129,8 @@ importers:
         version: 14.28.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -151,8 +151,8 @@ importers:
         version: 10.6.3
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/sql-storage-adapter':
         specifier: ^0.9.9
         version: 0.9.9(@aws-sdk/client-s3@3.984.0)
@@ -176,8 +176,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -195,8 +195,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -214,8 +214,8 @@ importers:
         version: 1.76.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -233,8 +233,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -252,8 +252,8 @@ importers:
         version: 11.3.4
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -267,8 +267,8 @@ importers:
   registry/curated/channels/imessage:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -286,8 +286,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -301,8 +301,8 @@ importers:
   registry/curated/channels/irc:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -320,8 +320,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -339,8 +339,8 @@ importers:
         version: 11.4.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -358,8 +358,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -377,8 +377,8 @@ importers:
         version: 8.0.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -396,8 +396,8 @@ importers:
         version: 0.8.0-element.3
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -415,8 +415,8 @@ importers:
         version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -430,8 +430,8 @@ importers:
   registry/curated/channels/nextcloud:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -452,8 +452,8 @@ importers:
         version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -471,8 +471,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -490,8 +490,8 @@ importers:
         version: 1.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -505,8 +505,8 @@ importers:
   registry/curated/channels/signal:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -524,8 +524,8 @@ importers:
         version: 5.1.0(@types/express@4.17.25)(undici@7.30.2)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -543,8 +543,8 @@ importers:
         version: 5.12.2
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -562,8 +562,8 @@ importers:
         version: 4.23.3(bufferutil@4.1.0)(encoding@0.1.13)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -581,8 +581,8 @@ importers:
         version: 1.46.0(encoding@0.1.13)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -600,8 +600,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -619,8 +619,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -638,8 +638,8 @@ importers:
         version: 3.0.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -660,8 +660,8 @@ importers:
         version: 1.8.5(bufferutil@4.1.0)(encoding@0.1.13)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -679,8 +679,8 @@ importers:
         version: 1.29.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -694,8 +694,8 @@ importers:
   registry/curated/channels/webchat:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -709,8 +709,8 @@ importers:
   registry/curated/channels/whatsapp:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -731,8 +731,8 @@ importers:
         version: 183.0.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -746,8 +746,8 @@ importers:
   registry/curated/channels/zalo:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -761,8 +761,8 @@ importers:
   registry/curated/channels/zalouser:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -776,8 +776,8 @@ importers:
   registry/curated/cloud/aws:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -794,8 +794,8 @@ importers:
   registry/curated/cloud/cloudflare-pages:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -812,8 +812,8 @@ importers:
   registry/curated/cloud/digitalocean:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -830,8 +830,8 @@ importers:
   registry/curated/cloud/flyio:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -848,8 +848,8 @@ importers:
   registry/curated/cloud/heroku:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -866,8 +866,8 @@ importers:
   registry/curated/cloud/linode:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -884,8 +884,8 @@ importers:
   registry/curated/cloud/netlify:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -902,8 +902,8 @@ importers:
   registry/curated/cloud/railway:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -920,8 +920,8 @@ importers:
   registry/curated/cloud/vercel:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -938,8 +938,8 @@ importers:
   registry/curated/communications/notifications:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -960,8 +960,8 @@ importers:
         version: 1.2.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -981,8 +981,8 @@ importers:
   registry/curated/domains/cloudflare-registrar:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -999,8 +999,8 @@ importers:
   registry/curated/domains/godaddy:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1017,8 +1017,8 @@ importers:
   registry/curated/domains/namecheap:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1035,8 +1035,8 @@ importers:
   registry/curated/domains/porkbun:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1053,8 +1053,8 @@ importers:
   registry/curated/integrations/clearbit:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1078,8 +1078,8 @@ importers:
         version: 22.0.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1096,8 +1096,8 @@ importers:
   registry/curated/integrations/jira:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1114,8 +1114,8 @@ importers:
   registry/curated/integrations/linear:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1132,8 +1132,8 @@ importers:
   registry/curated/integrations/notion:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1160,8 +1160,8 @@ importers:
         version: 4.16.3(encoding@0.1.13)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1181,8 +1181,8 @@ importers:
   registry/curated/media/giphy:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1202,8 +1202,8 @@ importers:
   registry/curated/media/image-search:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1223,8 +1223,8 @@ importers:
   registry/curated/media/letterboxd:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1244,8 +1244,8 @@ importers:
   registry/curated/media/omdb:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1265,8 +1265,8 @@ importers:
   registry/curated/media/voice-synthesis:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1296,8 +1296,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/dockerode':
         specifier: ^3.3.47
         version: 3.3.47
@@ -1324,8 +1324,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/sql-storage-adapter':
         specifier: ^0.9.9
         version: 0.9.9(@aws-sdk/client-s3@3.984.0)
@@ -1355,14 +1355,14 @@ importers:
         version: 0.9.9(@aws-sdk/client-s3@3.984.0)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
 
   registry/curated/memory/relationship-memory:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
 
   registry/curated/productivity/document-export:
     dependencies:
@@ -1386,8 +1386,8 @@ importers:
         version: 4.0.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1419,8 +1419,8 @@ importers:
   registry/curated/productivity/email-intelligence:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1435,8 +1435,8 @@ importers:
         version: 183.0.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1450,8 +1450,8 @@ importers:
   registry/curated/productivity/gmail-source:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1478,8 +1478,8 @@ importers:
         version: 183.0.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1500,8 +1500,8 @@ importers:
         version: 4.0.3
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1530,8 +1530,8 @@ importers:
   registry/curated/productivity/slack-source:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@framers/agentos-ext-account-sources':
         specifier: workspace:^
         version: link:../../research/account-sources
@@ -1554,8 +1554,8 @@ importers:
   registry/curated/productivity/widget-generator:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1591,8 +1591,8 @@ importers:
         version: 4.1.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1616,14 +1616,14 @@ importers:
     dependencies:
       '@framers/agentos-ext-public-sources':
         specifier: ^0.2.1
-        version: 0.2.3(@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))
+        version: 0.2.3(@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))
       '@framers/sql-storage-adapter':
         specifier: ^0.9.9
         version: 0.9.9(@aws-sdk/client-s3@3.984.0)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1647,7 +1647,7 @@ importers:
     dependencies:
       '@framers/agentos-ext-grounding-guard':
         specifier: ^0.12.0
-        version: 0.12.0(@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))(@types/node@20.19.32)
+        version: 0.12.0(@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))(@types/node@20.19.32)
       '@framers/agentos-ext-public-sources':
         specifier: ^0.3.0
         version: link:../public-sources
@@ -1662,8 +1662,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1680,8 +1680,8 @@ importers:
   registry/curated/research/citation-verifier:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1702,8 +1702,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1721,8 +1721,8 @@ importers:
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1736,8 +1736,8 @@ importers:
   registry/curated/research/hacker-news:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1748,8 +1748,8 @@ importers:
   registry/curated/research/news-search:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1773,8 +1773,8 @@ importers:
         version: 12.0.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1810,8 +1810,8 @@ importers:
         version: 2.11.2(puppeteer-extra@3.3.6(puppeteer-core@26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)))
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1825,8 +1825,8 @@ importers:
   registry/curated/research/trulia-search:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1843,8 +1843,8 @@ importers:
   registry/curated/research/weather:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1865,8 +1865,8 @@ importers:
         version: 26.1.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)(yauzl@2.10.0)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -1884,8 +1884,8 @@ importers:
         version: 2.9.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1903,14 +1903,14 @@ importers:
     dependencies:
       '@framers/agentos-ext-public-sources':
         specifier: ^0.2.2
-        version: 0.2.3(@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))
+        version: 0.2.3(@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))
       axios:
         specifier: ^1.7.7
         version: 1.21.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -1933,8 +1933,8 @@ importers:
   registry/curated/safety/content-policy-rewriter:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1945,8 +1945,8 @@ importers:
   registry/curated/safety/self-harm-referral:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.43
@@ -1964,8 +1964,8 @@ importers:
         version: 1.59.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.17
@@ -1996,8 +1996,8 @@ importers:
         version: 1.13.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2014,8 +2014,8 @@ importers:
   registry/curated/system/credential-vault:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2114,8 +2114,8 @@ importers:
   registry/curated/tools/agent-delegation:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2132,8 +2132,8 @@ importers:
   registry/curated/tools/bulk-scheduler:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2153,8 +2153,8 @@ importers:
   registry/curated/tools/document-parser:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: 22.20.1
         version: 22.20.1
@@ -2171,8 +2171,8 @@ importers:
   registry/curated/tools/image-editing:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2189,8 +2189,8 @@ importers:
   registry/curated/tools/image-generation:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2204,8 +2204,8 @@ importers:
   registry/curated/tools/local-file-search:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2222,8 +2222,8 @@ importers:
   registry/curated/tools/media-upload:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2243,8 +2243,8 @@ importers:
   registry/curated/tools/multi-channel-post:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2264,8 +2264,8 @@ importers:
   registry/curated/tools/send-file-to-channel:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2282,8 +2282,8 @@ importers:
   registry/curated/tools/site-deploy:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2303,8 +2303,8 @@ importers:
   registry/curated/tools/social-analytics:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2324,8 +2324,8 @@ importers:
   registry/curated/tools/vision-pipeline:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2342,8 +2342,8 @@ importers:
   registry/curated/tools/wallet:
     dependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@solana/spl-token':
         specifier: ^0.3.0
         version: 0.3.11(@solana/web3.js@1.98.4(bufferutil@4.1.0)(encoding@0.1.13)(typescript@6.0.3)(utf-8-validate@5.0.10))(bufferutil@4.1.0)(encoding@0.1.13)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@6.0.3)(utf-8-validate@5.0.10)
@@ -2374,8 +2374,8 @@ importers:
         version: 8.0.0
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.12.12
         version: 20.19.32
@@ -2395,8 +2395,8 @@ importers:
         specifier: ^3.0.0
         version: 3.1171.0
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2407,8 +2407,8 @@ importers:
   registry/curated/voice/diarization:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
@@ -2422,8 +2422,8 @@ importers:
   registry/curated/voice/endpoint-semantic:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2434,8 +2434,8 @@ importers:
   registry/curated/voice/google-cloud-stt:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@google-cloud/speech':
         specifier: ^8.2.1
         version: 8.2.1
@@ -2449,8 +2449,8 @@ importers:
   registry/curated/voice/google-cloud-tts:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@google-cloud/text-to-speech':
         specifier: ^7.1.1
         version: 7.1.1
@@ -2464,8 +2464,8 @@ importers:
   registry/curated/voice/openwakeword:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
@@ -2479,8 +2479,8 @@ importers:
   registry/curated/voice/piper:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2498,8 +2498,8 @@ importers:
         version: 4.75.6
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2517,8 +2517,8 @@ importers:
         version: 3.0.6
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2533,8 +2533,8 @@ importers:
         version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/ws':
         specifier: ^8.5.0
         version: 8.18.2
@@ -2548,8 +2548,8 @@ importers:
   registry/curated/voice/streaming-stt-whisper:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2560,8 +2560,8 @@ importers:
   registry/curated/voice/streaming-tts-elevenlabs:
     dependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       ws:
         specifier: 8.23.1
         version: 8.23.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
@@ -2579,8 +2579,8 @@ importers:
   registry/curated/voice/streaming-tts-openai:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2595,8 +2595,8 @@ importers:
         version: 2.1.1
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2614,8 +2614,8 @@ importers:
         version: 5.12.2
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2633,8 +2633,8 @@ importers:
         version: 0.3.39
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2645,8 +2645,8 @@ importers:
   templates/basic-tool:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2660,8 +2660,8 @@ importers:
   templates/guardrail:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -2675,8 +2675,8 @@ importers:
   templates/multi-tool:
     devDependencies:
       '@framers/agentos':
-        specifier: ^0.24.2
-        version: 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+        specifier: ^0.24.7
+        version: 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
@@ -3258,16 +3258,16 @@ packages:
   '@framers/agentos-ext-grounding-guard@0.12.0':
     resolution: {integrity: sha512-nWSZErmXrSlrlqqH526Y/QFXyz25kLymEi5rUIdQ4B2DPL1/wJI8RO7BpjUwC7MHq13JGdSYi9KGGWjMrgrRPA==}
     peerDependencies:
-      '@framers/agentos': ^0.24.2
+      '@framers/agentos': ^0.24.7
 
   '@framers/agentos-ext-public-sources@0.2.3':
     resolution: {integrity: sha512-ObVL0WtdSObfLBQU8t88Nla20sqc/da7+dqlfm2v5hzlHjxEQLK0XpiwzvtVFrM5jceuiwFGB4eMD4FX48Ig/Q==}
     engines: {node: '>=22'}
     peerDependencies:
-      '@framers/agentos': ^0.24.2
+      '@framers/agentos': ^0.24.7
 
-  '@framers/agentos@0.24.2':
-    resolution: {integrity: sha512-hxNRBGD4aJjRolRuE8Dy7VrTH9YEzwGkHSirwNAaKKeT7nfwbSk/YUqBabIvGyhoGthKLrqgipSy3pHyKhrLfA==}
+  '@framers/agentos@0.24.7':
+    resolution: {integrity: sha512-pOqZIgkPQ+W0vy/PE9ZQm56D7n/2wogHCiBfmCAL8dIo2ld5YFFoxrTouoxUpjFeflQQOO7qOzKxZBAQXQMa4A==}
     engines: {node: '>=22'}
     peerDependencies:
       '@jitl/quickjs-wasmfile-release-sync': 0.32.0
@@ -9657,21 +9657,21 @@ snapshots:
       lodash.isundefined: 3.0.1
       lodash.uniq: 4.5.0
 
-  '@framers/agentos-ext-grounding-guard@0.12.0(@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))(@types/node@20.19.32)':
+  '@framers/agentos-ext-grounding-guard@0.12.0(@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))(@types/node@20.19.32)':
     dependencies:
-      '@framers/agentos': 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+      '@framers/agentos': 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       chrono-node: 2.10.3
     optionalDependencies:
       '@huggingface/transformers': 3.8.1(@types/node@20.19.32)
     transitivePeerDependencies:
       - '@types/node'
 
-  '@framers/agentos-ext-public-sources@0.2.3(@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))':
+  '@framers/agentos-ext-public-sources@0.2.3(@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))':
     dependencies:
-      '@framers/agentos': 0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
+      '@framers/agentos': 0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)
       htmlparser2: 12.0.0
 
-  '@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
+  '@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@framers/sql-storage-adapter': 0.9.9(@aws-sdk/client-s3@3.984.0)
       '@opentelemetry/api': 1.10.0
@@ -9722,7 +9722,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
+  '@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.43)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@framers/sql-storage-adapter': 0.9.9(@aws-sdk/client-s3@3.984.0)
       '@opentelemetry/api': 1.10.0
@@ -9773,7 +9773,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
+  '@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.19.17)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@framers/sql-storage-adapter': 0.9.9(@aws-sdk/client-s3@3.984.0)
       '@opentelemetry/api': 1.10.0
@@ -9824,7 +9824,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
+  '@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@22.20.1)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@framers/sql-storage-adapter': 0.9.9(@aws-sdk/client-s3@3.984.0)
       '@opentelemetry/api': 1.10.0
@@ -9875,7 +9875,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
+  '@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@26.6.6)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@framers/sql-storage-adapter': 0.9.9(@aws-sdk/client-s3@3.984.0)
       '@opentelemetry/api': 1.10.0
@@ -9926,7 +9926,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@framers/agentos@0.24.2(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
+  '@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@framers/sql-storage-adapter': 0.9.9(@aws-sdk/client-s3@3.984.0)
       '@opentelemetry/api': 1.10.0
