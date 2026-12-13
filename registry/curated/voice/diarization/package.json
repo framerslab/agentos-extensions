@@ -34,7 +34,7 @@
     }
   },
   "devDependencies": {
-    "@framers/agentos": "^0.24.2",
+    "@framers/agentos": "^0.24.7",
     "onnxruntime-node": "1.31.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
