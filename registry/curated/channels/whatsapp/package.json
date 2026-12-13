@@ -35,7 +35,7 @@
   "devDependencies": {
     "@framers/agentos": "workspace:^",
     "@types/node": "^20.0.0",
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.2.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   },
