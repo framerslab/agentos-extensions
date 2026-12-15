@@ -15,7 +15,7 @@
 # Both stages start from one base, named by its Node release and by its digest, so a tag pushed again changes no build;
 # Dependabot proposes each later Node 22 release's image (.github/dependabot.yml).
 
-FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS build
 WORKDIR /build
 COPY package.json root/package.json
 COPY pnpm-lock.yaml registry/curated/tools/document-parser/image/manifests.mjs ./
@@ -33,7 +33,7 @@ COPY registry/curated/tools/document-parser/src compile/src
 RUN cd compile && node_modules/.bin/tsc -p tsconfig.json
 RUN cd runtime && pnpm install --frozen-lockfile --prod --ignore-scripts --no-optional
 
-FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 LABEL org.opencontainers.image.title="agentos-document-parser" \
       org.opencontainers.image.description="Reads one PDF, Word, text or Markdown file at a time over a Unix socket with AgentOS's isolated loader, in a container of its own" \
       org.opencontainers.image.licenses="Apache-2.0"
