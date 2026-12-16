@@ -9,7 +9,8 @@
 import { createRestAPIClient, type mastodon } from 'masto';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { lookup } from 'node:dns/promises';
+import { verifyAccount, sendStatus, type MastodonAccountResult, type MastodonSendResult } from './posting.js';
+import type { MastodonSendOptions } from './limits.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,7 +47,7 @@ export class MastodonService {
   private config: MastodonConfig;
   private running = false;
 
-  constructor(config: MastodonConfig) {
+  constructor(config: MastodonConfig = { accessToken: '', instanceUrl: '' }) {
     this.config = config;
   }
 
@@ -76,12 +77,22 @@ export class MastodonService {
 
   // ── Profile ──
 
+  /** Verify the supplied credentials and read the chosen instance's current posting limits. */
+  verifyAccount(credentials: MastodonConfig): Promise<MastodonAccountResult> {
+    return verifyAccount(credentials);
+  }
+
   async getProfile(): Promise<mastodon.v1.CredentialAccount> {
     const client = this.requireClient();
     return client.v1.accounts.verifyCredentials();
   }
 
   // ── Posting ──
+
+  /** Check fresh limits and make at most one create request using only this call's credentials. */
+  sendStatus(credentials: MastodonConfig, post: MastodonSendOptions): Promise<MastodonSendResult> {
+    return sendStatus(credentials, post);
+  }
 
   async postStatus(options: StatusOptions): Promise<StatusResult> {
     const client = this.requireClient();

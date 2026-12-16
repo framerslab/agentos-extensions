@@ -372,6 +372,9 @@ importers:
 
   registry/curated/channels/mastodon:
     dependencies:
+      image-size:
+        specifier: ^2.0.3
+        version: 2.0.3
       masto:
         specifier: ^8.0.0
         version: 8.0.1

@@ -13,7 +13,7 @@ export class MastodonPostTool {
   readonly inputSchema = {
     type: 'object' as const,
     properties: {
-      text: { type: 'string', description: 'Status text (max 500 characters on most instances)' },
+      text: { type: 'string', description: 'Status text within the configured instance’s character limit' },
       spoilerText: { type: 'string', description: 'Content warning / spoiler text' },
       visibility: {
         type: 'string',
@@ -21,6 +21,7 @@ export class MastodonPostTool {
         description: 'Post visibility (default: public)',
       },
       mediaPath: { type: 'string', description: 'Path to media file to attach' },
+      altText: { type: 'string', description: 'Accessibility description for the attached media' },
       sensitive: { type: 'boolean', description: 'Mark media as sensitive' },
       language: { type: 'string', description: 'ISO 639-1 language code (e.g. "en")' },
     },
@@ -34,13 +35,14 @@ export class MastodonPostTool {
     spoilerText?: string;
     visibility?: 'public' | 'unlisted' | 'private' | 'direct';
     mediaPath?: string;
+    altText?: string;
     sensitive?: boolean;
     language?: string;
   }): Promise<{ success: boolean; data?: any; error?: string }> {
     try {
       const mediaIds: string[] = [];
       if (args.mediaPath) {
-        const id = await this.service.uploadMedia(args.mediaPath);
+        const id = await this.service.uploadMedia(args.mediaPath, args.altText);
         mediaIds.push(id);
       }
       const result = await this.service.postStatus({
