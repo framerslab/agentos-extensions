@@ -47,10 +47,12 @@ async function publishPhoto(botToken: string) {
 Use the result's `status` to decide what to do next.
 
 - `confirmed` includes the verified channel details and a positive `messageId`. For a public channel the address is `https://t.me/<channelUsername>/<messageId>`.
-- `refused` means a check failed before sending or Telegram declined the post. Inspect `code` and `description`.
-- `unknown` means the post may exist. Check the channel before sending again. A lost reply, server error or inconsistent receipt never triggers an automatic retry.
+- `refused` means a check failed before sending or Telegram declined the post. Inspect `code` and `description`. The client returns known Telegram explanations and uses a standard error message for unrecognized text so a server cannot echo credentials.
+- `unknown` means the post may exist. Check the channel before sending again. A timeout (including HTTP 408), connection reset, HTTP 5xx or inconsistent receipt after sending never triggers an automatic retry.
 
-Reuse the same service to share its per-chat rate limit across calls. A username and its numeric ID share the same limit.
+Reuse the same service to share its per-chat rate limit across calls. Active usernames for the same channel share the limit with its numeric ID. After a rate limit wait the client checks the bot's posting permission again immediately before sending.
+
+Send-only clients use Node's built-in fetch. They refuse to make requests when `NODE_DEBUG` enables `fetch` or `undici` diagnostics, which can log the bot token in the request path.
 
 ## Telegram Business updates
 

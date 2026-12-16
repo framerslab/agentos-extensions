@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http';
 import type { Api } from 'grammy';
 
 /** Maximum number of Unicode code points in a plain Telegram message. */
@@ -47,16 +48,47 @@ function refused(code: string | number, description: string): TelegramChannelRef
   return { status: 'refused', code, description };
 }
 
-/** Keep Bot API error codes and short descriptions, never a request URL or raw client exception. */
+// Return only known explanations. A proxy can echo a credential in arbitrary encodings,
+// even in a string with no URL punctuation. Never interpolate free-form reply text.
+const explanations = [
+  'Bad Request: chat not found',
+  'Bad Request: message text is empty',
+  'Bad Request: message is too long',
+  'Bad Request: message caption is too long',
+  'Bad Request: not enough rights to send text messages to the chat',
+  'Bad Request: not enough rights to send photos to the chat',
+  'Bad Request: wrong file identifier/HTTP URL specified',
+  'Bad Request: failed to get HTTP URL content',
+  'Bad Request: wrong type of the web page content',
+  'Bad Request: photo must be non-empty',
+  'Bad Request: PHOTO_INVALID_DIMENSIONS',
+  'Bad Request: CHAT_WRITE_FORBIDDEN',
+  'Bad Request: CHAT_ADMIN_REQUIRED',
+  'Forbidden: bot is not a member of the channel',
+  'Forbidden: bot was kicked from the channel chat',
+  'Forbidden: bot is not a member of the channel chat',
+];
+
+function hasTokenFragment(value: string, token: string): boolean {
+  for (let i = 0; i + 8 <= value.length; i++) {
+    if (token.includes(value.slice(i, i + 8))) return true;
+  }
+  return false;
+}
+
 export function telegramFailure(error: unknown, token: string): TelegramChannelRefusal {
   const { error_code: code, description } = (error ?? {}) as { error_code?: number; description?: string };
   if (!code || !Number.isInteger(code) || code < 400 || code > 599) {
     return refused('request_failed', 'Telegram did not return a valid response.');
   }
-  if (code === 401) return refused(code, 'Unauthorized');
-  const safe = typeof description === 'string' && /^[\w .,:!()'-]{1,240}$/.test(description)
-    && !description.includes(token) && !/\d+:[\w-]+/.test(description);
-  return refused(code, safe ? description : 'Telegram returned an error.');
+  const reason = code === 401 ? 'Unauthorized' : explanations.find((text) => text === description) ?? STATUS_CODES[code];
+  return refused(code, reason && !hasTokenFragment(reason, token) ? reason : 'Telegram returned an error.');
+}
+
+/** Keep the client exception independent of the original payload, cause and response. */
+export function telegramError(error: unknown, token: string, message = 'Telegram request failed'): Error {
+  const { code, description } = telegramFailure(error, token);
+  return Object.assign(new Error(`${message}: ${code}: ${description}`), { error_code: code, description });
 }
 
 /** Check the call's credential and destination before constructing a client. */
@@ -95,8 +127,9 @@ export async function verifyChannel(
   api: Api,
   me: Awaited<ReturnType<Api['getMe']>>,
   channel: string | number,
+  token: string,
 ): Promise<TelegramChannelCheck> {
-  if (me?.is_bot !== true || !Number.isSafeInteger(me.id) || me.id <= 0 || !validUsername(me.username)) {
+  if (me?.is_bot !== true || !Number.isSafeInteger(me.id) || me.id <= 0 || !validUsername(me.username, token)) {
     return refused('invalid_bot', 'Telegram did not identify the bot.');
   }
   const destination = typeof channel === 'string' && channel.startsWith('@') ? channel : Number(channel);
@@ -105,24 +138,33 @@ export async function verifyChannel(
     || ('is_direct_messages' in chat && chat.is_direct_messages)) {
     return refused('not_channel', 'The destination is not a broadcast channel.');
   }
-  const username = validUsername(chat.username) ? chat.username : undefined;
+  const names = [chat.username, ...(Array.isArray(chat.active_usernames) ? chat.active_usernames : [])]
+    .filter((name): name is string => validUsername(name, token));
+  const username = names[0];
   const matches = typeof destination === 'string'
-    ? username?.toLowerCase() === destination.slice(1).toLowerCase()
+    ? names.some((name) => name.toLowerCase() === destination.slice(1).toLowerCase())
     : chat.id === destination;
   if (!matches) {
     return refused('channel_mismatch', 'Telegram returned a different channel.');
   }
-  const member = await api.getChatMember(chat.id, me.id);
-  if (member?.user?.id !== me.id || member.user.is_bot !== true
-    || member.status !== 'administrator' || member.can_post_messages !== true) {
-    return refused('cannot_post', 'The bot lacks permission to post in this channel.');
-  }
+  const denied = await checkPostingRights(api, chat.id, me.id);
+  if (denied) return denied;
   return {
     status: 'confirmed', botId: me.id, botUsername: me.username, channelId: chat.id,
     ...(username ? { channelUsername: username } : {}),
   };
 }
 
-function validUsername(value: unknown): value is string {
-  return typeof value === 'string' && /^\w{1,32}$/.test(value);
+export async function checkPostingRights(
+  api: Api, channelId: number, botId: number,
+): Promise<TelegramChannelRefusal | undefined> {
+  const member = await api.getChatMember(channelId, botId);
+  if (member?.user?.id !== botId || member.user.is_bot !== true
+    || member.status !== 'administrator' || member.can_post_messages !== true) {
+    return refused('cannot_post', 'The bot lacks permission to post in this channel.');
+  }
+}
+
+function validUsername(value: unknown, token: string): value is string {
+  return typeof value === 'string' && /^\w{1,32}$/.test(value) && !hasTokenFragment(value, token);
 }

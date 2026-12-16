@@ -312,15 +312,18 @@ describe('TelegramService', () => {
     let membership: { user: typeof user; status: string; can_post_messages: boolean };
     let receipt: { chat: typeof channel; message_id: number };
     let calls: string[];
+    let sentPayloads: Record<string, unknown>[];
 
     beforeEach(() => {
       calls = [];
+      sentPayloads = [];
       chat = { ...channel };
       membership = { status: 'administrator', user, can_post_messages: true };
       receipt = { chat, message_id: 17 };
       grammyMode.real = true;
-      grammyMode.transformer = async (_prev, method) => {
+      grammyMode.transformer = async (_prev, method, payload) => {
         calls.push(method);
+        if (method === 'sendMessage' || method === 'sendPhoto') sentPayloads.push({ ...payload });
         const results = { getMe: user, getChat: chat, getChatMember: membership, sendMessage: receipt, sendPhoto: receipt };
         return { ok: true, result: results[method] };
       };
@@ -368,6 +371,10 @@ describe('TelegramService', () => {
       expect(calls).toEqual([]);
       await expect(service.sendChannelPost({ ...target, text })).resolves.toMatchObject({ status: 'confirmed' });
       await expect(service.sendChannelPost({ ...target, photo, caption })).resolves.toMatchObject({ status: 'confirmed' });
+      expect(sentPayloads).toEqual([
+        { chat_id: channel.id, text },
+        { chat_id: channel.id, photo, caption },
+      ]);
     }
 
     it('uses separate Unicode limits for literal messages and captions, without truncation', expectFullPosts);
@@ -396,6 +403,19 @@ describe('TelegramService', () => {
       membership.status = 'member';
       await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'refused' });
       expect(calls).not.toContain('sendMessage');
+    });
+
+    it('does not repeat a create after a client timeout or propagate its cause', async () => {
+      const observe = grammyMode.transformer;
+      grammyMode.transformer = async (prev, method, payload, signal) => {
+        const reply = await observe(prev, method, payload, signal);
+        if (method === 'sendPhoto') throw new Error(`Timeout at /bot${target.botToken}/sendPhoto`);
+        return reply;
+      };
+      const result = await service.sendChannelPost({ ...target, photo: 'https://example.com/photo.jpg' });
+      expect(result.status).toBe('unknown');
+      expect(JSON.stringify(result).includes('/bot')).toBe(false);
+      expect(calls.filter((method) => method === 'sendPhoto')).toHaveLength(1);
     });
 
     it('requires a usable message id and the verified destination in the receipt', async () => {

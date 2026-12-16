@@ -106,9 +106,13 @@ describe('channel posts over the Bot API', () => {
   }
 
   function expectSafeOutput(result, output) {
-    const visible = JSON.stringify([result, warn.mock.calls, ...output.map((spy) => spy.mock.calls)]);
+    // Include non-enumerable Error messages, stacks and nested causes.
+    const visible = inspect([result, warn.mock.calls, ...output.map((spy) => spy.mock.calls)], {
+      depth: null, maxStringLength: null, maxArrayLength: null, customInspect: false, showHidden: true,
+    });
     expect(visible.includes(first.botToken)).toBe(false);
     expect(visible.includes(encodeURIComponent(first.botToken))).toBe(false);
+    expect(visible.includes(first.botToken.slice(-8))).toBe(false);
     expect(visible.includes('/bot')).toBe(false);
   }
 
@@ -156,7 +160,7 @@ describe('channel posts over the Bot API', () => {
     ['partial', first.botToken.slice(-8)],
     ['split', first.botToken.split('').join(' ')],
     ['encoded', Buffer.from(first.botToken).toString('base64')],
-  ])('discards a %s credential in a refusal', async (_kind, reflection) => {
+  ])('discards credential data in a refusal (%s)', async (_kind, reflection) => {
     fake.failSend(403, reflection);
     const result = await service.sendChannelPost({ ...first, text: 'example' });
     expect(result.status).toBe('refused');
@@ -206,6 +210,13 @@ describe('channel posts over the Bot API', () => {
     fake.failSend(code, description);
     await expect(service.sendChannelPost({ ...first, text: 'example' }))
       .resolves.toEqual({ status, code, description });
+    expect(creates()).toHaveLength(1);
+  });
+
+  it('does not replay a misdirected POST on a fresh connection', async () => {
+    fake.failSend(421, 'Misdirected Request');
+    await expect(service.sendChannelPost({ ...first, text: 'example' }))
+      .resolves.toMatchObject({ status: 'refused', code: 421 });
     expect(creates()).toHaveLength(1);
   });
 
