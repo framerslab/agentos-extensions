@@ -450,6 +450,35 @@ describe('a sealed credential store', () => {
     expect(await bob.open(bobName)).toBe('synthetic-app-password-for-bob');
   });
 
+  it('a row key names one row of storage: two accounts given the same one share that row, and neither opens the other\'s secret', async () => {
+    const keys = { current: sealingKey(K1) };
+    const alice = new SealedCredentialStore(storage, keys, ALICE);
+    const bob = new SealedCredentialStore(storage, keys, BOB);
+    const name = { secretType: 'app-password', rowKey: 'account-1' };
+    await alice.save(name, 'synthetic-app-password-for-alice');
+    await bob.save(name, 'synthetic-app-password-for-bob');
+
+    // One row, holding the later save.
+    expect([...storage.rows.keys()]).toEqual(['account-1']);
+    expect(await bob.open(name)).toBe('synthetic-app-password-for-bob');
+
+    // The earlier account is refused. It is never answered with the other account's secret.
+    const err = await refusalOf(alice.open(name));
+    expect(err).toBeInstanceOf(CredentialSealError);
+    expect(err.reason).toBe('tampered');
+    expect(everythingIn(err)).not.toContain('synthetic');
+
+    // The same holds for two secret types under one row key: the row holds the later one.
+    await bob.save({ secretType: 'bot-token', rowKey: 'account-1' }, '1001:synthetic-bot-token-for-bob');
+    expect(await refusalOf(bob.open(name))).toMatchObject({ name: 'CredentialSealError', reason: 'tampered' });
+    expect(await bob.open({ secretType: 'bot-token', rowKey: 'account-1' })).toBe('1001:synthetic-bot-token-for-bob');
+
+    // clear takes the row key alone, so either store removes the row.
+    await alice.clear('account-1');
+    expect(storage.rows.size).toBe(0);
+    expect(await bob.open({ secretType: 'bot-token', rowKey: 'account-1' })).toBeNull();
+  });
+
   it('opens what an earlier key sealed, seals it under the new key on rotate, and then opens it without the earlier key', async () => {
     const name = { secretType: 'bot-token', rowKey: 'account-1' };
     const other = { secretType: 'bot-token', rowKey: 'account-2' };
@@ -580,6 +609,10 @@ describe('a sealed credential store', () => {
       'access token': await refusalOf(store.saveAccessGrant('account-1', { accessToken: '', expiresAt: 1893456000000 })),
       expiresAt: await refusalOf(store.saveAccessGrant('account-1', { accessToken: secret, expiresAt: Number.NaN })),
       metadata: await refusalOf(store.saveAccessGrant('account-1', { accessToken: secret, expiresAt: 1893456000000, metadata: { scope: 918273645 } })),
+      // Metadata that is an object but not a plain one. Its entries are not what JSON would keep (a date has none),
+      // so sealing it would keep something other than what was given.
+      'metadata ': await refusalOf(store.saveAccessGrant('account-1', { accessToken: secret, expiresAt: 1893456000000, metadata: new Date(0) })),
+      'metadata  ': await refusalOf(store.saveAccessGrant('account-1', { accessToken: secret, expiresAt: 1893456000000, metadata: new Map([['scope', 'write:posts']]) })),
     };
 
     for (const [says, err] of Object.entries(refused)) {
