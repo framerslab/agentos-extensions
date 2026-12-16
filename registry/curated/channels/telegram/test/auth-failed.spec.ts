@@ -192,6 +192,32 @@ describe('channel posts over the Bot API', () => {
     expect(creates()).toHaveLength(4);
   }, 10_000);
 
+  it('takes a windowMs longer than a Node timer allows as the default window, so a waiting post checks its rights once', async () => {
+    // 30 days. Node runs a timer over 2,147,483,647 ms after 1 ms, so a wait for this window would wake at once and
+    // check the bot's rights again without end. A child process, so that loop fails on the timeout.
+    const script = `
+      const { TelegramService } = require('./dist/TelegramService.js');
+      const done = (text) => process.stdout.write(text, () => process.exit(0));
+      (async () => {
+        const service = new TelegramService({
+          botToken: '${first.botToken}', apiRoot: process.argv[1], sendOnly: true, rateLimit: { maxRequests: 1, windowMs: 2_592_000_000 },
+        });
+        const sent = [];
+        for (const text of ['one', 'two']) {
+          sent.push((await service.sendChannelPost({ botToken: '${first.botToken}', channel: -10071, text })).status);
+        }
+        done(sent.join(','));
+      })().catch((error) => done('error: ' + error.message));
+    `;
+    const started = Date.now();
+    const { stdout } = await promisify(execFile)(process.execPath, ['-e', script, fake.apiRoot], { timeout: 5000 });
+    expect(stdout).toBe('confirmed,confirmed');
+    expect(creates()).toHaveLength(2);
+    // One check of each post's channel, and one more for the second post after it waited for the next window.
+    expect(fake.calls.filter(({ method }) => method === 'getChatMember')).toHaveLength(3);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1000); // the default window, 1,000 ms
+  }, 10_000);
+
   it('checks only the bot and its own channel permissions without creating a message', async () => {
     await expect(service.checkChannel(first)).resolves.toMatchObject({
       status: 'confirmed', botId: 71, botUsername: 'fixture_71_bot',
