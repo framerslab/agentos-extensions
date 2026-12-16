@@ -184,7 +184,7 @@ export class BlueskyService {
     credentials: BlueskyConfig,
     post: BlueskyPostInput,
   ): Promise<BlueskyPostOutcome> {
-    if (!post || 'replyTo' in post || 'quote' in post) {
+    if (!post || typeof post !== 'object' || 'replyTo' in post || 'quote' in post) {
       return { status: 'refused', code: 'InvalidPost', message: 'Supply a standalone post.' };
     }
     const { text, images, external, langs } = post;
@@ -224,6 +224,15 @@ export class BlueskyService {
           const url = new URL(request.url);
           if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) {
             throw new Error('A secure service URL is required.');
+          }
+          // The SDK's logout sends the access token. deleteSession requires
+          // the refresh token, which must stay on the original sign-in server.
+          if (url.pathname === '/xrpc/com.atproto.server.deleteSession') {
+            const refresh = service.agent?.session?.refreshJwt;
+            if (!refresh || url.origin !== service.agent?.serviceUrl.origin) {
+              throw new Error('Invalid session cleanup destination.');
+            }
+            request.headers.set('authorization', `Bearer ${refresh}`);
           }
           if (!url.pathname.endsWith('/com.atproto.repo.createRecord')) return fetch(request);
           // Track the actual write boundary so upload failures are definite refusals.
