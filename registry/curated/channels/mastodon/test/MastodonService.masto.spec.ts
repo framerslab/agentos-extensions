@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { countMastodonCharacters, MastodonPostTool, MastodonService } from '../src/index.js';
+import { countMastodonCharacters, MastodonPostTool, MastodonReplyTool, MastodonService } from '../src/index.js';
 
 /** The answers by method and path, in the snake_case a Mastodon server sends. */
 const ANSWERS = {
@@ -111,8 +111,11 @@ function png(marker = '') {
   return new Uint8Array(Buffer.concat([header, Buffer.from(marker)]));
 }
 
-/** A separate origin for each caller, with mutable limits and a record of accepted requests. */
-async function instance(cleanup, name: string, maximum = 500, reserved = 23) {
+/**
+ * A separate origin for each caller, with mutable limits and a record of accepted requests.
+ * With host 'localhost' the server listens on every local address and is addressed by that name.
+ */
+async function instance(cleanup, name: string, maximum = 500, reserved = 23, host = '127.0.0.1') {
   const credentials = { instanceUrl: '', accessToken: 'fixture-' + name };
   const statuses = { max_characters: maximum, characters_reserved_per_url: reserved, max_media_attachments: 1 };
   const media = { supported_mime_types: ['image/png'], image_size_limit: 32, video_size_limit: 128 };
@@ -138,10 +141,11 @@ async function instance(cleanup, name: string, maximum = 500, reserved = 23) {
     res.statusCode = !(route in answers) ? 404 : route === 'POST /api/v2/media' ? 202 : 200;
     res.end(JSON.stringify(answers[route] ?? { error: 'Unexpected request' }));
   });
-  origin.listen(0, '127.0.0.1');
+  if (host === 'localhost') origin.listen(0);
+  else origin.listen(0, host);
   await once(origin, 'listening');
   cleanup(() => new Promise<void>(resolve => origin.close(() => resolve())));
-  credentials.instanceUrl = 'http://127.0.0.1:' + origin.address().port;
+  credentials.instanceUrl = 'http://' + host + ':' + origin.address().port;
   answers['POST /api/v1/statuses'].url = credentials.instanceUrl + '/@' + name + '/42';
   return { name, mediaId, credentials, statuses, media, requests, overrides };
 }
@@ -410,7 +414,11 @@ describe('MastodonService on masto', () => {
   it('waits while the instance reports the picture unprocessed', { timeout: 20_000 }, async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
     // 202 and 206 mean processing continues. Only an https address for the same attachment is ready.
-    const answers = [[206, ' '], [200, ' '], [200, 'http://example.com/sky.png'], [200, 'https://example.com/sky.png']];
+    // The first answer has a valid address but status 206, so the poll must go on.
+    const answers = [
+      [206, 'https://example.com/sky.png'], [206, ' '], [200, ' '], [200, 'http://example.com/sky.png'],
+      [200, 'https://example.com/sky.png'],
+    ];
     let polls = 0;
     site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
       const [status, url] = answers[polls++];
@@ -422,7 +430,7 @@ describe('MastodonService on masto', () => {
     expect(result).toMatchObject({ outcome: 'confirmed', id: '42' });
     const poll = 'GET /api/v1/media/' + site.mediaId;
     expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual([
-      'POST /api/v2/media', poll, poll, poll, poll, 'POST /api/v1/statuses',
+      'POST /api/v2/media', poll, poll, poll, poll, poll, 'POST /api/v1/statuses',
     ]);
     expect(JSON.parse(creates(site)[0].body)).toMatchObject({ media_ids: [site.mediaId] });
   });
@@ -545,7 +553,7 @@ describe('MastodonService on masto', () => {
     const site = await instance(onTestFinished, 'east');
     const { accessToken } = site.credentials;
     const errors = [
-      { error: 'Invalid language. Bearer ' + accessToken, code: 'invalid_language' },
+      { error: 'Validation failed: Text character limit of 500 exceeded. Bearer ' + accessToken, code: 'invalid_language' },
       { error: 'Validation failed: ' + accessToken.replaceAll('-', '%2D') },
     ];
     let next = 0;
@@ -555,7 +563,7 @@ describe('MastodonService on masto', () => {
     });
     const result = await service.sendStatus(site.credentials, { text: 'Hello' });
     expect(result).toMatchObject({
-      outcome: 'refused', httpStatus: 422, code: 'invalid_language', message: expect.stringContaining('Invalid language'),
+      outcome: 'refused', httpStatus: 422, code: 'invalid_language', message: expect.stringContaining('Text character limit'),
     });
     const encoded = await service.sendStatus(site.credentials, { text: 'Hello' });
     expect(encoded).toMatchObject({ outcome: 'refused', httpStatus: 422 });
@@ -610,6 +618,101 @@ describe('MastodonService on masto', () => {
     });
     expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'unknown' });
     expect(creates(site)).toHaveLength(1);
+  });
+
+  it.for([
+    ['a decimal reference with eight digits', 'Validation failed: fixture&#00000045;sky'],
+    ['a hexadecimal reference with seven digits', 'Validation failed: fixture&#x000002D;sky'],
+    ['a combining grapheme joiner', 'Validation failed: fixture\u034f-sky'],
+    ['a variation selector', 'Validation failed: fixture-\ufe0fsky'],
+    ['an empty element', 'Validation failed: <p>fixture<b></b>-sky</p>'],
+  ])('never returns a server message holding the bearer behind %s', async ([, error], { onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    expect(site.credentials.accessToken).toBe('fixture-sky');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error }));
+    });
+    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
+    expect(result).toMatchObject({ outcome: 'refused', httpStatus: 422 });
+    expect(JSON.stringify(result)).not.toContain('fixture');
+    expect(creates(site)).toHaveLength(1);
+  });
+
+  it('never returns created content that renders as the bearer', async () => {
+    const original = ANSWERS['POST /api/v1/statuses'];
+    ANSWERS['POST /api/v1/statuses'] = { ...original, content: '<p>test<b></b>-token</p>' };
+    try {
+      expect(await service.postStatus({ text: 'Hello' })).toMatchObject({ id: '10', content: '' });
+      const reply = await new MastodonReplyTool(service).execute({ statusId: '10', text: 'Hello' });
+      expect(reply).toMatchObject({ success: true, data: { id: '10', content: '' } });
+    } finally {
+      ANSWERS['POST /api/v1/statuses'] = original;
+    }
+  });
+
+  it('keeps a duplicate record answer unknown, because the status can exist', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'east');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Duplicate record' }));
+    });
+    const result = await service.sendStatus(site.credentials, { text: '#launchday2027 Hello' });
+    expect(result).toMatchObject({ outcome: 'unknown', httpStatus: 422 });
+    expect(creates(site)).toHaveLength(1);
+  });
+
+  it('refuses the media answers Mastodon gives before it saves a status', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'east');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Cannot attach files that have not finished processing. Try again in a moment!' }));
+    });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'refused', httpStatus: 422 });
+    expect(creates(site)).toHaveLength(1);
+  });
+
+  it('counts conjuncts as Mastodon does, one cluster per consonant', async ({ onTestFinished }) => {
+    const limits = { charactersReservedPerUrl: 23 };
+    expect(countMastodonCharacters('\u0915\u094d\u0937', limits)).toBe(2);
+    expect(countMastodonCharacters('\u0939\u093f\u0928\u094d\u0926\u0940', limits)).toBe(3);
+    // A prepended dot reph joins the next consonant in every version.
+    expect(countMastodonCharacters('\u0d4e\u0d15', limits)).toBe(1);
+    const site = await instance(onTestFinished, 'sky', 500);
+    const text = '\u0915\u094d\u0937'.repeat(300);
+    expect(countMastodonCharacters(text, limits)).toBe(600);
+    expect(await service.sendStatus(site.credentials, { text })).toMatchObject({ outcome: 'refused', code: 'text_too_long' });
+    expect(creates(site)).toHaveLength(0);
+  });
+
+  it('counts a link as text when its domain holds a code point Mastodon cannot encode', () => {
+    const link = 'https://\u{1f600}.com/' + 'a'.repeat(200);
+    expect(countMastodonCharacters([link, link, link].join(' '), { charactersReservedPerUrl: 23 })).toBe(644);
+  });
+
+  it('strips the status and moves a lone content warning into it, as Mastodon does', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky', 5);
+    expect(countMastodonCharacters('Hello\n', { charactersReservedPerUrl: 23 })).toBe(5);
+    expect(await service.sendStatus(site.credentials, { text: 'Hello\n' })).toMatchObject({ outcome: 'confirmed' });
+    expect(JSON.parse(creates(site)[0].body)).toMatchObject({ status: 'Hello\n' });
+    site.statuses.max_characters = 8;
+    const warning = await service.sendStatus(site.credentials, { text: '', spoilerText: 'Heads up' });
+    expect(warning).toMatchObject({ outcome: 'confirmed' });
+    expect(JSON.parse(creates(site)[1].body)).toMatchObject({ status: '', spoiler_text: 'Heads up' });
+  });
+
+  it('accepts a configured localhost instance on the tool path', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky', 500, 23, 'localhost');
+    expect(site.credentials.instanceUrl).toMatch(/^http:\/\/localhost:\d+$/);
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'confirmed' });
+    const configured = new MastodonService(site.credentials);
+    await configured.initialize();
+    onTestFinished(() => configured.shutdown());
+    const mediaPath = join(dir, 'local.png');
+    await writeFile(mediaPath, png());
+    const result = await new MastodonPostTool(configured).execute({ text: 'Sky', mediaPath, altText: 'Sky' });
+    expect(result).toMatchObject({ success: true, data: { outcome: 'confirmed', id: '42' } });
+    expect(await configured.uploadMedia(mediaPath, 'Sky')).toBe(site.mediaId);
   });
 
   it('reads the profile from verify_credentials', async () => {
