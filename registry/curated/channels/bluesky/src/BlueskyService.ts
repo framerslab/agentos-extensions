@@ -503,8 +503,12 @@ export class BlueskyService {
   private matchesIdentifier({ handle, did, email }: AtpSessionData): boolean {
     const id = this.config.handle.trim().toLowerCase();
     if (handle.toLowerCase() === id || did === this.config.handle.trim()) return true;
-    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id) &&
-      (email === undefined || (typeof email === 'string' && email.toLowerCase() === id));
+    // An email address has one @ with a local part and a dotted domain. Split
+    // rather than match a pattern, so a long identifier cannot slow the check.
+    const parts = id.split('@');
+    const isEmail = parts.length === 2 && parts.every(part => part.length > 0 && !/\s/.test(part)) &&
+      parts[1].includes('.');
+    return isEmail && (email === undefined || (typeof email === 'string' && email.toLowerCase() === id));
   }
 
   /** Refuse an unsafe server, and a posting request that diagnostics could record. */
