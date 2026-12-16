@@ -266,21 +266,25 @@ function postError(error: unknown, credentials: string[], sent = false, response
 const compact = (s: string) => s.normalize('NFKC').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
 // Identifiers, host names and headers can contain punctuation, but no
-// credential belongs in them, in full or as any run of eight of its letters and digits.
-function containsCredential(value: string, credentials: Iterable<string>): boolean {
+// credential belongs in them, in full or as any run of eight of its letters and
+// digits. Letters that also occur in the configured identifier are public, since
+// the caller supplied them, so a password that shares them is not refused.
+function containsCredential(value: string, credentials: Iterable<string>, identifier = ''): boolean {
   const normalized = compact(value);
+  const known = compact(identifier);
+  const found = (key: string) => normalized.includes(key) && !known.includes(key);
   for (const secret of credentials) {
     const trimmed = secret.trim();
     if (!trimmed) continue;
     const bytes = Buffer.from(trimmed);
     const whole = [trimmed, bytes.toString('base64url'), bytes.toString('hex')].some(candidate => {
       const key = compact(candidate);
-      return key ? normalized.includes(key) : value.includes(candidate);
+      return key ? found(key) : value.includes(candidate);
     });
     if (whole) return true;
     const key = compact(trimmed);
     for (let i = 0; i + 8 <= key.length; i++) {
-      if (normalized.includes(key.slice(i, i + 8))) return true;
+      if (found(key.slice(i, i + 8))) return true;
     }
   }
   return false;
@@ -492,7 +496,7 @@ export class BlueskyService {
     return validToken(accessJwt) && validToken(refreshJwt) && active !== false &&
       typeof handle === 'string' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(handle) &&
       typeof did === 'string' && /^did:[a-z]+:[a-z0-9._:-]+$/i.test(did) &&
-      this.matchesIdentifier(session) && !containsCredential(handle + '/' + did, this.credentials());
+      this.matchesIdentifier(session) && !containsCredential(handle + '/' + did, this.credentials(), this.config.handle);
   }
 
   /**
@@ -515,7 +519,7 @@ export class BlueskyService {
   private guard(url: URL, posting: boolean): void {
     requireSecureServer(url);
     if (posting && requestsTraced()) throw tracingRefusal();
-    if (containsCredential(url.hostname, this.credentials())) throw unsafeServer();
+    if (containsCredential(url.hostname, this.credentials(), this.config.handle)) throw unsafeServer();
   }
 
   /** Check the session against the configured account and the servers it will contact. */
@@ -527,22 +531,26 @@ export class BlueskyService {
     }
     for (const url of [agent.serviceUrl, agent.dispatchUrl]) {
       requireSecureServer(url);
-      if (containsCredential(url.hostname, this.credentials())) throw unsafeServer();
+      if (containsCredential(url.hostname, this.credentials(), this.config.handle)) throw unsafeServer();
     }
     return session;
   }
 
   /** Authenticate the service with the configured handle and app password. */
   async initialize(): Promise<void> {
-    await this.shutdown();
-    const attempt = this.generation;
+    // Take this attempt's generation before any await, so a shutdown() or
+    // initialize() called in the same turn always supersedes it.
+    const attempt = ++this.generation;
+    this.agent = null;
+    this.boundDid = undefined;
+    this.running = false;
     let agent: BskyAgent | undefined;
     let loginStatus: number | undefined;
     try {
       if (this.forPosting ? requestsTraced() : bodiesTraced()) throw tracingRefusal();
       const service = new URL(this.config.service!);
       requireSecureServer(service);
-      if (containsCredential(service.hostname, [this.config.appPassword])) throw unsafeServer();
+      if (containsCredential(service.hostname, [this.config.appPassword], this.config.handle)) throw unsafeServer();
       const signIn: BskyAgent = new BskyAgent({
         service: this.config.service!,
         // Record every token as the SDK receives it, including refreshed ones.
@@ -799,10 +807,13 @@ export class BlueskyService {
     const key = typeof uri === 'string' && uri.startsWith(prefix) ? uri.slice(prefix.length) : '';
     if (!body || typeof body !== 'object' || Array.isArray(body) || 'error' in body ||
         typeof uri !== 'string' || !tidPattern.test(key) || !isRecordCid(cid) ||
-        containsCredential(uri + '/' + cid, this.credentials())) {
+        containsCredential(uri + '/' + cid, this.credentials(), this.config.handle)) {
       throw new BlueskyPostError({ status: 'unknown', code: 'Unconfirmed', message: unconfirmedMessage });
     }
-    return { uri, cid, url: this.buildPostUrl(session.handle, key) };
+    // A server without a valid handle for the account sends handle.invalid
+    // (https://atproto.com/specs/handle). The profile link then uses the DID.
+    const author = session.handle.toLowerCase() === 'handle.invalid' ? session.did : session.handle;
+    return { uri, cid, url: this.buildPostUrl(author, key) };
   }
 
   // ── Engagement ───────────────────────────────────────────────────────────
