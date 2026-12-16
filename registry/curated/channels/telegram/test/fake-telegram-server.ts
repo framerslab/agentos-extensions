@@ -25,10 +25,11 @@ export interface FakeTelegram {
   calls: FakeTelegramCall[];
   /** Echo the request path in a rejection, as a proxy might. */
   rejectWithPath(method: string): void;
+  failVerification(code: number, description: string): void;
   /** Fail a send or redirect it to the message endpoint. */
   failSend(code: number, description: string): void;
   /** Accept a channel post, then close the socket before returning its id. */
-  loseReceipt(): void;
+  loseReceipt(proxyStatus?: number): void;
   /** Number of accepted channel posts, including ones with a lost response. */
   accepted(): number;
   /** How many long polls (getUpdates with a timeout) the server received. */
@@ -74,8 +75,10 @@ export async function startFakeTelegram(options?: {
   const open = new Set<ServerResponse>();
   let tokenAccepted = true;
   let rejectMethod: string | undefined;
+  let verificationFailure: { code: number; description: string } | undefined;
   let sendFailure: { code: number; description: string } | undefined;
   let loseReceipt = false;
+  let proxyStatus: number | undefined;
   let accepted = 0;
 
   const server = createServer((req, res) => {
@@ -97,6 +100,10 @@ export async function startFakeTelegram(options?: {
       calls.push({ method, payload, botId });
 
       if (!tokenAccepted) return unauthorized(res);
+      if (method === 'getMe' && verificationFailure) {
+        const { code, description } = verificationFailure;
+        return answer(res, code, { ok: false, error_code: code, description });
+      }
       if (method === rejectMethod) {
         return answer(res, 401, {
           ok: false, error_code: 401,
@@ -124,6 +131,11 @@ export async function startFakeTelegram(options?: {
             return answer(res, code, { ok: false, error_code: code, description });
           }
           accepted++;
+          if (proxyStatus) {
+            return answer(res, proxyStatus, {
+              ok: false, error_code: proxyStatus, description: proxyStatus === 408 ? 'Request Timeout' : 'Bad Gateway',
+            });
+          }
           if (loseReceipt) return res.socket?.destroy();
           return answer(res, 200, { ok: true, result: { chat, message_id: 17, date: 1 } });
         }
@@ -159,8 +171,9 @@ export async function startFakeTelegram(options?: {
     apiRoot: `http://127.0.0.1:${port}`,
     calls,
     rejectWithPath(method) { rejectMethod = method; },
+    failVerification(code, description) { verificationFailure = { code, description }; },
     failSend(code, description) { sendFailure = { code, description }; },
-    loseReceipt() { loseReceipt = true; },
+    loseReceipt(status) { loseReceipt = true; proxyStatus = status; },
     accepted: () => accepted,
     polls: () => calls.filter((c) => c.method === 'getUpdates' && c.payload.timeout !== undefined).length,
     openPolls: () => open.size,

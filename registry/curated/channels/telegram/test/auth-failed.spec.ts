@@ -12,6 +12,8 @@
  * server does wrong leaves the channel running, and grammY retries as it does.
  */
 
+import { execFile } from 'node:child_process';
+import { inspect, promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExtensionPack, TelegramService } from '../src/index';
 import { startFakeTelegram, type FakeTelegram } from './fake-telegram-server';
@@ -98,18 +100,94 @@ describe('channel posts over the Bot API', () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it.each(['getMe', 'sendPhoto'])('keeps a rejected token and request path out of %s results and logs', async (method) => {
-    const output = ['log', 'warn', 'error', 'debug', 'info'].map((name) =>
+  function captureConsole() {
+    return ['log', 'warn', 'error', 'debug', 'info'].map((name) =>
       vi.spyOn(console, name).mockImplementation(() => {}));
-    fake.rejectWithPath(method);
-    const result = await service.sendChannelPost({ ...first, photo, caption: 'example' });
+  }
+
+  function expectSafeOutput(result, output) {
     const visible = JSON.stringify([result, warn.mock.calls, ...output.map((spy) => spy.mock.calls)]);
     expect(visible.includes(first.botToken)).toBe(false);
     expect(visible.includes(encodeURIComponent(first.botToken))).toBe(false);
     expect(visible.includes('/bot')).toBe(false);
+  }
+
+  it('detects a request path logged as an Error', () => {
+    const output = captureConsole();
+    console.error(new Error(`/bot${first.botToken}/sendPhoto`));
+    expect(() => expectSafeOutput({}, output)).toThrow();
+  });
+
+  it.each(['getMe', 'sendPhoto'])('keeps a rejected token and request path out of %s results and logs', async (method) => {
+    const output = captureConsole();
+    fake.rejectWithPath(method);
+    const result = await service.sendChannelPost({ ...first, photo, caption: 'example' });
+    expectSafeOutput(result, output);
     expect(result).toMatchObject({ status: 'refused', code: 401, description: 'Unauthorized' });
     expect(service.tokenRejected).toBe(false);
     expect(creates()).toHaveLength(method === 'getMe' ? 0 : 1);
+  });
+
+  it('keeps a reflected path out of the client exception itself', async () => {
+    const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true, logger: { warn } });
+    await client.initialize();
+    fake.rejectWithPath('sendPhoto');
+    try {
+      const error = await client.api.sendPhoto(-10071, photo).catch((err) => err);
+      expect(error).toBeInstanceOf(Error);
+      expect(inspect(error, { depth: null }).includes('/bot')).toBe(false);
+      expect(error).toMatchObject({ error_code: 401, description: 'Unauthorized' });
+    } finally {
+      await client.shutdown();
+    }
+  });
+
+  it('keeps a spaced credential out of a send-only initialization error', async () => {
+    fake.failVerification(403, first.botToken.replace(':', ': '));
+    const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true });
+    const error = await client.initialize().catch((err) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.error_code).toBe(403);
+    expect(inspect(error, { depth: null }).includes(first.botToken.slice(-8))).toBe(false);
+  });
+
+  it.each([
+    ['spaced', first.botToken.replace(':', ': ')],
+    ['partial', first.botToken.slice(-8)],
+    ['split', first.botToken.split('').join(' ')],
+    ['encoded', Buffer.from(first.botToken).toString('base64')],
+  ])('discards a %s credential in a refusal', async (_kind, reflection) => {
+    fake.failSend(403, reflection);
+    const result = await service.sendChannelPost({ ...first, text: 'example' });
+    expect(result.status).toBe('refused');
+    expect(result.code).toBe(403);
+    expect(inspect(result).includes(reflection)).toBe(false);
+  });
+
+  it('keeps the first verification path out of HTTPS connection diagnostics', async () => {
+    // Node reads NODE_DEBUG at startup. The loopback HTTP server rejects the TLS handshake.
+    const script = `
+      const { TelegramService } = require('./dist/TelegramService.js');
+      require('node:util').debuglog('https')('diagnostics enabled');
+      const service = new TelegramService({ botToken: '', apiRoot: process.argv[1] });
+      service.checkChannel({ botToken: '${first.botToken}', channel: -10071 })
+        .then(result => process.stdout.write(result.status));
+    `;
+    const { stdout, stderr } = await promisify(execFile)(process.execPath,
+      ['-e', script, fake.apiRoot.replace('http:', 'https:')],
+      { env: { NODE_DEBUG: 'https' }, timeout: 5000 });
+    expect(stdout).toBe('refused');
+    expect(stderr.includes('diagnostics enabled')).toBe(true);
+    expect(stderr.includes('/bot')).toBe(false);
+    expect(stderr.includes(first.botToken)).toBe(false);
+  }, 10_000);
+
+  it.each([408, 502])('treats a proxy %i after acceptance as unknown without retrying', async (status) => {
+    fake.loseReceipt(status);
+    await expect(service.sendChannelPost({ ...first, text: 'example' }))
+      .resolves.toMatchObject({ status: 'unknown', code: status });
+    expect(fake.accepted()).toBe(1);
+    expect(creates()).toHaveLength(1);
   });
 
   it('reports a lost response after acceptance as unknown and makes one create request', async () => {
@@ -121,6 +199,7 @@ describe('channel posts over the Bot API', () => {
   });
 
   it.each([
+    [400, 'Bad Request: wrong file identifier/HTTP URL specified', 'refused'],
     [403, 'Forbidden: bot is not a member of the channel', 'refused'],
     [503, 'Service Unavailable', 'unknown'],
   ] as const)('preserves a safe %i response without retrying', async (code, description, status) => {

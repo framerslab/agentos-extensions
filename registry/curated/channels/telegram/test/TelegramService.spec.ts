@@ -332,7 +332,31 @@ describe('TelegramService', () => {
       vi.useRealTimers();
     });
 
-    it('uses separate Unicode limits for literal messages and captions, without truncation', async () => {
+    it('checks posting rights after a minute in the queue before attempting a second send', async () => {
+      vi.useFakeTimers();
+      const limited = new TelegramService({ rateLimit: { maxRequests: 1, windowMs: 60_000 }, botToken: '' });
+      await expect(limited.sendChannelPost({ ...target, text: 'one' })).resolves.toMatchObject({ status: 'confirmed' });
+      const waiting = limited.sendChannelPost({ ...target, text: 'two' });
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(calls.filter((method) => method === 'getChat')).toHaveLength(2);
+      membership = { ...membership, can_post_messages: false };
+      const beforeWake = calls.length;
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(waiting).resolves.toMatchObject({ status: 'refused', code: 'cannot_post' });
+      expect(calls.slice(beforeWake)).toEqual(['getChatMember']);
+      expect(calls.filter((method) => method === 'sendMessage')).toHaveLength(1);
+    });
+
+    it('resolves an active alias to the same broadcast channel as its primary name', async () => {
+      chat = { ...channel, username: 'first_name', active_usernames: ['first_name', 'second_name'] };
+      await expect(service.sendChannelPost({ ...target, channel: '@second_name', text: 'hello' }))
+        .resolves.toMatchObject({ status: 'confirmed', channelId: channel.id, channelUsername: 'first_name' });
+      expect(calls).toEqual(['getMe', 'getChat', 'getChatMember', 'sendMessage']);
+      await expect(service.checkChannel({ ...target, channel: '@inactive_name' }))
+        .resolves.toMatchObject({ status: 'refused', code: 'channel_mismatch' });
+    });
+
+    async function expectFullPosts() {
       expect(TELEGRAM_MESSAGE_LIMIT).toBe(4096);
       expect(TELEGRAM_CAPTION_LIMIT).toBe(1024);
       const text = '🌊'.repeat(4096);
@@ -344,6 +368,18 @@ describe('TelegramService', () => {
       expect(calls).toEqual([]);
       await expect(service.sendChannelPost({ ...target, text })).resolves.toMatchObject({ status: 'confirmed' });
       await expect(service.sendChannelPost({ ...target, photo, caption })).resolves.toMatchObject({ status: 'confirmed' });
+    }
+
+    it('uses separate Unicode limits for literal messages and captions, without truncation', expectFullPosts);
+
+    it.each(['text', 'caption'])('the boundary assertions detect a shortened %s', async (field) => {
+      // Feed the same observer a send with the last code point removed after validation.
+      const observe = grammyMode.transformer;
+      grammyMode.transformer = (prev, method, payload, signal) => {
+        if (payload?.[field]) payload = { ...payload, [field]: payload[field].slice(0, -2) };
+        return observe(prev, method, payload, signal);
+      };
+      await expect(expectFullPosts()).rejects.toThrow();
     });
 
     it('refuses other chat types, a changed destination, a different member or a non-admin before sending', async () => {
