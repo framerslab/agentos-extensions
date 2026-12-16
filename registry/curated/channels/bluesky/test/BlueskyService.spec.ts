@@ -145,6 +145,7 @@ vi.mock('@atproto/api', () => ({
     detectFacets = vi.fn().mockResolvedValue(undefined);
   },
 }));
+import { BlueskyPostTool } from '../src/tools/post.js';
 import { BlueskyService, type BlueskyConfig } from '../src/BlueskyService.js';
 
 // ---------------------------------------------------------------------------
@@ -248,6 +249,26 @@ describe('BlueskyService', () => {
 
       expect(mockUploadBlob).toHaveBeenCalledWith(imageData, { encoding: 'image/png' });
       expect(result.uri).toBeDefined();
+    });
+
+    it('refuses a card with pictures before uploading either embed', async () => {
+      const external = { uri: 'https://example.com', title: 'Guide', description: 'Stars' };
+      await expect(service.createPost('Sky', {
+        external, images: [{ data: Uint8Array.of(1), mimeType: 'image/png' }],
+      })).rejects.toThrow(/card/i);
+      expect(mockUploadBlob).not.toHaveBeenCalled();
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it('exposes a link card through the post tool without accepting credentials or dropping pictures', async () => {
+      const tool = new BlueskyPostTool(service);
+      const external = { uri: 'https://example.com', title: 'Guide', description: 'Stars' };
+      expect(tool.inputSchema.properties).not.toHaveProperty('appPassword');
+      expect(await tool.execute({ text: 'Sky', external, imagePaths: ['missing.png'] }))
+        .toMatchObject({ success: false, error: expect.stringMatching(/card/i) });
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(await tool.execute({ text: 'Sky', external })).toMatchObject({ success: true });
+      expect(mockPost.mock.calls[0][0].embed).toEqual({ $type: 'app.bsky.embed.external', external });
     });
 
     it('should attach quote embed when quote option provided', async () => {
