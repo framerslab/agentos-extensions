@@ -126,4 +126,13 @@ export {
   CHANNEL_AUTH_FAILED_CODE,
 };
 export type { TelegramChannelConfig, TelegramServiceLogger, ChannelAuthFailedData };
+export { TELEGRAM_MESSAGE_LIMIT, TELEGRAM_CAPTION_LIMIT } from './channelPost';
+export type {
+  TelegramChannelTarget,
+  TelegramChannelAccess,
+  TelegramChannelRefusal,
+  TelegramChannelCheck,
+  TelegramChannelPost,
+  TelegramChannelPostResult,
+} from './channelPost';
 export default createExtensionPack;
