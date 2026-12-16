@@ -259,6 +259,7 @@ describe('MastodonService', () => {
         outcome: 'refused', code: 'text_too_long',
       });
       expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[1][0].headers.get('cache-control')).toContain('no-cache');
       expect(await service.sendStatus(credentials, { text })).toMatchObject({
         outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18',
       });

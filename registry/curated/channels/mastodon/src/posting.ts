@@ -70,7 +70,11 @@ async function withAccount<T>(
   try {
     const client = createRestAPIClient({
       url: instanceUrl, accessToken: token, timeout: 30_000,
-      requestInit: { redirect: 'error', signal: controller.signal, cache: 'no-store' },
+      requestInit: {
+        redirect: 'error',
+        signal: controller.signal,
+        headers: { 'Cache-Control': 'no-cache, no-store' },
+      },
     });
     const profile = await client.v1.accounts.verifyCredentials();
     if (!safeId(profile?.id, token) || !safeId(profile.username, token) || profile.suspended) {
