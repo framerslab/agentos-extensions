@@ -349,6 +349,8 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
 
   it('the package root exports both methods', async () => {
     const root = await import('../src/index');
+    expect(typeof root.sendWebhookText).toBe('function'); // two missing exports would otherwise compare equal
+    expect(typeof root.verifyWebhook).toBe('function');
     expect(root.sendWebhookText).toBe(sendWebhookText);
     expect(root.verifyWebhook).toBe(verifyWebhook);
   });
