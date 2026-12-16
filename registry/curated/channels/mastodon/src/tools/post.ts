@@ -39,12 +39,16 @@ export class MastodonPostTool {
     sensitive?: boolean;
     language?: string;
   }): Promise<{ success: boolean; data?: any; error?: string }> {
-    try {
-      const mediaIds: string[] = [];
-      if (args.mediaPath) {
-        const id = await this.service.uploadMedia(args.mediaPath, args.altText);
-        mediaIds.push(id);
+    const mediaIds: string[] = [];
+    if (args.mediaPath) {
+      try {
+        mediaIds.push(await this.service.uploadMedia(args.mediaPath, args.altText));
+      } catch {
+        // Server errors can echo the configured bearer or a local file path.
+        return { success: false, error: 'Could not upload the media.' };
       }
+    }
+    try {
       const result = await this.service.postStatus({
         text: args.text,
         spoilerText: args.spoilerText,
@@ -54,8 +58,8 @@ export class MastodonPostTool {
         language: args.language,
       });
       return { success: true, data: result };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch {
+      return { success: false, error: 'Could not confirm the status. Check the instance before posting again.' };
     }
   }
 }

@@ -31,7 +31,7 @@ export interface MastodonSendOptions {
   readonly pictures?: readonly MastodonPicture[];
 }
 
-/** A failure known to have happened before creation, or an explicit server rejection. */
+/** Verification, validation or upload failed before the create request. */
 export interface MastodonRefusal {
   outcome: 'refused';
   code: string;
@@ -77,6 +77,31 @@ function graphemes(text: string): number {
   return count;
 }
 
+// https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/account.rb#L72-L76
+// https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/extractor.rb#L3-L42
+// Ruby's POSIX word class includes letters, marks, numbers and connector punctuation.
+const remoteMention = /(?<![=\/\p{L}\p{M}\p{N}\p{Pc}])(@[a-zA-Z0-9_]+(?:[.-]+[a-zA-Z0-9_]+)*)@([\p{L}\p{M}\p{N}\p{Pc}]+(?:[.-]+[\p{L}\p{M}\p{N}\p{Pc}]+)*)/gu;
+
+function shortenMention(match: string, local: string, domain: string, offset: number, text: string): string {
+  const end = offset + match.length;
+  if (Array.from(domain).length > 253 || text.startsWith('://', end) || /[@＠]/u.test(text.charAt(end))) return match;
+  return local;
+}
+
+// Mastodon delegates URL extraction to twitter-text, which includes any IDNA expansion.
+// https://github.com/mastodon/mastodon/blob/v4.5.0/spec/validators/status_length_validator_spec.rb#L56-L81
+// https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/extractor.rb#L3-L7
+// https://github.com/twitter/twitter-text/blob/v3.1.0/rb/lib/twitter-text/extractor.rb#L337-L381
+function extractableUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { hostname, username, password } = new URL(value);
+  if (username || password || !hostname.includes('.')) return false;
+  const domain = value.slice(value.indexOf('://') + 3).split(/[/:?#]/, 1)[0];
+  const expansion = Math.max(0, hostname.length - Array.from(domain).length);
+  return Array.from(value).length + expansion <= 4096;
+}
+
+// https://github.com/mastodon/mastodon/blob/v4.5.0/app/validators/status_length_validator.rb#L18-L44
 /** Count the warning literally. Only explicit status links get the instance's URL weight. */
 export function countMastodonCharacters(
   text: string,
@@ -84,7 +109,7 @@ export function countMastodonCharacters(
   spoilerText = '',
 ): number {
   let links = 0;
-  const body = text.replace(/(?<![\p{L}\p{N}_@])https?:\/\/[^\s<>"“”]+/giu, token => {
+  const body = text.replace(/(?<![a-z0-9@＠$#＃])https?:\/\/[^\s<>"“”]+/giu, token => {
     // Leave sentence punctuation and unmatched closing parentheses outside the link.
     let end = token.length;
     let balance = 0;
@@ -99,13 +124,13 @@ export function countMastodonCharacters(
       end--;
     }
     const url = token.slice(0, end);
-    if (!URL.canParse(url) || !new URL(url).hostname.includes('.')) return token;
+    if (!extractableUrl(url)) return token;
     links++;
-    return token.slice(end);
+    // Keep a placeholder when segmenting to preserve the link's grapheme boundaries.
+    return 'x' + token.slice(end);
   });
-  // Remote mentions count only their local part.
-  const local = body.replace(/(?<![\w@])(@[\w]+)@[\w.-]*\.[a-z]{2,}\b/gi, '$1');
-  return graphemes(spoilerText + local) + links * limits.charactersReservedPerUrl;
+  const local = body.replace(remoteMention, shortenMention);
+  return graphemes(spoilerText + local) + links * (limits.charactersReservedPerUrl - 1);
 }
 
 /** Check the complete set before starting any media request. */
@@ -126,11 +151,12 @@ export async function validatePost(
     if (!(file instanceof File) || !file.type.startsWith('image/') || !limits.supportedMimeTypes.includes(file.type)) {
       return refuse('unsupported_type', 'Supply a picture with a MIME type accepted by the instance.');
     }
-    if (!file.size || file.size > limits.imageSizeLimit) {
-      return refuse('picture_too_large', 'The picture must be nonempty and within the instance byte limit.');
+    // https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/media_attachment.rb#L176-L204
+    if (!file.size || file.size >= limits.imageSizeLimit) {
+      return refuse('picture_too_large', 'The picture must be nonempty and below the instance byte limit.');
     }
     if (typeof altText !== 'string') return refuse('invalid_description', 'Supply alt text for each picture.');
-    if (limits.descriptionLimit !== undefined && graphemes(altText) > limits.descriptionLimit) {
+    if (limits.descriptionLimit !== undefined && Array.from(altText).length > limits.descriptionLimit) {
       return refuse('description_too_long', 'The alt text exceeds the instance description limit.');
     }
     if (limits.imageMatrixLimit !== undefined) {

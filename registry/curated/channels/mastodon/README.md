@@ -60,13 +60,15 @@ async function publish(accessToken: string, photo: File) {
 
 Use `countMastodonCharacters(text, limits, spoilerText?)` to preview the length. The exported `MastodonInstanceLimits` contains `maxCharacters`, `charactersReservedPerUrl`, `maxMediaAttachments`, `supportedMimeTypes` and `imageSizeLimit` in bytes. Servers may also provide `videoSizeLimit` in bytes, `imageMatrixLimit` in pixels and `descriptionLimit` for alt text. Each picture needs a `File` with its image MIME type and an `altText` string.
 
-`sendStatus` verifies again and reads fresh limits. It counts graphemes in the text and optional `spoilerText`, charging the instance's URL allowance for each link in the status. It checks every picture before upload, keeps the supplied alt text and waits for processing. It sends the text unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
+`sendStatus` verifies again and reads fresh limits. It counts graphemes in the status and treats `spoilerText` literally. In the status, only the local part of a remote mention counts. Explicit links up to 4,096 characters use the instance's URL allowance.
+
+Pictures must be smaller than `imageSizeLimit`. Alt text counts Unicode code points against `descriptionLimit`. The service checks every picture before uploading any, preserves alt text and checks that the processed attachment has the uploaded ID. It sends the text unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
 
 | Outcome | Meaning |
 | --- | --- |
-| `confirmed` | The instance returned a status ID. Use `id` and `url` to locate it. |
-| `refused` | The request stopped before creation or the server rejected it. Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
-| `unknown` | The instance may have accepted the status. Check it before trying again. The method makes no automatic retry. |
+| `confirmed` | HTTP 200 returned a completed status with a string `id` and a string `url` on the chosen origin. |
+| `refused` | Verification, validation or media processing stopped the send before creation. Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
+| `unknown` | Creation was attempted without a valid receipt. This includes HTTP 202, pending results, HTTP errors and lost responses. Check the instance before trying again. The method makes no automatic retry. |
 
 ## Configuration for the adapter and tools
 

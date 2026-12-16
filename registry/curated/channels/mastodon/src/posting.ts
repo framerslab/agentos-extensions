@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { createRestAPIClient, MastoHttpError, type mastodon } from 'masto';
 import type { MastodonConfig } from './MastodonService.js';
 import { readLimits, validatePost, type MastodonInstanceLimits, type MastodonRefusal, type MastodonSendOptions } from './limits.js';
@@ -40,15 +41,24 @@ function safeId(value: unknown, token: string): value is string {
 // Never return an SDK exception, request body or response object. The server can echo the bearer.
 function failure(error: unknown, token: string, code: string, message: string) {
   if (!(error instanceof MastoHttpError)) return { code, message };
+  return serverFailure(token, code, message, error.statusCode, {
+    code: error.additionalProperties?.code, error: error.message, error_description: error.description,
+  });
+}
+
+function serverFailure(
+  token: string, code: string, message: string, httpStatus: number,
+  body: Record<string, unknown>,
+) {
   const clean = (value: unknown) => typeof value !== 'string' ? '' : value
     .replaceAll(token, '[redacted]')
     .replaceAll(encodeURIComponent(token), '[redacted]')
     .replace(/Bearer\s+\S+/gi, '[redacted]')
     .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
-  const explanation = clean(error.description) || clean(error.message);
-  const serverCode = error.additionalProperties?.code ?? error.message;
+  const serverCode = body.code ?? body.error;
+  const explanation = clean(body.error_description) || clean(body.error);
   return {
-    httpStatus: error.statusCode,
+    httpStatus,
     code: typeof serverCode === 'string' && /^[\w.-]{1,80}$/.test(serverCode) && !containsToken(serverCode, token)
       ? serverCode : code,
     message: explanation || message,
@@ -106,6 +116,72 @@ export function verifyAccount(credentials: MastodonConfig): Promise<MastodonAcco
   return withAccount(credentials, async (_client, account) => account);
 }
 
+// The SDK's automatic polling replaces the upload response, hiding the original ID.
+async function uploadPicture(
+  client: mastodon.rest.Client, token: string, file: File, description: string,
+): Promise<string | undefined> {
+  const upload = await client.v2.media.create({ file, description, skipPolling: true });
+  if (!safeId(upload?.id, token)) return;
+  const { id } = upload;
+  if (typeof upload.url === 'string' && upload.url) return id;
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    await delay(1000);
+    try {
+      const media = await client.v1.media.$select(id).fetch();
+      if (media?.id !== id) return;
+      if (typeof media.url === 'string' && media.url) return id;
+    } catch (error) {
+      // Like the SDK, allow a newly uploaded attachment to take time to appear.
+      if (!(error instanceof MastoHttpError && error.statusCode === 404)) throw error;
+    }
+  }
+}
+
+// A stream has no replay source. Node fetch can otherwise send a JSON POST again on HTTP 421.
+// https://github.com/nodejs/node/blob/v22.0.0/deps/undici/src/lib/web/fetch/index.js#L1659-L1688
+async function* statusBody(json: string) {
+  yield Buffer.from(json);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function statusUrl(value: unknown, origin: string, token: string): value is string {
+  if (typeof value !== 'string' || containsToken(value, token) || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === origin
+    && !url.username && !url.password && url.pathname !== '/';
+}
+
+async function createStatus(account: MastodonAccount, token: string, json: string): Promise<MastodonSendResult> {
+  const message = 'Could not confirm the created status.';
+  try {
+    const request = new Request(account.instanceUrl + '/api/v1/statuses', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: statusBody(json), duplex: 'half',
+    });
+    const response = await fetch(request);
+    const body: unknown = await response.json().catch(() => null);
+    const httpStatus = response.status;
+    if (httpStatus === 200 && isRecord(body) && safeId(body.id, token)
+      && statusUrl(body.url, account.instanceUrl, token)
+      && !('state' in body || 'error' in body || 'scheduled_at' in body || body.pending || body.status === 'pending')
+      && (body.account === undefined || (isRecord(body.account) && body.account.id === account.accountId))) {
+      return { ...account, id: body.id, url: body.url };
+    }
+    if (isRecord(body) && typeof body.error === 'string') {
+      const detail = serverFailure(token, 'unconfirmed', message, httpStatus, body);
+      return { outcome: 'unknown', ...detail };
+    }
+    return { outcome: 'unknown', code: 'invalid_receipt', message, httpStatus };
+  } catch {
+    return { outcome: 'unknown', code: 'unconfirmed', message };
+  }
+}
+
 /** Recheck the instance, finish every upload, then attempt a single immediate create. */
 export async function sendStatus(credentials: MastodonConfig, post: MastodonSendOptions): Promise<MastodonSendResult> {
   if (typeof post?.text !== 'string' || (post.visibility !== undefined && !['public', 'unlisted', 'private'].includes(post.visibility))
@@ -121,30 +197,16 @@ export async function sendStatus(credentials: MastodonConfig, post: MastodonSend
 
     const mediaIds: string[] = [];
     for (const { file, altText } of pictures) {
-      // masto polls the attachment until it has a URL or processing times out.
-      const media = await client.v2.media.create({ file, description: altText });
-      if (!media?.url || !safeId(media.id, token)) {
-        return { outcome: 'refused', code: 'media_failed', message: 'The picture did not finish processing.' };
+      const id = await uploadPicture(client, token, file, altText);
+      if (!id) {
+        return { outcome: 'refused', code: 'media_failed', message: 'Could not confirm the uploaded picture.' };
       }
-      mediaIds.push(media.id);
+      mediaIds.push(id);
     }
 
-    try {
-      const params = { status: text, spoilerText, visibility, sensitive, language };
-      const status = await client.v1.statuses.create(mediaIds.length ? { ...params, mediaIds } : params);
-      if (!safeId(status?.id, token) || (status.account && status.account.id !== account.accountId)) {
-        return { outcome: 'unknown', code: 'invalid_receipt', message: 'Could not confirm the created status.' };
-      }
-      const fallback = account.instanceUrl + '/@' + account.username + '/' + status.id;
-      const url = status.url && !containsToken(status.url, token) && URL.canParse(status.url)
-        && new URL(status.url).origin === account.instanceUrl ? status.url : fallback;
-      return { ...account, id: status.id, url };
-    } catch (error) {
-      // Only an explicit client error establishes rejection once the create request has begun.
-      if (error instanceof MastoHttpError && error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 408) {
-        return { outcome: 'refused', ...failure(error, token, 'status_refused', 'The instance rejected the status.') };
-      }
-      return { outcome: 'unknown', ...failure(error, token, 'unconfirmed', 'The instance may have accepted the status.') };
-    }
+    return createStatus(account, token, JSON.stringify({
+      status: text, spoiler_text: spoilerText, visibility, sensitive, language,
+      media_ids: mediaIds.length ? mediaIds : undefined,
+    }));
   });
 }
