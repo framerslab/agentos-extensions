@@ -149,8 +149,8 @@ describe('createWebhookSender', () => {
 // A stand-in Discord for the per-call methods: two incoming webhooks, each with its own token, channel and server, and each
 // with its own answer to the check (GET, Get Webhook with Token) and to the post (POST, Execute Webhook), so one test can give
 // two webhooks different answers in the same turn.
-type CheckMode = 'ok' | 'redirect' | 'not_incoming' | 'server_error';
-type PostMode = 'created' | 'lost' | 'no_id' | 'stall' | 'rate_limited' | 'unknown_webhook' | 'server_error' | 'echo_path';
+type CheckMode = 'ok' | 'redirect' | 'not_incoming' | 'server_error' | 'token_in_name';
+type PostMode = 'created' | 'moved' | 'lost' | 'no_id' | 'stall' | 'rate_limited' | 'unknown_webhook' | 'server_error' | 'echo_path';
 interface Hook { id: string; token: string; channelId: string; guildId: string; name: string; check: CheckMode; post: PostMode }
 
 describe('sendWebhookText and verifyWebhook, with the webhook supplied on each call', () => {
@@ -163,7 +163,8 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
   const calls: { method: string; path: string; query: string; body: string }[] = [];
   const lines: string[] = [];
   const seen: unknown[] = [];
-  const opts = { timeoutMs: 1_000, logger: { warn: (m: string, f?: object) => { lines.push(JSON.stringify([m, f])); } } };
+  // `apiBase` names the stand-in, set once it listens: the functions take a webhook URL under the Discord API's base address alone.
+  const opts = { timeoutMs: 1_000, apiBase: '', logger: { warn: (m: string, f?: object) => { lines.push(JSON.stringify([m, f])); } } };
   let discord: Server; let base = ''; let nextMessageId = 5000;
   let urlAlpha = ''; let urlBravo = '';
 
@@ -194,12 +195,15 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
           if (hook.check === 'server_error') { json(res, 502); return; }
           // Discord's webhook object for an incoming webhook carries its token; no answer of the sender may repeat it.
           json(res, 200, { id: hook.id, type: hook.check === 'not_incoming' ? 3 : 1, guild_id: hook.guildId, channel_id: hook.channelId,
-            name: hook.name, avatar: null, application_id: null, token: hook.token });
+            name: hook.check === 'token_in_name' ? `Alerts ${hook.token}` : hook.name, avatar: null, application_id: null, token: hook.token });
           return;
         }
         switch (hook.post) {
           case 'created':
             json(res, 200, { id: String(nextMessageId++), type: 0, channel_id: hook.channelId, webhook_id: hook.id, content: JSON.parse(body).content, mentions: [], mention_everyone: false });
+            return;
+          case 'moved': // the webhook was moved to another channel after the check
+            json(res, 200, { id: String(nextMessageId++), type: 0, channel_id: '2999', webhook_id: hook.id, content: JSON.parse(body).content });
             return;
           case 'lost': req.socket.destroy(); return; // Discord took the post; its answer never arrives
           case 'no_id': res.writeHead(204); res.end(); return;
@@ -213,6 +217,7 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
     });
     await new Promise<void>((r) => discord.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(discord.address() as { port: number }).port}`;
+    opts.apiBase = `${base}/api`;
     urlAlpha = `${base}/api/webhooks/1001/alpha-s3cr3t`;
     urlBravo = `${base}/api/webhooks/1002/bravo-s3cr3t`;
   });
@@ -345,6 +350,48 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
       expect(await send({ url: urlAlpha }, { content } as never, counting)).toEqual(refused('input', 'invalid_content'));
     }
     expect(fetched).toBe(0);
+  });
+
+  it('only the Discord API takes the URL: a webhook path on another host, or the stand-in without apiBase naming it, is refused before any request', async () => {
+    let fetched = 0;
+    const counting = { timeoutMs: 1_000, fetch: (async () => { fetched += 1; throw new Error('no request expected'); }) as typeof fetch };
+    for (const url of [
+      'https://example.com/api/webhooks/1001/alpha-s3cr3t',
+      'https://discord.com.example.com/api/webhooks/1001/alpha-s3cr3t',
+      'https://discord.com:8443/api/webhooks/1001/alpha-s3cr3t',
+      'https://discord.com/webhooks/1001/alpha-s3cr3t',
+      urlAlpha, // the stand-in on this machine, with no apiBase naming it
+    ]) {
+      expect(await send({ url }, { content: 'x' }, counting)).toEqual(refused('input', 'invalid_url'));
+      expect(await check({ url }, counting)).toEqual(refused('input', 'invalid_url'));
+    }
+    // An apiBase on another host does not admit the stand-in's URL, and an apiBase in plain http beyond this machine admits nothing.
+    expect(await check({ url: urlAlpha }, { ...counting, apiBase: 'https://example.com/api' })).toEqual(refused('input', 'invalid_url'));
+    expect(await check({ url: 'http://example.com/api/webhooks/1001/alpha-s3cr3t' }, { ...counting, apiBase: 'http://example.com/api' }))
+      .toEqual(refused('input', 'invalid_url'));
+    expect(fetched).toBe(0);
+    // By default, a URL under https://discord.com/api, with or without an API version, goes to the check.
+    const requested: string[] = [];
+    const recording = { timeoutMs: 1_000, fetch: (async (input: string | URL | Request) => { requested.push(String(input)); throw new Error('offline'); }) as typeof fetch };
+    expect(await check({ url: 'https://discord.com/api/webhooks/1001/alpha-s3cr3t' }, recording)).toEqual({ outcome: 'unknown', reason: 'no_answer', status: null });
+    expect(await check({ url: 'https://discord.com/api/v10/webhooks/1001/alpha-s3cr3t' }, recording)).toEqual({ outcome: 'unknown', reason: 'no_answer', status: null });
+    expect(requested).toEqual(['https://discord.com/api/webhooks/1001/alpha-s3cr3t', 'https://discord.com/api/v10/webhooks/1001/alpha-s3cr3t']);
+  });
+
+  it('a webhook named with its own token comes back with the token taken out of its name', async () => {
+    hooks.alpha.check = 'token_in_name'; hooks.alpha.post = 'created';
+    const named = { ...destAlpha, name: 'Alerts [redacted]' };
+    expect(await check({ url: urlAlpha }, opts)).toEqual({ outcome: 'confirmed', destination: named });
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts)).toEqual({ outcome: 'sent', messageId: expect.stringMatching(/^\d+$/), destination: named });
+    hooks.alpha.check = 'ok';
+  });
+
+  it('a webhook moved between the check and the post: the message exists, so the post is sent, and its destination names the channel the message is in', async () => {
+    hooks.alpha.post = 'moved';
+    const id = String(nextMessageId);
+    expect(await send({ url: urlAlpha }, { content: 'x', expectChannelId: '2001' }, opts))
+      .toEqual({ outcome: 'sent', messageId: id, destination: { ...destAlpha, channelId: '2999' } });
+    hooks.alpha.post = 'created';
   });
 
   it('the package root exports both methods', async () => {
