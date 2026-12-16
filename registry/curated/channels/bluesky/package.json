@@ -23,7 +23,7 @@
     "@framers/agentos": ">=0.10.40"
   },
   "dependencies": {
-    "@atproto/api": "^0.13.0"
+    "@atproto/api": "^0.13.4"
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",

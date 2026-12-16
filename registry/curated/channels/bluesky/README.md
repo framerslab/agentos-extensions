@@ -8,7 +8,7 @@ This pack gives an agent posting, engagement, search, feed and analytics tools f
 npm install @framers/agentos-ext-channel-bluesky
 ```
 
-Peer dependency: `@framers/agentos` `>=0.10.40`.
+Peer dependency: `@framers/agentos` `>=0.10.40`. The pack depends on `@atproto/api` 0.13.4 or later, the first version whose `Agent` accepts a session identity ([changelog](https://github.com/bluesky-social/atproto/blob/main/packages/api/CHANGELOG.md#0134)).
 
 ## Usage
 
@@ -82,17 +82,19 @@ const gallery: BlueskyPostInput = {
 
 Call `publish(appPassword, card)` or `publish(appPassword, gallery)` once for the selected post. A card can omit its thumbnail. A gallery accepts up to four images. Combining a card with pictures fails before upload. Include any required disclosure in the text and applicable image descriptions before approval. The service counts the final text, detects its link offsets in UTF-8 bytes and sends it unchanged.
 
-To verify the identity without posting, call `await BlueskyService.checkSignIn(credentials)`. A confirmed sign-in returns the authenticated `handle` and `did`. A confirmed post also returns `uri`, `cid` and `url`. Failures include a local `message`, a `code` and, when available, `httpStatus`. The code identifies a known XRPC error or a local failure. Server messages are discarded.
+To verify the identity without posting, call `await BlueskyService.checkSignIn(credentials)`. A confirmed sign-in returns the authenticated `handle` and `did`. A confirmed post also returns `uri`, `cid` and `url`. Failures include a local `message`, a `code` and, when available, `httpStatus`. The code identifies a known XRPC error or a local failure. Server messages are discarded. A few recognised explanations, such as an upload over the size limit or a rate limit, map to fixed wording in `message`.
 
 | Status | What to do |
 | --- | --- |
 | `confirmed` | Keep the returned identifiers and URL. |
-| `refused` | The server rejected the post or the service never submitted it. Correct the input or sign-in problem before trying again. |
-| `unknown` | Check delivery before trying again. This includes a lost response, token expiry reported after submission, HTTP 421 and an invalid confirmation. |
+| `refused` | The server rejected the post or the service never submitted it. Correct the input or sign-in problem before trying again. This includes a sign-in to another account (`IdentityMismatch`), blank session tokens and a token error on an upload. |
+| `unknown` | Check delivery before trying again. This includes a lost response, token expiry reported after submission and HTTP 421. It also includes any create answer other than HTTP 200 with a well-formed body, and a post identifier that is not a TID record key in the signed-in repository with a dag-cbor record CID (`Unconfirmed`). |
 
-Existing callers can still use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above. It returns `PostResult` on success and throws a `BlueskyPostError` with the same failure fields on error.
+Existing callers can still use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above. It returns `PostResult` on success and throws a `BlueskyPostError` with the same failure fields on error. `initialize()` refuses a sign-in whose account does not match the configured handle (or DID) and keeps that account's DID. Every post checks the session against both before any upload.
 
-Both methods copy media and metadata at call time. They can refresh an expiring session before submission and send at most one create request. A later error never triggers a replay.
+Both methods copy media and metadata at call time. An expiring session is refreshed only before the first upload or write, and the identity is checked again after it. Facet lookups, uploads and the create then use that one token. A token error after that point ends the call: refused before the create, unknown after it. Each call sends at most one create request and never replays it.
+
+The service refuses to sign in or send, with code `DiagnosticsEnabled`, while Node network diagnostics could print request targets or headers: `NODE_DEBUG` naming http, https, http2, net, tls, fetch, undici or websocket in any case, or a subscriber on an undici diagnostics channel. It refuses, with code `UnsafeServer`, a server whose host name carries the app password or a session token. Results, errors and URLs never include the app password or any token a session held.
 
 ## Configuration
 

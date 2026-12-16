@@ -8,7 +8,7 @@
  * post deletion, and handle resolution.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const {
   mockLogin, mockPost, mockLike, mockDeleteLike, mockRepost, mockDeleteRepost,
@@ -17,7 +17,7 @@ const {
   mockGetPostThread, mockResolveHandle,
 } = vi.hoisted(() => {
   const mockLogin = vi.fn().mockResolvedValue({});
-  const mockPost = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.post/abc', cid: 'bafkrei' + 'a'.repeat(52) });
+  const mockPost = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.post/3jzfcijpj2z2a', cid: 'bafyrei' + 'a'.repeat(52) });
   const mockLike = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.like/xyz' });
   const mockDeleteLike = vi.fn().mockResolvedValue({});
   const mockRepost = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.repost/rp1' });
@@ -110,14 +110,28 @@ const {
 });
 
 vi.mock('@atproto/api', () => ({
+  // The service confirms a post from the raw create reply, so the mock writer
+  // sends its record through the service's request handler.
   Agent: class MockWriter {
-    post = mockPost;
+    constructor(private options: any) {}
+    uploadBlob = mockUploadBlob;
+    post = async (record: unknown) => {
+      const reply = await mockPost(record);
+      const response = await this.options.fetchHandler('/xrpc/com.atproto.repo.createRecord', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(reply),
+      });
+      return response.json();
+    };
   },
   BskyAgent: class MockBskyAgent {
     session = {
       did: 'did:plc:test', handle: makeConfig().handle,
       accessJwt: crypto.randomUUID(), refreshJwt: crypto.randomUUID(),
     };
+    serviceUrl = new URL('https://bsky.social');
+    dispatchUrl = this.serviceUrl;
+    sessionManager = { refreshSession: vi.fn() };
+    logout = vi.fn().mockResolvedValue(undefined);
     constructor() {}
     login = mockLogin;
     like = mockLike;
@@ -196,7 +210,14 @@ describe('BlueskyService', () => {
 
   beforeEach(() => {
     resetMocks();
+    // Answer the create request with the record reply the mock writer sent.
+    vi.stubGlobal('fetch', vi.fn(async (_url: URL, init: RequestInit) =>
+      new Response(init.body, { status: 200, headers: { 'content-type': 'application/json' } })));
     service = new BlueskyService(makeConfig());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   // ── Lifecycle ───────────────────────────────────────────────────────────
@@ -241,9 +262,9 @@ describe('BlueskyService', () => {
     it('should create a text-only post with rich text detection', async () => {
       const result = await service.createPost('Hello Bluesky!');
 
-      expect(result.uri).toBe('at://did:plc:test/app.bsky.feed.post/abc');
-      expect(result.cid).toBe('bafkrei' + 'a'.repeat(52));
-      expect(result.url).toContain('bsky.app/profile/alice.bsky.social/post/abc');
+      expect(result.uri).toBe('at://did:plc:test/app.bsky.feed.post/3jzfcijpj2z2a');
+      expect(result.cid).toBe('bafyrei' + 'a'.repeat(52));
+      expect(result.url).toContain('bsky.app/profile/alice.bsky.social/post/3jzfcijpj2z2a');
       expect(mockPost).toHaveBeenCalledTimes(1);
     });
 

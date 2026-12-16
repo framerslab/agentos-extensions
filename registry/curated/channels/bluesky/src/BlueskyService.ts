@@ -5,6 +5,8 @@
  * feed reading, following, and analytics on the Bluesky network.
  */
 
+import * as diagnosticsChannel from 'node:diagnostics_channel';
+import { debuglog } from 'node:util';
 import { Agent, BskyAgent, RichText, type AppBskyFeedPost, type AtpSessionData } from '@atproto/api';
 
 // ---------------------------------------------------------------------------
@@ -170,18 +172,37 @@ export class BlueskyPostError extends Error implements BlueskyFailure {
   }
 }
 
+// Recognised explanations from the server. The caller receives the fixed
+// wording on the right, never the server's text.
+const explanations: Array<[RegExp, string]> = [
+  [/too large|exceeds?\b.{0,40}\b(size|limit)|maximum size/i, 'The upload exceeds the server size limit.'],
+  [/(unsupported|not (allowed|supported|accepted)|invalid)\b.{0,24}\b(mime|media|content|file|image) ?type/i,
+    'The server does not accept this file type.'],
+  [/rate ?limit/i, 'Bluesky rate limited the request.'],
+  [/longer than|too long|more than \d+ graphemes/i, 'The text or a description is longer than the server allows.'],
+  [/(invalid|incorrect) (identifier|handle|username) or password/i, 'Check the handle and app password.'],
+];
+
+const unconfirmedMessage = 'Bluesky did not confirm the post. Check its delivery before posting again.';
+
 function failure(error: unknown, sent = false, responseStatus?: number): BlueskyFailure {
   if (error instanceof BlueskyPostError) return error.toFailure();
-  const remote = (error ?? {}) as { error?: unknown; status?: unknown };
+  // A local refusal raised inside a request handler arrives wrapped by the SDK.
+  const cause = (error as { cause?: unknown } | undefined)?.cause;
+  if (!sent && cause instanceof BlueskyPostError) return cause.toFailure();
+  const remote = (error ?? {}) as { error?: unknown; status?: unknown; message?: unknown };
   const status = sent ? responseStatus : remote.status;
   const httpStatus = typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 600
     ? status : undefined;
   const code = (httpStatus && publicErrors.find(name => name === remote.error)) || 'RequestFailed';
   const refused = !sent || (httpStatus !== undefined && httpStatus < 500 &&
     httpStatus !== 408 && httpStatus !== 421 && code !== 'ExpiredToken');
+  const said = httpStatus !== undefined && typeof remote.message === 'string' ? remote.message.slice(0, 500) : '';
   let message = 'Bluesky declined the request or it could not be submitted.';
-  if (!refused) message = 'Bluesky did not confirm the post. Check its delivery before posting again.';
-  else if (httpStatus === 413) message = 'The upload exceeds the server size limit.';
+  if (!refused) message = unconfirmedMessage;
+  else if (said && explanations.some(([pattern]) => pattern.test(said))) {
+    message = explanations.find(([pattern]) => pattern.test(said))![1];
+  } else if (httpStatus === 413) message = 'The upload exceeds the server size limit.';
   else if (httpStatus === 401) message = 'Check the handle and app password.';
   else if (httpStatus === 429) message = 'Bluesky rate limited the request.';
   return {
@@ -192,11 +213,12 @@ function failure(error: unknown, sent = false, responseStatus?: number): Bluesky
   };
 }
 
-function containsCredential(value: string, credentials: string[]): boolean {
+const compact = (s: string) => s.normalize('NFKC').replace(/[^a-z0-9]/gi, '').toLowerCase();
+
+function containsCredential(value: string, credentials: Iterable<string>): boolean {
   // Identifiers can contain punctuation, but credentials never belong in them.
-  const compact = (s: string) => s.normalize('NFKC').replace(/[^a-z0-9]/gi, '').toLowerCase();
   const normalized = compact(value);
-  return credentials.some(secret => {
+  return [...credentials].some(secret => {
     const trimmed = secret.trim();
     if (!trimmed) return false;
     const bytes = Buffer.from(trimmed);
@@ -223,6 +245,78 @@ function requireSecureServer(url: URL): void {
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) {
     throw new Error('A secure service URL is required.');
   }
+}
+
+// A host name is resolved and can be logged before any request is sent. Refuse
+// one that carries a credential, in full or as any run of eight of its letters and digits.
+function hostCarriesCredential(host: string, credentials: Iterable<string>): boolean {
+  const name = compact(host);
+  for (const secret of credentials) {
+    if (containsCredential(host, [secret])) return true;
+    const key = compact(secret);
+    for (let i = 0; i + 8 <= key.length; i++) {
+      if (name.includes(key.slice(i, i + 8))) return true;
+    }
+  }
+  return false;
+}
+
+// With these NODE_DEBUG sections Node prints request targets. Subscribers to
+// these channels receive each request, its host and its headers:
+// https://github.com/nodejs/undici/blob/v6.21.2/lib/core/diagnostics.js
+const tracedSections = ['http', 'https', 'http2', 'net', 'tls', 'fetch', 'undici', 'websocket'];
+const requestChannels = [
+  'undici:client:beforeConnect', 'undici:client:connected', 'undici:client:connectError',
+  'undici:client:sendHeaders', 'undici:request:create', 'undici:request:bodySent',
+  'undici:request:headers', 'undici:request:trailers', 'undici:request:error',
+  'undici:request:bodyChunkSent', 'undici:request:bodyChunkReceived', 'undici:proxy:connected',
+  'undici:websocket:open', 'undici:websocket:close', 'undici:websocket:socket_error',
+  'undici:websocket:ping', 'undici:websocket:pong',
+];
+
+function requestsTraced(): boolean {
+  return /http|net|tls|fetch|undici|websocket|\*/i.test(process.env.NODE_DEBUG ?? '') ||
+    tracedSections.some(section => debuglog(section).enabled) ||
+    requestChannels.some(name => diagnosticsChannel.hasSubscribers(name));
+}
+
+const tracingRefusal = (): BlueskyPostError => new BlueskyPostError({
+  status: 'refused', code: 'DiagnosticsEnabled',
+  message: 'Turn off Node network diagnostics (NODE_DEBUG and undici channel subscribers) before sending.',
+});
+
+const unsafeServer = (): BlueskyPostError => new BlueskyPostError({
+  status: 'refused', code: 'UnsafeServer', message: 'The server address is not safe to contact.',
+});
+
+const identityMismatch = (): BlueskyPostError => new BlueskyPostError({
+  status: 'refused', code: 'IdentityMismatch', message: 'The active identity could not be verified.',
+});
+
+// Bearer tokens are visible ASCII. An empty or blank token is a malformed sign-in.
+const validToken = (value: unknown): value is string => typeof value === 'string' && /^[\x21-\x7e]+$/.test(value);
+
+// A post record key is a TID (https://atproto.com/specs/tid).
+const tidPattern = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
+
+// A record CID is CIDv1, dag-cbor (0x71), sha-256 (0x12, 32 bytes), in base32
+// with the b prefix (https://atproto.com/specs/data-model). Blobs use raw (0x55).
+function isRecordCid(cid: unknown): cid is string {
+  if (typeof cid !== 'string' || !/^b[a-z2-7]{58}$/.test(cid)) return false;
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  const bytes: number[] = [];
+  let bits = 0;
+  let value = 0;
+  for (const char of cid.slice(1)) {
+    value = ((value << 5) | alphabet.indexOf(char)) & 0x1fff;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((value >> bits) & 0xff);
+    }
+  }
+  return bytes.length === 36 && bytes[0] === 0x01 && bytes[1] === 0x71 && bytes[2] === 0x12 &&
+    bytes[3] === 0x20 && (value & ((1 << bits) - 1)) === 0;
 }
 
 type EmbedOptions = Omit<PostOptions, 'text'>;
@@ -253,6 +347,10 @@ export class BlueskyService {
   private agent: BskyAgent | null = null;
   private config: BlueskyConfig;
   private running = false;
+  /** The account signed in by initialize(). Every post must come from it. */
+  private boundDid: string | undefined;
+  /** Every token any session of this service has held, for the output filter. */
+  private readonly tokens = new Set<string>();
 
   constructor(config: BlueskyConfig) {
     this.config = {
@@ -296,43 +394,81 @@ export class BlueskyService {
 
     const service = new BlueskyService(credentials);
     try {
+      // initialize() checks the identity, the server address and request tracing.
       await service.initialize();
-      const session = service.requireAgent().session;
-      if (!session || !service.validIdentity(session) ||
-          session.handle.toLowerCase() !== service.config.handle.toLowerCase()) {
-        return { status: 'refused', code: 'IdentityMismatch', message: 'The active identity could not be verified.' };
-      }
-      const result = await perform(service, { did: session.did, handle: session.handle });
+      const { did, handle } = service.requireAgent().session!;
+      const result = await perform(service, { did, handle });
       return { status: 'confirmed', ...result };
     } catch (error) {
       return failure(error);
     } finally {
       // A cleanup failure cannot change the outcome of a completed write.
-      await service.agent?.logout().catch(() => {});
-      await service.shutdown();
+      await service.close();
     }
   }
 
-  private validIdentity({ accessJwt, refreshJwt, active, handle, did }: AtpSessionData): boolean {
-    return Boolean(accessJwt && refreshJwt && active !== false &&
+  private remember(session: AtpSessionData | undefined): void {
+    for (const token of [session?.accessJwt, session?.refreshJwt]) {
+      if (typeof token === 'string' && token.trim()) this.tokens.add(token);
+    }
+  }
+
+  private credentials(): string[] {
+    return [this.config.appPassword, ...this.tokens];
+  }
+
+  private validIdentity(session: AtpSessionData | undefined): session is AtpSessionData {
+    if (!session) return false;
+    const { accessJwt, refreshJwt, active, handle, did } = session;
+    return validToken(accessJwt) && validToken(refreshJwt) && active !== false &&
       typeof handle === 'string' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(handle) &&
       typeof did === 'string' && /^did:[a-z]+:[a-z0-9._:-]+$/i.test(did) &&
-      !containsCredential(handle + '/' + did, [this.config.appPassword, accessJwt, refreshJwt]));
+      (handle.toLowerCase() === this.config.handle.toLowerCase() || did === this.config.handle) &&
+      !containsCredential(handle + '/' + did, this.credentials());
+  }
+
+  /** Refuse a request that diagnostics could print or whose host carries a credential. */
+  private guard(url: URL): void {
+    requireSecureServer(url);
+    if (requestsTraced()) throw tracingRefusal();
+    if (hostCarriesCredential(url.hostname, this.credentials())) throw unsafeServer();
+  }
+
+  /** Check the session against the configured account and the servers it will contact. */
+  private checkSession(agent: BskyAgent): AtpSessionData {
+    const session = agent.session;
+    this.remember(session);
+    if (!this.validIdentity(session) || (this.boundDid !== undefined && session.did !== this.boundDid)) {
+      throw identityMismatch();
+    }
+    for (const url of [agent.serviceUrl, agent.dispatchUrl]) {
+      requireSecureServer(url);
+      if (hostCarriesCredential(url.hostname, this.credentials())) throw unsafeServer();
+    }
+    return session;
   }
 
   /** Authenticate the service with the configured handle and app password. */
   async initialize(): Promise<void> {
+    await this.shutdown();
+    let agent: BskyAgent | undefined;
     try {
-      const agent: BskyAgent = new BskyAgent({
+      if (requestsTraced()) throw tracingRefusal();
+      const service = new URL(this.config.service!);
+      requireSecureServer(service);
+      if (hostCarriesCredential(service.hostname, [this.config.appPassword])) throw unsafeServer();
+      const signIn: BskyAgent = new BskyAgent({
         service: this.config.service!,
+        // Record every token as the SDK receives it, including refreshed ones.
+        persistSession: (_event, session) => this.remember(session),
         fetch: async (input, init) => {
           const request = new Request(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(30_000) });
           const url = new URL(request.url);
-          requireSecureServer(url);
+          this.guard(url);
           // deleteSession requires the refresh token on the original sign-in server.
           if (url.pathname === '/xrpc/com.atproto.server.deleteSession') {
-            const refresh = agent.session?.refreshJwt;
-            if (!refresh || url.origin !== agent.serviceUrl.origin) {
+            const refresh = signIn.session?.refreshJwt;
+            if (!refresh || url.origin !== signIn.serviceUrl.origin) {
               throw new Error('Invalid session cleanup destination.');
             }
             request.headers.set('authorization', `Bearer ${refresh}`);
@@ -340,17 +476,29 @@ export class BlueskyService {
           return fetch(request);
         },
       });
+      agent = signIn;
       await agent.login({ identifier: this.config.handle, password: this.config.appPassword });
+      this.boundDid = this.checkSession(agent).did;
       this.agent = agent;
       this.running = true;
     } catch (error) {
+      // Close a session the checks refused. Cleanup cannot change the refusal.
+      if (agent?.session) await Promise.resolve().then(() => agent!.logout()).catch(() => {});
       await this.shutdown();
       throw new BlueskyPostError(failure(error));
     }
   }
 
+  /** Revoke the session on its sign-in server and clear local state. */
+  private async close(): Promise<void> {
+    const agent = this.agent;
+    if (agent) await Promise.resolve().then(() => agent.logout()).catch(() => {});
+    await this.shutdown();
+  }
+
   async shutdown(): Promise<void> {
     this.agent = null;
+    this.boundDid = undefined;
     this.running = false;
   }
 
@@ -398,15 +546,67 @@ export class BlueskyService {
     options: EmbedOptions,
     root = options.replyTo,
   ): Promise<PostResult> {
+    if (requestsTraced()) throw tracingRefusal();
     const agent = this.requireAgent();
-    const initial = agent.session;
-    if (!initial || !this.validIdentity(initial)) {
-      throw new BlueskyPostError({ status: 'refused', code: 'IdentityMismatch', message: 'Check the active identity.' });
+
+    // The only refresh happens here, before any upload or write. After this
+    // point the call holds one token and a token error ends the call.
+    if (agent.session && expiresSoon(agent.session.accessJwt)) {
+      await agent.sessionManager.refreshSession();
     }
+    const session = { ...this.checkSession(agent) };
+    if (expiresSoon(session.accessJwt)) {
+      throw new BlueskyPostError({ status: 'refused', code: 'InvalidToken', message: 'Sign in again before posting.' });
+    }
+    const dispatch = new URL(agent.dispatchUrl);
+
+    // This client uses the SDK's lexicon encoding without its credential
+    // session, so it can neither refresh nor replay. It sends facet lookups,
+    // uploads and then exactly one create, all with the token checked above.
+    // Agent({ did, fetchHandler }) needs @atproto/api 0.13.4 or later, the
+    // package.json floor. Earlier versions ignore the identity and refuse to post:
+    // https://github.com/bluesky-social/atproto/blob/main/packages/api/CHANGELOG.md#0134
+    let sent = false;
+    let replyStatus: number | undefined;
+    let reply: { status: number; text: string } | undefined;
+    const writer = new Agent({
+      did: session.did,
+      fetchHandler: async (path, init) => {
+        const url = new URL(path, dispatch);
+        this.guard(url);
+        if (sent) throw new Error('No request may follow the create.');
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const headers = new Headers(init?.headers);
+        headers.delete('authorization');
+        const common = { headers, redirect: 'error' as const, signal: AbortSignal.timeout(30_000) };
+        if (method === 'GET' && url.pathname === '/xrpc/com.atproto.identity.resolveHandle') {
+          return fetch(url, { ...common, method });
+        }
+        const payload = init?.body;
+        if (method !== 'POST' || payload === undefined || payload === null) throw new Error('Invalid request.');
+        headers.set('authorization', `Bearer ${session.accessJwt}`);
+        if (url.pathname === '/xrpc/com.atproto.repo.uploadBlob') {
+          return fetch(url, { ...common, method, body: payload });
+        }
+        if (url.pathname !== '/xrpc/com.atproto.repo.createRecord') throw new Error('Invalid request.');
+        // Pass the stream explicitly. Reusing the serialized body allows
+        // Node fetch to replay the POST on HTTP 421 within one fetch call.
+        const body = new Request(url, { method, body: payload }).body;
+        if (!body) throw new Error('Invalid create request.');
+        const once = { ...common, method, body, duplex: 'half' as const };
+        sent = true;
+        const response = await fetch(url, once);
+        replyStatus = response.status;
+        const content = await response.text();
+        reply = { status: response.status, text: content };
+        const empty = [204, 205, 304].includes(response.status);
+        return new Response(empty ? null : content, { status: response.status, headers: response.headers });
+      },
+    });
 
     // Detect facets only after checking the exact text that will be sent.
     const rt = new RichText({ text });
-    await rt.detectFacets(agent);
+    await rt.detectFacets(writer);
 
     // Build the record
     const record: AppBskyFeedPost.Record = {
@@ -417,7 +617,7 @@ export class BlueskyService {
     };
 
     const upload = async ({ data, mimeType }: BlueskyBlob) =>
-      (await agent.uploadBlob(data, { encoding: mimeType })).data.blob;
+      (await writer.uploadBlob(data, { encoding: mimeType })).data.blob;
 
     if (options.external) {
       const { uri, title, description, thumb } = options.external;
@@ -448,59 +648,31 @@ export class BlueskyService {
     }
     if (options.langs?.length) record.langs = options.langs;
 
-    // Uploads and facet resolution can refresh the session. Check the current
-    // token and repository immediately before handing off the final record.
-    if (agent.session && expiresSoon(agent.session.accessJwt)) {
-      await agent.sessionManager.refreshSession();
-    }
-    const session = agent.session;
-    if (!session || !this.validIdentity(session) || session.did !== initial.did ||
-        session.handle !== initial.handle || expiresSoon(session.accessJwt)) {
-      throw new BlueskyPostError({ status: 'refused', code: 'InvalidToken', message: 'Sign in again before posting.' });
-    }
-
-    // This writer uses the SDK's record serialization without its credential
-    // session, so it cannot refresh and replay a submitted record.
-    let sent = false;
-    let responseStatus: number | undefined;
-    const writer = new Agent({
-      did: session.did,
-      fetchHandler: async (path, init) => {
-        const url = new URL(path, agent.dispatchUrl);
-        requireSecureServer(url);
-        const request = new Request(url, init);
-        if (sent || !request.body || url.pathname !== '/xrpc/com.atproto.repo.createRecord') {
-          throw new Error('Invalid create request.');
-        }
-        request.headers.set('authorization', `Bearer ${session.accessJwt}`);
-        // Pass the stream explicitly. Reusing the serialized body allows
-        // Node fetch to replay the POST on HTTP 421 within one fetch call.
-        const once = {
-          method: 'POST', headers: request.headers, body: request.body,
-          duplex: 'half' as const, redirect: 'error' as const, signal: AbortSignal.timeout(30_000),
-        };
-        sent = true;
-        const response = await fetch(url, once);
-        responseStatus = response.status;
-        return response;
-      },
-    });
-
     try {
-      const { uri, cid } = await writer.post(record);
-      const prefix = `at://${session.did}/app.bsky.feed.post/`;
-      const key = typeof uri === 'string' && uri.startsWith(prefix) ? uri.slice(prefix.length) : '';
-      if (key === '.' || key === '..' || !/^[a-zA-Z0-9._~:-]{1,512}$/.test(key) ||
-          typeof cid !== 'string' || !/^b[a-z2-7]{58}$/.test(cid) ||
-          containsCredential(uri + '/' + cid, [
-            this.config.appPassword, initial.accessJwt, initial.refreshJwt, session.accessJwt, session.refreshJwt,
-          ])) {
-        throw new Error('Invalid post confirmation.');
-      }
-      return { uri, cid, url: this.buildPostUrl(session.handle, key) };
+      await writer.post(record);
     } catch (error) {
-      throw new BlueskyPostError(failure(error, sent, responseStatus));
+      throw new BlueskyPostError(failure(error, sent, replyStatus));
     }
+    return this.confirm(reply, session);
+  }
+
+  /** Confirm only HTTP 200 with a well-formed body naming a post in the signed-in repository. */
+  private confirm(reply: { status: number; text: string } | undefined, session: AtpSessionData): PostResult {
+    let body: unknown;
+    try {
+      body = reply?.status === 200 ? JSON.parse(reply.text) : undefined;
+    } catch {
+      body = undefined;
+    }
+    const { uri, cid } = (body ?? {}) as { uri?: unknown; cid?: unknown };
+    const prefix = `at://${session.did}/app.bsky.feed.post/`;
+    const key = typeof uri === 'string' && uri.startsWith(prefix) ? uri.slice(prefix.length) : '';
+    if (!body || typeof body !== 'object' || Array.isArray(body) || 'error' in body ||
+        typeof uri !== 'string' || !tidPattern.test(key) || !isRecordCid(cid) ||
+        containsCredential(uri + '/' + cid, this.credentials())) {
+      throw new BlueskyPostError({ status: 'unknown', code: 'Unconfirmed', message: unconfirmedMessage });
+    }
+    return { uri, cid, url: this.buildPostUrl(session.handle, key) };
   }
 
   // ── Engagement ───────────────────────────────────────────────────────────

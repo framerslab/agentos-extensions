@@ -16,6 +16,10 @@ const { mockLogin } = vi.hoisted(() => {
 vi.mock('@atproto/api', () => ({
   BskyAgent: class MockBskyAgent {
     constructor() {}
+    session = { did: 'did:plc:test', handle: 'alice.bsky.social', accessJwt: 'access-token', refreshJwt: 'refresh-token' };
+    serviceUrl = new URL('https://bsky.social');
+    dispatchUrl = this.serviceUrl;
+    logout = vi.fn().mockResolvedValue(undefined);
     login = mockLogin;
     post = vi.fn().mockResolvedValue({ uri: 'at://test/post/1', cid: 'c1' });
     like = vi.fn().mockResolvedValue({});
