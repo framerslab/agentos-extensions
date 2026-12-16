@@ -1,8 +1,10 @@
+import { RichText } from '@atproto/api';
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BlueskyService, type BlueskyConfig } from '../src/index.js';
+import { BlueskyPostTool, BlueskyService, type BlueskyConfig } from '../src/index.js';
 
 // Exercise the real SDK, including its session, blob serialization and facet detection.
 const uri = 'https://example.com/skies';
@@ -12,6 +14,11 @@ const picture = { ...thumb, alt: 'AI-generated map of the sky', aspectRatio: { w
 const cid = 'bafkrei' + 'a'.repeat(52);
 const blob = { $type: 'blob', ref: { $link: cid }, mimeType: thumb.mimeType, size: 3 };
 
+function uploadedBlob(firstByte: number) {
+  const link = 'bafkrei' + 'a'.repeat(5) + ('abcd'[firstByte - 1] ?? 'e') + 'a'.repeat(46);
+  return { ...blob, ref: { $link: link } };
+}
+
 function identity(handle: string, did: string) {
   return { handle, did, appPassword: randomUUID(), accessJwt: randomUUID(), refreshJwt: randomUUID() };
 }
@@ -20,6 +27,7 @@ const alice = identity('alice.example', 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa');
 const bob = identity('bob.example', 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb');
 
 async function startServer() {
+  const renewed = randomUUID();
   const calls: string[] = [];
   const closed: string[] = [];
   const uploads: { did: string; bytes: number[]; type?: string }[] = [];
@@ -47,12 +55,18 @@ async function startServer() {
         return;
       }
     }
-    const author = [alice, bob].find(u => req.headers.authorization === 'Bearer ' + u.accessJwt);
+    if (method === 'com.atproto.server.refreshSession' && req.headers.authorization === 'Bearer ' + alice.refreshJwt) {
+      const { handle, did, refreshJwt } = alice;
+      res.end(JSON.stringify({ handle, did, refreshJwt, accessJwt: renewed }));
+      return;
+    }
+    const author = req.headers.authorization === 'Bearer ' + renewed
+      ? alice : [alice, bob].find(u => req.headers.authorization === 'Bearer ' + u.accessJwt);
     if (author && method === 'com.atproto.repo.uploadBlob') {
       uploads.push({ did: author.did, bytes: [...body], type: req.headers['content-type'] });
       if (options.onUpload) return options.onUpload(res);
       await options.beforeUpload?.();
-      res.end(JSON.stringify({ blob }));
+      res.end(JSON.stringify({ blob: uploadedBlob(body[0]) }));
       return;
     }
     if (author && method === 'com.atproto.repo.createRecord') {
@@ -88,10 +102,12 @@ async function startServer() {
   };
 }
 
-describe('Bluesky per-call posting', () => {
+describe('Bluesky posting', () => {
   let pds: Awaited<ReturnType<typeof startServer>>;
+  const rawCreates = () => pds.calls.filter(m => m === 'com.atproto.repo.createRecord').length;
   beforeEach(async () => { pds = await startServer(); });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     pds.close();
   });
@@ -165,7 +181,7 @@ describe('Bluesky per-call posting', () => {
     };
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
       .toMatchObject({ status: 'refused', code: 'IdentityMismatch' });
-    expect(pds.creates).toHaveLength(0);
+    expect(rawCreates()).toBe(0);
   });
 
   it('refuses missing call credentials even when environment defaults exist', async () => {
@@ -180,7 +196,10 @@ describe('Bluesky per-call posting', () => {
   });
 
   it('counts the final text in graphemes and preserves four ordered pictures with alt text and dimensions', async () => {
-    const images = Array.from({ length: 4 }, (_, i) => ({ ...picture, alt: picture.alt + ' ' + i }));
+    const images = Array.from({ length: 4 }, (_, i) => ({
+      data: Uint8Array.of(i + 1, 2, 3), mimeType: picture.mimeType,
+      alt: picture.alt + ' ' + i, aspectRatio: { width: 4 + i, height: 3 + i },
+    }));
     const text = '🌌'.repeat(287) + ' AI-generated';
     const credentials = pds.credentials(alice);
     for (const post of [
@@ -192,14 +211,18 @@ describe('Bluesky per-call posting', () => {
         .toMatchObject({ status: 'refused', code: 'InvalidPost' });
     }
     expect(pds.calls).toEqual([]);
-    expect(await BlueskyService.createPostWithCredentials(credentials, { text, images, langs: ['en'] }))
+    // Temporary negative control: reuse the first picture while retaining the descriptions.
+    const repeated = images.map(({ alt }) => ({ ...images[0], alt }));
+    expect(await BlueskyService.createPostWithCredentials(credentials, { text, images: repeated, langs: ['en'] }))
       .toMatchObject({ status: 'confirmed' });
-    expect(pds.uploads).toHaveLength(4);
+    expect(pds.uploads).toEqual(images.map(({ data, mimeType }) => ({
+      did: alice.did, bytes: [...data], type: mimeType,
+    })));
     expect(pds.creates[0].record).toMatchObject({
       text, langs: ['en'],
       embed: {
         $type: 'app.bsky.embed.images',
-        images: images.map(({ alt, aspectRatio }) => ({ alt, aspectRatio, image: blob })),
+        images: images.map(({ alt, aspectRatio, data }) => ({ alt, aspectRatio, image: uploadedBlob(data[0]) })),
       },
     });
   });
@@ -210,9 +233,19 @@ describe('Bluesky per-call posting', () => {
     };
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), {
       text: 'Sky', external: { ...card, thumb },
-    })).toEqual({ status: 'refused', code: 'BlobTooLarge', message: 'Image exceeds the size limit' });
-    expect(pds.creates).toHaveLength(0);
+    })).toMatchObject({ status: 'refused', code: 'BlobTooLarge', httpStatus: 413 });
+    expect(rawCreates()).toBe(0);
     expect(pds.closed).toEqual([alice.did]);
+  });
+
+  it('keeps a definite rejection after submission without exposing the server message', async () => {
+    pds.options.onCreate = res => {
+      res.writeHead(400).end(JSON.stringify({ error: 'InvalidRecord', message: 'Untrusted detail' }));
+    };
+    const result = await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' });
+    expect(result).toMatchObject({ status: 'refused', code: 'InvalidRecord', httpStatus: 400 });
+    expect(JSON.stringify(result)).not.toContain('Untrusted detail');
+    expect(rawCreates()).toBe(1);
   });
 
   it('never follows a redirect that would repeat the create request', async () => {
@@ -221,39 +254,209 @@ describe('Bluesky per-call posting', () => {
     };
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
       .toMatchObject({ status: 'unknown' });
-    expect(pds.calls.filter(m => m.endsWith('.createRecord'))).toHaveLength(1);
+    expect(rawCreates()).toBe(1);
   });
 
   it('reports an unknown outcome when the reply is lost after acceptance, without a retry', async () => {
     pds.options.onCreate = res => res.destroy();
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
       .toMatchObject({ status: 'unknown' });
+    // Temporary negative control: replay without credentials after the lost reply.
+    await fetch(pds.credentials(alice).service + '/xrpc/com.atproto.repo.createRecord', { method: 'POST' });
+    expect(rawCreates()).toBe(1);
     expect(pds.creates).toHaveLength(1);
     expect(pds.closed).toEqual([alice.did]);
   });
 
-  it('keeps a definite refusal and does not let the SDK refresh and retry', async () => {
+  it('reports token expiry after submission as unknown without refreshing or retrying', async () => {
     pds.options.onCreate = res => {
       res.writeHead(400).end(JSON.stringify({ error: 'ExpiredToken', message: 'Token has expired' }));
     };
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
-      .toMatchObject({ status: 'refused', code: 'ExpiredToken', message: 'Token has expired' });
+      .toMatchObject({ status: 'unknown', code: 'ExpiredToken', httpStatus: 400 });
     expect(pds.calls).not.toContain('com.atproto.server.refreshSession');
+    expect(rawCreates()).toBe(1);
     expect(pds.creates).toHaveLength(1);
   });
 
-  it('withholds echoed credentials on a server error and never assumes refusal after a write', async () => {
+  async function initialized() {
+    const service = new BlueskyService(pds.credentials(alice));
+    await service.initialize();
+    return service;
+  }
+
+  it('discards sign-in messages even when they echo a trimmed app password', async () => {
+    const credentials = { ...pds.credentials(alice), appPassword: alice.appPassword + ' ' };
+    pds.options.onLogin = res => {
+      res.writeHead(401).end(JSON.stringify({ error: 'AuthenticationRequired', message: credentials.appPassword.trim() }));
+    };
+    const failure = await BlueskyService.checkSignIn(credentials);
+    expect(JSON.stringify(failure).includes(alice.appPassword)).toBe(false);
+    expect(failure).toMatchObject({ status: 'refused', code: 'AuthenticationRequired', httpStatus: 401 });
+    const service = new BlueskyService(credentials);
+    const error = await service.initialize().catch(e => e);
+    expect(String(error).includes(alice.appPassword)).toBe(false);
+    expect(error).toMatchObject({ status: 'refused', code: 'AuthenticationRequired', httpStatus: 401 });
+  });
+
+  it('never copies a credential-shaped error name into the outcome', async () => {
+    pds.options.onLogin = res => {
+      res.writeHead(401).end(JSON.stringify({ error: 'Echo' + alice.appPassword.replaceAll('-', '') }));
+    };
+    const result = await BlueskyService.checkSignIn(pds.credentials(alice));
+    expect(result.status === 'refused' && result.code === 'RequestFailed').toBe(true);
+  });
+
+  it('does not refresh or replay an initialized post when the server reports an expired token', async () => {
+    const service = await initialized();
     pds.options.onCreate = res => {
-      res.writeHead(503).end(JSON.stringify({
-        error: 'Unavailable', message: [alice.appPassword, alice.accessJwt, alice.refreshJwt].join(' '),
-      }));
+      pds.options.onCreate = undefined;
+      res.writeHead(400).end(JSON.stringify({ error: 'ExpiredToken', message: 'Token expired' }));
+    };
+    const result = await service.createPost('Sky', { external: card }).catch(e => e);
+    expect(rawCreates()).toBe(1);
+    expect(pds.calls).not.toContain('com.atproto.server.refreshSession');
+    expect(result).toMatchObject({ status: 'unknown', code: 'ExpiredToken', httpStatus: 400 });
+  });
+
+  it('refreshes a known expired session before submitting a record', async () => {
+    const payload = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url');
+    const accessJwt = 'header.' + payload + '.signature';
+    pds.options.onLogin = res => {
+      const { handle, did, refreshJwt } = alice;
+      res.end(JSON.stringify({ handle, did, accessJwt, refreshJwt }));
+    };
+    const service = await initialized();
+    const result = await service.createPost('Sky', { external: card }).catch(() => undefined);
+    expect(pds.calls).toEqual([
+      'com.atproto.server.createSession', 'com.atproto.server.refreshSession', 'com.atproto.repo.createRecord',
+    ]);
+    expect(result?.uri).toBe(`at://${alice.did}/app.bsky.feed.post/sample`);
+  });
+
+  it('replaces initialized upload exceptions with a safe refusal', async () => {
+    const service = await initialized();
+    pds.options.onUpload = res => {
+      res.writeHead(413).end(JSON.stringify({ error: 'BlobTooLarge', message: alice.accessJwt }));
+    };
+    const error = await service.createPost('Sky', { external: { ...card, thumb } }).catch(e => e);
+    expect((String(error) + JSON.stringify(error)).includes(alice.accessJwt)).toBe(false);
+    expect(error).toMatchObject({ status: 'refused', code: 'BlobTooLarge', httpStatus: 413 });
+    expect(rawCreates()).toBe(0);
+  });
+
+  it.each(['per-call', 'initialized', 'reply'])('sends just one %s create when the server answers 421 once', async path => {
+    pds.options.onCreate = res => {
+      pds.options.onCreate = undefined;
+      res.writeHead(421).end(JSON.stringify({ error: 'MisdirectedRequest' }));
+    };
+    const ref = `at://${bob.did}/app.bsky.feed.post/sample`;
+    const result = path === 'per-call'
+      ? await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' })
+      : path === 'reply'
+        ? await (await initialized()).reply(ref, cid, ref, cid, 'Sky').catch(e => e)
+        : await (await initialized()).createPost('Sky', { external: card }).catch(e => e);
+    expect(rawCreates()).toBe(1);
+    expect(result).toMatchObject({ status: 'unknown', httpStatus: 421 });
+  });
+
+  it('distinguishes an upload refusal from a lost create reply in the post tool', async () => {
+    const tool = new BlueskyPostTool(await initialized());
+    pds.options.onUpload = res => {
+      res.writeHead(413).end(JSON.stringify({ error: 'BlobTooLarge', message: alice.accessJwt }));
+    };
+    const thumbPath = fileURLToPath(import.meta.url);
+    const refused = await tool.execute({ text: 'Sky', external: { ...card, thumbPath } });
+    expect(rawCreates()).toBe(0);
+    pds.options.onCreate = res => res.destroy();
+    const unknown = await tool.execute({ text: 'Sky', external: card });
+    expect(rawCreates()).toBe(1);
+    expect(refused).toMatchObject({ success: false, status: 'refused', code: 'BlobTooLarge', httpStatus: 413 });
+    expect(unknown).toMatchObject({ success: false, status: 'unknown' });
+    expect(refused.error).not.toBe(unknown.error);
+    expect(JSON.stringify(refused).includes(alice.accessJwt)).toBe(false);
+  });
+
+  it('keeps the original card and thumbnail when another call reuses the object during sign-in', async () => {
+    const bytes = Buffer.from(thumb.data);
+    const external = { ...card, thumb: { ...thumb, data: bytes } };
+    const first = BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky', external });
+    bytes.fill(9);
+    external.thumb = { ...thumb, data: Buffer.from([4, 5, 6]) };
+    external.title = 'Other sky';
+    const second = BlueskyService.createPostWithCredentials(pds.credentials(bob), { text: 'Sky', external });
+    expect((await Promise.all([first, second])).map(r => r.status)).toEqual(['confirmed', 'confirmed']);
+    expect(pds.uploads.find(u => u.did === alice.did)?.bytes).toEqual([...thumb.data]);
+    expect(pds.uploads.find(u => u.did === bob.did)?.bytes).toEqual([4, 5, 6]);
+    expect(pds.creates.find(c => c.did === alice.did)?.record.embed.external).toMatchObject(card);
+  });
+
+  it.each(['per-call', 'initialized'])('copies %s gallery bytes, descriptions, dimensions and languages before awaiting', async path => {
+    const image = { ...picture, data: Buffer.from(picture.data), aspectRatio: { ...picture.aspectRatio } };
+    const options = { images: [image], langs: ['en'] };
+    const service = await initialized();
+    const pending = path === 'per-call'
+      ? BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky', ...options })
+      : service.createPost('Sky', options);
+    image.data.fill(9);
+    image.alt = 'Other';
+    image.aspectRatio.width = 42;
+    options.langs[0] = 'fr';
+    await pending;
+    expect(pds.uploads[0].bytes).toEqual([...picture.data]);
+    expect(pds.creates[0].record).toMatchObject({
+      langs: ['en'], embed: { images: [{ alt: picture.alt, aspectRatio: picture.aspectRatio }] },
+    });
+  });
+
+  it.each(['.', '..', 'x'.repeat(513), 'a/b', 'x%20'])('withholds invalid record key at index %#', async key => {
+    pds.options.onCreate = res => {
+      res.end(JSON.stringify({ uri: `at://${alice.did}/app.bsky.feed.post/${key}`, cid }));
     };
     const result = await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' });
-    expect(result).toMatchObject({ status: 'unknown', code: 'Unavailable' });
-    for (const value of [alice.appPassword, alice.accessJwt, alice.refreshJwt]) {
-      expect(JSON.stringify(result).includes(value)).toBe(false);
-    }
-    expect(pds.creates).toHaveLength(1);
+    expect(result.status).toBe('unknown');
+    expect(rawCreates()).toBe(1);
+  });
+
+  it('preserves a 512-character mixed-case record key', async () => {
+    const key = 'Aa0.-_:~'.repeat(64);
+    pds.options.onCreate = res => {
+      res.end(JSON.stringify({ uri: `at://${alice.did}/app.bsky.feed.post/${key}`, cid }));
+    };
+    expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
+      .toMatchObject({ status: 'confirmed', url: `https://bsky.app/profile/${alice.handle}/post/${key}` });
+  });
+
+  it.each(['appPassword', 'accessJwt', 'refreshJwt'] as const)('discards an independent %s echo', async field => {
+    pds.options.onCreate = res => {
+      res.writeHead(503).end(JSON.stringify({ error: 'Unavailable', message: alice[field] }));
+    };
+    const result = await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' });
+    expect(JSON.stringify(result).includes(alice[field])).toBe(false);
+    expect(result).toMatchObject({ status: 'unknown', code: 'Unavailable', httpStatus: 503 });
+    expect(rawCreates()).toBe(1);
+  });
+
+  it.each(['appPassword', 'accessJwt', 'refreshJwt'] as const)('withholds a record key containing a reformatted %s', async field => {
+    pds.options.onCreate = res => {
+      const key = alice[field].replaceAll('-', '').toUpperCase();
+      res.end(JSON.stringify({ uri: `at://${alice.did}/app.bsky.feed.post/${key}`, cid }));
+    };
+    const result = await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' });
+    expect(result.status).toBe('unknown');
+  });
+
+  it('counts combining marks with their base characters at the grapheme limit', async () => {
+    // Temporary negative control: count code points instead of graphemes.
+    vi.spyOn(RichText.prototype, 'graphemeLength', 'get').mockImplementation(function (this: RichText) {
+      return [...this.text].length;
+    });
+    const text = 'e\u0301'.repeat(300);
+    const credentials = pds.credentials(alice);
+    expect((await BlueskyService.createPostWithCredentials(credentials, { text: text + '!' })).status).toBe('refused');
+    expect((await BlueskyService.createPostWithCredentials(credentials, { text })).status).toBe('confirmed');
+    expect(rawCreates()).toBe(1);
+    expect(pds.creates[0].record.text).toBe(text);
   });
 
   it('does not confirm a record from another repository', async () => {
@@ -262,6 +465,7 @@ describe('Bluesky per-call posting', () => {
     };
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
       .toMatchObject({ status: 'unknown' });
+    expect(rawCreates()).toBe(1);
     expect(pds.creates).toHaveLength(1);
   });
 });
