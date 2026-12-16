@@ -125,7 +125,7 @@ async function instance(cleanup, name: string, maximum = 500, reserved = 23) {
     const authenticated = req.headers.authorization === 'Bearer ' + credentials.accessToken;
     requests.push({ path: req.url, authenticated, body: Buffer.concat(chunks).toString() });
     const route = req.method + ' ' + req.url;
-    if (overrides.has(route)) return overrides.get(route)(res);
+    if (overrides.has(route)) return overrides.get(route)(res, req);
     res.setHeader('Content-Type', 'application/json');
     res.statusCode = !(route in answers) ? 404 : route === 'POST /api/v2/media' ? 202 : 200;
     res.end(JSON.stringify(answers[route] ?? { error: 'Unexpected request' }));
@@ -221,7 +221,7 @@ describe('MastodonService on masto', () => {
     [200, { id: '42', url: 'https://example.com/@sky/42' }],
     [200, { id: 42 }],
     [201, { id: '42' }],
-  ])('requires a completed 200 receipt for %j', async ([status, fields], { onTestFinished }) => {
+  ])('does not confirm HTTP %i with receipt %j', async ([status, fields], { onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
     site.overrides.set('POST /api/v1/statuses', res => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -235,14 +235,18 @@ describe('MastodonService on masto', () => {
   it('does not replay a create after a 421 response', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
     let creates = 0;
-    site.overrides.set('POST /api/v1/statuses', res => {
+    let encoding;
+    site.overrides.set('POST /api/v1/statuses', (res, req) => {
       creates++;
+      encoding = req.headers['transfer-encoding'];
       res.writeHead(creates === 1 ? 421 : 200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ id: '42', url: site.credentials.instanceUrl + '/@sky/42' }));
     });
     const result = await service.sendStatus(site.credentials, { text: 'Hello' });
     expect(creates).toBe(1);
-    expect(result.outcome).toBe('unknown');
+    // A replay attempt can fail before it reaches the server. Check the streamed body too.
+    expect(encoding).toBe('chunked');
+    expect(result).toMatchObject({ outcome: 'unknown', httpStatus: 421 });
   });
 
   it('rechecks a slash-prefixed handle after a limit change', async ({ onTestFinished }) => {
@@ -279,9 +283,9 @@ describe('MastodonService on masto', () => {
     const run = '!'.repeat(10_000);
     const long = 'https://example.com/a' + run + 'b';
     const boundary = 'https://example.com/'.padEnd(4096, 'a');
+    expect(countMastodonCharacters(long, limits)).toBe(long.length);
     expect(countMastodonCharacters(boundary, limits)).toBe(7);
     expect(countMastodonCharacters(boundary + 'a', limits)).toBe(4097);
-    expect(countMastodonCharacters(long, limits)).toBe(long.length);
     expect(countMastodonCharacters('(https://example.com/a(b))' + run, limits)).toBe(9 + run.length);
   });
 
