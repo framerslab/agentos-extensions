@@ -285,6 +285,14 @@ function rowStore(rows = new Map<string, string>()) {
   };
 }
 
+/**
+ * The storage key a store keeps a secret under: the JSON text of the store's label, its tenant, account and provider,
+ * and the secret's type and row key. It is the same text the sealed value is bound to.
+ */
+function at(scope, secretType: string, rowKey: string): string {
+  return JSON.stringify(['credential-vault.sealed-credential', scope.tenant, scope.account, scope.provider, secretType, rowKey]);
+}
+
 /** The same rows after a process restart: written out as text and read back, sharing no object with before. */
 function afterRestart(storage) {
   return rowStore(new Map(JSON.parse(JSON.stringify([...storage.rows]))));
@@ -361,8 +369,9 @@ describe('a sealed credential store', () => {
       await store.save({ secretType: kept.secretType, rowKey: kept.rowKey }, kept.value);
     }
 
-    // What reached storage: one sealed text per row, naming the key's id, with no value and no key in it.
-    expect([...storage.rows.keys()]).toEqual(['account-1', 'account-2', 'account-3', 'account-4']);
+    // What reached storage: one sealed text per secret, under a storage key scoped to its account and type, naming
+    // the key's id, with no value and no key in it.
+    expect([...storage.rows.keys()]).toEqual(KEPT.map((kept) => at(kept.scope, kept.secretType, kept.rowKey)));
     for (const sealed of storage.rows.values()) expect(sealed).toMatch(/^v1\.key-2026-01\.[A-Za-z0-9_-]+$/);
     const written = JSON.stringify([...storage.rows]);
     for (const secret of [...KEPT.map((kept) => kept.value), ...formsOf(sealingKey(EARLIER_KEY_ID).key)]) expect(written).not.toContain(secret);
@@ -382,23 +391,25 @@ describe('a sealed credential store', () => {
     const keys = { current: sealingKey(EARLIER_KEY_ID) };
     const name = { secretType: 'app-password', rowKey: 'account-1' };
     await new SealedCredentialStore(storage, keys, ALICE).save(name, 'synthetic-app-password-for-alice');
-    const sealed = storage.rows.get('account-1');
 
-    // The context is the documented one: the store's label, then the five names in this order.
+    // The context is the documented one: the store's label, then the five names in this order. The storage key is
+    // the same text.
     const context = JSON.stringify(['credential-vault.sealed-credential', 'tenant-north', 'alice.example.com', 'example-social', 'app-password', 'account-1']);
+    expect([...storage.rows.keys()]).toEqual([context]);
+    const sealed = storage.rows.get(context);
     expect(Buffer.from(openSecret(sealed, [keys.current], context)).toString('utf8')).toBe('synthetic-app-password-for-alice');
 
-    // The same sealed text, asked for with one name changed at a time. For the row key it is copied to another row.
-    storage.rows.set('account-9', sealed);
+    // The same sealed text, copied to the row a store reads when one name is changed at a time, and asked for there.
     const swapped = {
-      tenant: () => new SealedCredentialStore(storage, keys, { ...ALICE, tenant: 'tenant-south' }).open(name),
-      account: () => new SealedCredentialStore(storage, keys, { ...ALICE, account: 'bob.example.com' }).open(name),
-      provider: () => new SealedCredentialStore(storage, keys, { ...ALICE, provider: 'example-chat' }).open(name),
-      secretType: () => new SealedCredentialStore(storage, keys, ALICE).open({ ...name, secretType: 'bot-token' }),
-      rowKey: () => new SealedCredentialStore(storage, keys, ALICE).open({ ...name, rowKey: 'account-9' }),
+      tenant: [{ ...ALICE, tenant: 'tenant-south' }, name],
+      account: [{ ...ALICE, account: 'bob.example.com' }, name],
+      provider: [{ ...ALICE, provider: 'example-chat' }, name],
+      secretType: [ALICE, { ...name, secretType: 'bot-token' }],
+      rowKey: [ALICE, { ...name, rowKey: 'account-9' }],
     };
-    for (const [changed, open] of Object.entries(swapped)) {
-      const err = await refusalOf(open());
+    for (const [changed, [scope, asked]] of Object.entries(swapped)) {
+      storage.rows.set(at(scope, asked.secretType, asked.rowKey), sealed);
+      const err = await refusalOf(new SealedCredentialStore(storage, keys, scope).open(asked));
       expect(err, changed).toBeInstanceOf(CredentialSealError);
       expect(err.reason, changed).toBe('tampered');
       expect(err.message, changed).toBe('credential-vault: the stored credential did not open (tampered)');
@@ -416,16 +427,18 @@ describe('a sealed credential store', () => {
     const bobName = { secretType: 'app-password', rowKey: 'account-2' };
     await alice.save(aliceName, 'synthetic-app-password-for-alice');
     await bob.save(bobName, 'synthetic-app-password-for-bob');
-    const aliceSealed = storage.rows.get('account-1');
-    const bobSealed = storage.rows.get('account-2');
+    const aliceRow = at(ALICE, 'app-password', 'account-1');
+    const bobRow = at(BOB, 'app-password', 'account-2');
+    const aliceSealed = storage.rows.get(aliceRow);
+    const bobSealed = storage.rows.get(bobRow);
 
     // Each account's row holds the other's sealed text.
-    storage.rows.set('account-1', bobSealed);
-    storage.rows.set('account-2', aliceSealed);
+    storage.rows.set(aliceRow, bobSealed);
+    storage.rows.set(bobRow, aliceSealed);
     const refusals = [await refusalOf(alice.open(aliceName)), await refusalOf(bob.open(bobName))];
 
     // Alice's own text again, with one character of its payload changed.
-    storage.rows.set('account-1', tamper(aliceSealed));
+    storage.rows.set(aliceRow, tamper(aliceSealed));
     refusals.push(await refusalOf(alice.open(aliceName)));
 
     for (const err of refusals) {
@@ -438,45 +451,124 @@ describe('a sealed credential store', () => {
     }
 
     // A text that is not a sealed text, and one naming a key the store was not given, say which they are.
-    storage.rows.set('account-1', 'not a sealed text');
+    storage.rows.set(aliceRow, 'not a sealed text');
     expect(await refusalOf(alice.open(aliceName))).toMatchObject({ name: 'CredentialSealError', reason: 'format' });
-    storage.rows.set('account-1', aliceSealed.replace('key-2026-01', 'key-1999-01'));
+    storage.rows.set(aliceRow, aliceSealed.replace('key-2026-01', 'key-1999-01'));
     expect(await refusalOf(alice.open(aliceName))).toMatchObject({ name: 'CredentialSealError', reason: 'key' });
 
     // Put back, each opens as its own.
-    storage.rows.set('account-1', aliceSealed);
-    storage.rows.set('account-2', bobSealed);
+    storage.rows.set(aliceRow, aliceSealed);
+    storage.rows.set(bobRow, bobSealed);
     expect(await alice.open(aliceName)).toBe('synthetic-app-password-for-alice');
     expect(await bob.open(bobName)).toBe('synthetic-app-password-for-bob');
   });
 
-  it('a row key names one row of storage: two accounts given the same one share that row, and neither opens the other\'s secret', async () => {
+  it('keeps an app password and an access-only grant saved under one row key, as the README shows, and opens both after a restart', async () => {
+    const keys = { current: sealingKey(EARLIER_KEY_ID) };
+    const store = new SealedCredentialStore(storage, keys, ALICE);
+    const appPassword = { secretType: 'app-password', rowKey: 'acct-42' };
+    const grant = { accessToken: 'synthetic-access-token-for-alice', expiresAt: 1893456000000, metadata: { scope: 'write:posts' } };
+
+    // The README's sequence: the account's row key for the app password, then the same row key for the grant.
+    await store.save(appPassword, 'synthetic-app-password-for-alice');
+    await store.saveAccessGrant('acct-42', grant);
+
+    // Two rows: neither save replaced the other.
+    expect([...storage.rows.keys()]).toEqual([at(ALICE, 'app-password', 'acct-42'), at(ALICE, ACCESS_GRANT_SECRET_TYPE, 'acct-42')]);
+    expect(await store.open(appPassword)).toBe('synthetic-app-password-for-alice');
+    expect(await store.openAccessGrant('acct-42')).toEqual(grant);
+
+    const reopened = new SealedCredentialStore(afterRestart(storage), { current: sealingKey(EARLIER_KEY_ID) }, ALICE);
+    expect(await reopened.open(appPassword)).toBe('synthetic-app-password-for-alice');
+    expect(await reopened.openAccessGrant('acct-42')).toEqual(grant);
+
+    // Clearing one leaves the other.
+    await store.clear({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'acct-42' });
+    expect(await store.openAccessGrant('acct-42')).toBeNull();
+    expect(await store.open(appPassword)).toBe('synthetic-app-password-for-alice');
+  });
+
+  it('keeps apart the secrets of two accounts, and two secret types, given one row key', async () => {
     const keys = { current: sealingKey(EARLIER_KEY_ID) };
     const alice = new SealedCredentialStore(storage, keys, ALICE);
     const bob = new SealedCredentialStore(storage, keys, BOB);
     const name = { secretType: 'app-password', rowKey: 'account-1' };
+    const botToken = { secretType: 'bot-token', rowKey: 'account-1' };
     await alice.save(name, 'synthetic-app-password-for-alice');
     await bob.save(name, 'synthetic-app-password-for-bob');
+    await bob.save(botToken, '1001:synthetic-bot-token-for-bob');
 
-    // One row, holding the later save.
-    expect([...storage.rows.keys()]).toEqual(['account-1']);
+    // Three rows, each opening as its own.
+    expect(storage.rows.size).toBe(3);
+    expect(await alice.open(name)).toBe('synthetic-app-password-for-alice');
     expect(await bob.open(name)).toBe('synthetic-app-password-for-bob');
+    expect(await bob.open(botToken)).toBe('1001:synthetic-bot-token-for-bob');
+    expect(await alice.open(botToken)).toBeNull();
 
-    // The earlier account is refused. It is never answered with the other account's secret.
-    const err = await refusalOf(alice.open(name));
-    expect(err).toBeInstanceOf(CredentialSealError);
-    expect(err.reason).toBe('tampered');
-    expect(everythingIn(err)).not.toContain('synthetic');
+    // A clear removes the one secret it names, of its own store's account.
+    await alice.clear(name);
+    expect(await alice.open(name)).toBeNull();
+    expect(await bob.open(name)).toBe('synthetic-app-password-for-bob');
+    expect(await bob.open(botToken)).toBe('1001:synthetic-bot-token-for-bob');
+  });
 
-    // The same holds for two secret types under one row key: the row holds the later one.
-    await bob.save({ secretType: 'bot-token', rowKey: 'account-1' }, '1001:synthetic-bot-token-for-bob');
-    expect(await refusalOf(bob.open(name))).toMatchObject({ name: 'CredentialSealError', reason: 'tampered' });
-    expect(await bob.open({ secretType: 'bot-token', rowKey: 'account-1' })).toBe('1001:synthetic-bot-token-for-bob');
+  it('copies the key bytes it is given: a caller zeroing its buffers afterwards changes nothing the store seals or opens', async () => {
+    const older = { secretType: 'bot-token', rowKey: 'account-1' };
+    const name = { secretType: 'bot-token', rowKey: 'account-2' };
+    await new SealedCredentialStore(storage, { current: sealingKey(EARLIER_KEY_ID) }, ALICE).save(older, '1001:synthetic-sealed-under-the-earlier-key');
 
-    // clear takes the row key alone, so either store removes the row.
-    await alice.clear('account-1');
-    expect(storage.rows.size).toBe(0);
-    expect(await bob.open({ secretType: 'bot-token', rowKey: 'account-1' })).toBeNull();
+    // The caller's buffers, given at construction and then zeroed, as a caller that wipes what it read would do.
+    const current = sealingKey(LATER_KEY_ID);
+    const previous = sealingKey(EARLIER_KEY_ID);
+    const store = new SealedCredentialStore(storage, { current, previous: [previous] }, ALICE);
+    current.key.fill(0);
+    previous.key.fill(0);
+
+    // It opens what the earlier key sealed, seals with the current key, and rotates to it.
+    expect(await store.open(older)).toBe('1001:synthetic-sealed-under-the-earlier-key');
+    await store.save(name, '1002:synthetic-saved-after-the-buffers-were-zeroed');
+    expect(await store.rotate(older)).toBe('rotated');
+
+    // A store given the same keys read again opens both, so neither was sealed under zeros.
+    const fresh = new SealedCredentialStore(storage, { current: sealingKey(LATER_KEY_ID) }, ALICE);
+    expect(await fresh.open(name)).toBe('1002:synthetic-saved-after-the-buffers-were-zeroed');
+    expect(await fresh.open(older)).toBe('1001:synthetic-sealed-under-the-earlier-key');
+  });
+
+  it('refuses keys that are missing, with an error that has no default to offer, and never seals under a key the environment holds', async () => {
+    // Every place a default could come from holds a usable passphrase or key.
+    const environment = {
+      CREDENTIAL_VAULT_PASSPHRASE: 'zq7 environment passphrase',
+      CREDENTIAL_VAULT_KEY: crypto.createHash('sha256').update('zq7 environment key').digest('hex'),
+      SEALING_KEY: crypto.createHash('sha256').update('zq7 environment key').digest('base64'),
+      AGENTOS_SEALING_KEY: crypto.createHash('sha256').update('zq7 environment key').digest('base64'),
+    };
+    const saved = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
+    Object.assign(process.env, environment);
+    try {
+      for (const keys of [undefined, null, {}, { current: undefined }, { current: null }, { previous: [sealingKey(EARLIER_KEY_ID)] }]) {
+        const err = refusedStore(storage, keys, ALICE);
+        expect(err, inspect(keys)).toBeInstanceOf(TypeError);
+        expect(err.message, inspect(keys)).toBe('credential-vault: a sealed credential store needs a current sealing key; it has no default');
+        expect(everythingIn(err)).not.toMatch(/zq7|synthetic/);
+      }
+
+      // Given a key, the store seals under it and under nothing the environment holds.
+      const keys = { current: sealingKey(EARLIER_KEY_ID) };
+      const name = { secretType: 'app-password', rowKey: 'account-1' };
+      await new SealedCredentialStore(storage, keys, ALICE).save(name, 'synthetic-app-password-for-alice');
+      const sealed = storage.rows.get(at(ALICE, 'app-password', 'account-1'));
+      expect(sealed).toMatch(/^v1\.key-2026-01\./);
+      expect(Buffer.from(openSecret(sealed, [keys.current], at(ALICE, 'app-password', 'account-1'))).toString('utf8')).toBe('synthetic-app-password-for-alice');
+      const environmentKey = crypto.createHash('sha256').update('zq7 environment key').digest();
+      expect(() => openSecret(sealed, [{ id: EARLIER_KEY_ID, key: environmentKey }], at(ALICE, 'app-password', 'account-1'))).toThrow();
+      expect(storage.rows.size).toBe(1);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   it('opens what an earlier key sealed, seals it under the new key on rotate, and then opens it without the earlier key', async () => {
@@ -488,36 +580,38 @@ describe('a sealed credential store', () => {
 
     // The key turns over: the new one seals, the earlier one opens. Reading writes nothing.
     const turned = new SealedCredentialStore(storage, { current: sealingKey(LATER_KEY_ID), previous: [sealingKey(EARLIER_KEY_ID)] }, ALICE);
-    const underFirstKey = storage.rows.get('account-1');
+    const underFirstKey = storage.rows.get(at(ALICE, 'bot-token', 'account-1'));
     expect(await turned.open(name)).toBe('1001:synthetic-bot-token-one');
-    expect(storage.rows.get('account-1')).toBe(underFirstKey);
+    expect(storage.rows.get(at(ALICE, 'bot-token', 'account-1'))).toBe(underFirstKey);
 
     expect(await turned.rotate(name)).toBe('rotated');
-    const rotated = storage.rows.get('account-1');
+    const rotated = storage.rows.get(at(ALICE, 'bot-token', 'account-1'));
     expect(rotated).toMatch(/^v1\.key-2026-02\.[A-Za-z0-9_-]+$/);
     expect(await turned.open(name)).toBe('1001:synthetic-bot-token-one');
 
     // A row under the current key is left as it is, and so is a row that is not there.
     expect(await turned.rotate(name)).toBe('current');
-    expect(storage.rows.get('account-1')).toBe(rotated);
+    expect(storage.rows.get(at(ALICE, 'bot-token', 'account-1'))).toBe(rotated);
     expect(await turned.rotate({ secretType: 'bot-token', rowKey: 'account-7' })).toBe('absent');
-    expect(storage.rows.has('account-7')).toBe(false);
+    expect(storage.rows.has(at(ALICE, 'bot-token', 'account-7'))).toBe(false);
 
     // A new value is sealed under the new key.
     await turned.save({ secretType: 'bot-token', rowKey: 'account-3' }, '1003:synthetic-bot-token-three');
-    expect(storage.rows.get('account-3')).toMatch(/^v1\.key-2026-02\./);
+    expect(storage.rows.get(at(ALICE, 'bot-token', 'account-3'))).toMatch(/^v1\.key-2026-02\./);
 
-    // A rotated row is bound as it was: it does not open as another account's.
+    // A rotated row is bound as it was: copied to another account's row, it does not open there.
+    storage.rows.set(at(BOB, 'bot-token', 'account-1'), rotated);
     expect(await refusalOf(new SealedCredentialStore(storage, { current: sealingKey(LATER_KEY_ID) }, BOB).open(name))).toMatchObject({ reason: 'tampered' });
+    storage.rows.delete(at(BOB, 'bot-token', 'account-1'));
 
     // The earlier key is retired. The rotated row opens; the row nobody rotated names a key the store lacks, and
     // stays as it is.
     const retired = new SealedCredentialStore(storage, { current: sealingKey(LATER_KEY_ID) }, ALICE);
-    const notRotated = storage.rows.get('account-2');
+    const notRotated = storage.rows.get(at(ALICE, 'bot-token', 'account-2'));
     expect(await retired.open(name)).toBe('1001:synthetic-bot-token-one');
     expect(await refusalOf(retired.open(other))).toMatchObject({ name: 'CredentialSealError', reason: 'key' });
     expect(await refusalOf(retired.rotate(other))).toMatchObject({ name: 'CredentialSealError', reason: 'key' });
-    expect(storage.rows.get('account-2')).toBe(notRotated);
+    expect(storage.rows.get(at(ALICE, 'bot-token', 'account-2'))).toBe(notRotated);
 
     // With the earlier key in hand again, that row rotates too, and then opens without it.
     expect(await turned.rotate(other)).toBe('rotated');
@@ -531,17 +625,17 @@ describe('a sealed credential store', () => {
     await store.save(name, 'https://hooks.example.com/api/webhooks/1001/synthetic-webhook-secret');
     await store.save(kept, 'https://hooks.example.com/api/webhooks/1002/another-synthetic-secret');
 
-    await store.clear('account-1');
+    await store.clear(name);
 
-    expect(storage.rows.has('account-1')).toBe(false);
+    expect(storage.rows.has(at(ALICE, 'webhook-url', 'account-1'))).toBe(false);
     expect(await store.open(name)).toBeNull();
     expect(await store.open(kept)).toBe('https://hooks.example.com/api/webhooks/1002/another-synthetic-secret');
 
     // A row no key opens is removed all the same, and clearing a row that is not there is no error.
-    storage.rows.set('account-2', tamper(storage.rows.get('account-2')));
+    storage.rows.set(at(ALICE, 'webhook-url', 'account-2'), tamper(storage.rows.get(at(ALICE, 'webhook-url', 'account-2'))));
     expect(await refusalOf(store.open(kept))).toMatchObject({ reason: 'tampered' });
-    await store.clear('account-2');
-    await store.clear('account-2');
+    await store.clear(kept);
+    await store.clear(kept);
     expect(storage.rows.size).toBe(0);
   });
 
@@ -558,15 +652,18 @@ describe('a sealed credential store', () => {
     expect(opened).not.toHaveProperty('refreshToken');
     expect(await reopened.openAccessGrant('account-2')).toBeNull();
 
-    // It is one more named secret: bound to its own type, and rotated as any other.
-    expect(await refusalOf(reopened.open({ secretType: 'app-password', rowKey: 'account-1' }))).toMatchObject({ reason: 'tampered' });
+    // It is one more named secret: kept in a row of its own type, bound to that type, and rotated as any other.
+    expect(await reopened.open({ secretType: 'app-password', rowKey: 'account-1' })).toBeNull();
+    storage.rows.set(at(ALICE, 'app-password', 'account-1'), storage.rows.get(at(ALICE, ACCESS_GRANT_SECRET_TYPE, 'account-1')));
+    expect(await refusalOf(store.open({ secretType: 'app-password', rowKey: 'account-1' }))).toMatchObject({ reason: 'tampered' });
+    storage.rows.delete(at(ALICE, 'app-password', 'account-1'));
     expect(await reopened.rotate({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-1' })).toBe('current');
 
     // A grant with a refresh token belongs to the core's store: nothing is written, and the refusal repeats no token.
     const withRefresh = await refusalOf(store.saveAccessGrant('account-3', { ...grant, refreshToken: 'synthetic-refresh-token' }));
     expect(withRefresh.message).toContain('SealedTokenStore');
     expect(everythingIn(withRefresh)).not.toContain('synthetic');
-    expect(storage.rows.has('account-3')).toBe(false);
+    expect(storage.rows.has(at(ALICE, ACCESS_GRANT_SECRET_TYPE, 'account-3'))).toBe(false);
 
     // A sealed text under the grant's type that is not a grant is refused as `format`, without a character of it.
     for (const text of ['zq7-not-a-grant', JSON.stringify({ accessToken: 'zq7-token-without-an-expiry' }), JSON.stringify(['zq7-list'])]) {
@@ -599,8 +696,10 @@ describe('a sealed credential store', () => {
       'row key': await refusalOf(store.save({ secretType: 'app-password', rowKey: '  ' }, secret)),
       'row key ': await refusalOf(store.open({ secretType: secret })),
       'secret type ': await refusalOf(store.rotate({ rowKey: secret })),
-      'row key  ': await refusalOf(store.clear('')),
+      'row key  ': await refusalOf(store.clear({ secretType: 'app-password', rowKey: '' })),
       named: await refusalOf(store.open(undefined)),
+      // clear names the secret as every other call does: a row key alone does not say which secret.
+      'named ': await refusalOf(store.clear('account-1')),
       // A value that is not text, is empty, or is not well-formed Unicode.
       string: await refusalOf(store.save(name, 918273645)),
       nonempty: await refusalOf(store.save(name, '')),
