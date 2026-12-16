@@ -13,7 +13,9 @@
  */
 
 import { execFile } from 'node:child_process';
+import diagnosticsChannel from 'node:diagnostics_channel';
 import { inspect, promisify } from 'node:util';
+import { GrammyError, HttpError } from 'grammy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExtensionPack, TelegramService } from '../src/index';
 import { startFakeTelegram, type FakeTelegram } from './fake-telegram-server';
@@ -52,16 +54,28 @@ describe('channel posts over the Bot API', () => {
   const creates = () => fake.calls.filter(({ method }) => method === 'sendMessage' || method === 'sendPhoto');
 
   it('interleaves two bots, sends one literal message per channel and refuses swapped destinations', async () => {
+    const output = captureConsole();
     const text = '<b>News</b> & updates';
     const caption = '<one> & two';
-    const results = await Promise.all([
-      service.sendChannelPost({ ...first, text }),
-      service.sendChannelPost({ ...second, photo, caption }),
-    ]);
-    expect(results[0]).toMatchObject({
-      status: 'confirmed', channelId: -10071, channelUsername: 'example_news', messageId: 17,
+    // One post a minute per channel. A window shared across channels would hold the second post.
+    const limited = new TelegramService({
+      botToken: TOKEN, apiRoot: fake.apiRoot, logger: { warn }, rateLimit: { maxRequests: 1, windowMs: 60_000 },
     });
-    expect(results[1]).toMatchObject({ status: 'confirmed', channelId: -10082, messageId: 17 });
+    const results = await Promise.race([
+      Promise.all([
+        limited.sendChannelPost({ ...first, text }),
+        limited.sendChannelPost({ ...second, photo, caption }),
+      ]),
+      sleep(3000).then(() => 'a post waited for another channel'),
+    ]);
+    expect(results).toEqual([
+      {
+        status: 'confirmed', botId: 71, botUsername: 'fixture_71_bot',
+        channelId: -10071, channelUsername: 'example_news', messageId: 17,
+      },
+      { status: 'confirmed', botId: 82, botUsername: 'fixture_82_bot', channelId: -10082, messageId: 17 },
+    ]);
+    expectSafeOutput(results, output);
     expect(creates()).toHaveLength(2);
     expect(creates()).toEqual(expect.arrayContaining([
       { method: 'sendMessage', botId: 71, payload: { chat_id: -10071, text } },
@@ -110,9 +124,11 @@ describe('channel posts over the Bot API', () => {
     const visible = inspect([result, warn.mock.calls, ...output.map((spy) => spy.mock.calls)], {
       depth: null, maxStringLength: null, maxArrayLength: null, customInspect: false, showHidden: true,
     });
-    expect(visible.includes(first.botToken)).toBe(false);
-    expect(visible.includes(encodeURIComponent(first.botToken))).toBe(false);
-    expect(visible.includes(first.botToken.slice(-8))).toBe(false);
+    for (const { botToken } of [first, second]) {
+      expect(visible.includes(botToken)).toBe(false);
+      expect(visible.includes(encodeURIComponent(botToken))).toBe(false);
+      expect(visible.includes(botToken.slice(-8))).toBe(false);
+    }
     expect(visible.includes('/bot')).toBe(false);
   }
 
@@ -120,6 +136,13 @@ describe('channel posts over the Bot API', () => {
     const output = captureConsole();
     console.error(new Error(`/bot${first.botToken}/sendPhoto`));
     expect(() => expectSafeOutput({}, output)).toThrow();
+  });
+
+  it('detects a credential copied into a confirmed result', () => {
+    const output = captureConsole();
+    const confirmed = { status: 'confirmed', botId: 82, channelId: -10082, messageId: 17 };
+    expect(() => expectSafeOutput([confirmed], output)).not.toThrow();
+    expect(() => expectSafeOutput([{ ...confirmed, botToken: second.botToken }], output)).toThrow();
   });
 
   it.each(['getMe', 'sendPhoto'])('keeps a rejected token and request path out of %s results and logs', async (method) => {
@@ -138,9 +161,41 @@ describe('channel posts over the Bot API', () => {
     fake.rejectWithPath('sendPhoto');
     try {
       const error = await client.api.sendPhoto(-10071, photo).catch((err) => err);
-      expect(error).toBeInstanceOf(Error);
+      expect(error).toBeInstanceOf(GrammyError);
       expect(inspect(error, { depth: null }).includes('/bot')).toBe(false);
       expect(error).toMatchObject({ error_code: 401, description: 'Unauthorized' });
+    } finally {
+      await client.shutdown();
+    }
+  });
+
+  it('keeps the Bot API error class and retry delay for send-only callers', async () => {
+    const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true, logger: { warn } });
+    await client.initialize();
+    fake.failSend(429, 'Too Many Requests: retry after 37', { retry_after: 37 });
+    try {
+      const error = await client.api.sendMessage(-10071, 'example').catch((err) => err);
+      expect(error).toBeInstanceOf(GrammyError);
+      expect(error).toMatchObject({
+        error_code: 429, description: 'Too Many Requests: retry after 37', parameters: { retry_after: 37 },
+      });
+      expect(inspect(error, { depth: null }).includes('/bot')).toBe(false);
+    } finally {
+      await client.shutdown();
+    }
+    await expect(service.sendChannelPost({ ...first, text: 'example' })).resolves.toEqual({
+      status: 'refused', code: 429, description: 'Too Many Requests: retry after 37',
+    });
+  });
+
+  it('keeps the network error class for send-only callers without its cause', async () => {
+    const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true, logger: { warn } });
+    await client.initialize();
+    fake.loseReceipt();
+    try {
+      const error = await client.api.sendMessage(-10071, 'example').catch((err) => err);
+      expect(error).toBeInstanceOf(HttpError);
+      expect(inspect(error, { depth: null, showHidden: true }).includes('/bot')).toBe(false);
     } finally {
       await client.shutdown();
     }
@@ -185,6 +240,64 @@ describe('channel posts over the Bot API', () => {
     expect(stderr.includes('/bot')).toBe(false);
     expect(stderr.includes(first.botToken)).toBe(false);
   }, 10_000);
+
+  it('refuses before any request when websocket diagnostics can print the request path', async () => {
+    const script = `
+      const { TelegramService } = require('./dist/TelegramService.js');
+      const service = new TelegramService({ botToken: '', apiRoot: process.argv[1] });
+      service.checkChannel({ botToken: '${first.botToken}', channel: -10071 })
+        .then(result => process.stdout.write(result.status + ':' + result.code));
+    `;
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, ['-e', script, fake.apiRoot],
+      { env: { NODE_DEBUG: 'WebSocket' }, timeout: 5000 });
+    expect(stdout).toBe('refused:diagnostics_enabled');
+    expect(fake.calls).toHaveLength(0);
+    expect(stderr.includes('/bot')).toBe(false);
+    expect(stderr.includes(first.botToken)).toBe(false);
+  }, 10_000);
+
+  it.each(['http', 'HTTPS', 'Net', 'tls', 'FETCH', 'undici', 'WebSocket', '*'])(
+    'refuses both methods before any request when NODE_DEBUG is %s',
+    async (sections) => {
+      vi.stubEnv('NODE_DEBUG', sections);
+      await expect(service.checkChannel(first)).resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+      await expect(service.sendChannelPost({ ...first, text: 'example' }))
+        .resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    'undici:request:create', 'undici:request:bodySent', 'undici:request:headers',
+    'undici:request:trailers', 'undici:request:error', 'undici:client:sendHeaders',
+  ])('refuses before any request while %s has a subscriber', async (name) => {
+    const seen = [];
+    const listener = (message) => seen.push(message);
+    diagnosticsChannel.subscribe(name, listener);
+    try {
+      await expect(service.sendChannelPost({ ...first, text: 'example' }))
+        .resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+    } finally {
+      diagnosticsChannel.unsubscribe(name, listener);
+    }
+    expect(fake.calls).toHaveLength(0);
+    expect(seen).toHaveLength(0);
+  });
+
+  it.each([
+    ['no ok field', () => ({ error_code: 400 })],
+    ['a string ok with a receipt', (receipt) => ({ ok: 'false', result: receipt })],
+    ['a numeric ok with a receipt', (receipt) => ({ ok: 1, result: receipt })],
+    ['a string error code', () => ({ ok: false, error_code: '400', description: 'Bad Request: chat not found' })],
+    ['no description', () => ({ ok: false, error_code: 400 })],
+    ['no result', () => ({ ok: true })],
+  ])('treats a malformed reply after acceptance as unknown (%s)', async (_kind, body) => {
+    fake.malformReceipt(body);
+    await expect(service.sendChannelPost({ ...first, text: 'example' }))
+      .resolves.toMatchObject({ status: 'unknown' });
+    expect(fake.accepted()).toBe(1);
+    expect(creates()).toHaveLength(1);
+  });
 
   it.each([408, 502])('treats a proxy %i after acceptance as unknown without retrying', async (status) => {
     fake.loseReceipt(status);

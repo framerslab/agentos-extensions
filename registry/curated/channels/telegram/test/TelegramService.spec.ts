@@ -350,8 +350,91 @@ describe('TelegramService', () => {
       expect(calls.filter((method) => method === 'sendMessage')).toHaveLength(1);
     });
 
+    it('claims a rate slot only when sending, after a slow permission recheck', async () => {
+      vi.useFakeTimers();
+      const start = Date.now();
+      const limited = new TelegramService({ rateLimit: { maxRequests: 1, windowMs: 1000 }, botToken: '' });
+      const observe = grammyMode.transformer;
+      const sentAt: number[] = [];
+      let slowed = false;
+      grammyMode.transformer = async (prev, method, payload, signal) => {
+        // The first recheck after the wait answers 1.1 seconds late.
+        if (method === 'getChatMember' && Date.now() >= start + 1000 && !slowed) {
+          slowed = true;
+          await new Promise((resolve) => setTimeout(resolve, 1100));
+        }
+        if (method === 'sendMessage') sentAt.push(Date.now() - start);
+        return observe(prev, method, payload, signal);
+      };
+      await expect(limited.sendChannelPost({ ...target, text: 'one' })).resolves.toMatchObject({ status: 'confirmed' });
+      const pending = Promise.all(['two', 'three'].map((text) => limited.sendChannelPost({ ...target, text })));
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(pending).resolves.toMatchObject([{ status: 'confirmed' }, { status: 'confirmed' }]);
+      expect(slowed).toBe(true);
+      expect(sentAt).toHaveLength(3);
+      const gaps = sentAt.slice(1).map((at, i) => at - sentAt[i]);
+      for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(1000);
+    });
+
+    it('confirms the channel username from the receipt after a rename in the queue', async () => {
+      vi.useFakeTimers();
+      const limited = new TelegramService({ rateLimit: { maxRequests: 1, windowMs: 1000 }, botToken: '' });
+      await limited.sendChannelPost({ ...target, text: 'one' });
+      const renamedPost = limited.sendChannelPost({ ...target, text: 'two' });
+      await vi.advanceTimersByTimeAsync(500);
+      // Same numeric ID and rights, new public name.
+      receipt = { chat: { ...channel, username: 'renamed_news' }, message_id: 18 };
+      await vi.advanceTimersByTimeAsync(500);
+      await expect(renamedPost).resolves.toEqual({
+        status: 'confirmed', botId: 71, botUsername: 'fixture_bot',
+        channelId: channel.id, channelUsername: 'renamed_news', messageId: 18,
+      });
+      const { username: _removed, ...unnamed } = channel;
+      receipt = { chat: unnamed, message_id: 19 };
+      const unnamedPost = limited.sendChannelPost({ ...target, channel: channel.id, text: 'three' });
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(unnamedPost).resolves.toEqual({
+        status: 'confirmed', botId: 71, botUsername: 'fixture_bot', channelId: channel.id, messageId: 19,
+      });
+    });
+
+    /** Send one post to each destination at once. Every send must leave at the start time. */
+    async function expectSeparateWindows(destinations: Array<string | number>) {
+      const other = { id: -10082, type: 'channel', username: 'other_news' };
+      const byDestination = new Map<unknown, typeof channel>([
+        [channel.id, channel], ['@example_news', channel], [other.id, other], ['@other_news', other],
+      ]);
+      const start = Date.now();
+      const sentAt: number[] = [];
+      grammyMode.transformer = async (_prev, method, payload) => {
+        const found = byDestination.get(payload?.chat_id);
+        if (method === 'sendMessage') sentAt.push(Date.now() - start);
+        const results = {
+          getMe: user, getChat: found, getChatMember: membership, sendMessage: { chat: found, message_id: 17 },
+        };
+        return { ok: true, result: results[method] };
+      };
+      const limited = new TelegramService({ rateLimit: { maxRequests: 1, windowMs: 60_000 }, botToken: '' });
+      const pending = Promise.all(destinations.map((destination) =>
+        limited.sendChannelPost({ ...target, channel: destination, text: 'hello' })));
+      await vi.advanceTimersByTimeAsync(60_000);
+      await pending;
+      expect(sentAt).toEqual(destinations.map(() => 0));
+    }
+
+    it('keeps a separate rate window for each channel', async () => {
+      vi.useFakeTimers();
+      await expectSeparateWindows(['@example_news', '@other_news']);
+    });
+
+    it('the separate-window assertion detects a shared window', async () => {
+      vi.useFakeTimers();
+      await expect(expectSeparateWindows(['@example_news', channel.id])).rejects.toThrow();
+    });
+
     it('resolves an active alias to the same broadcast channel as its primary name', async () => {
       chat = { ...channel, username: 'first_name', active_usernames: ['first_name', 'second_name'] };
+      receipt = { chat, message_id: 17 };
       await expect(service.sendChannelPost({ ...target, channel: '@second_name', text: 'hello' }))
         .resolves.toMatchObject({ status: 'confirmed', channelId: channel.id, channelUsername: 'first_name' });
       expect(calls).toEqual(['getMe', 'getChat', 'getChatMember', 'sendMessage']);

@@ -27,7 +27,9 @@ export interface FakeTelegram {
   rejectWithPath(method: string): void;
   failVerification(code: number, description: string): void;
   /** Fail a send or redirect it to the message endpoint. */
-  failSend(code: number, description: string): void;
+  failSend(code: number, description: string, parameters?: Record<string, unknown>): void;
+  /** Accept a channel post, then answer HTTP 200 with the body built from its receipt. */
+  malformReceipt(body: (receipt: Record<string, unknown>) => unknown): void;
   /** Accept a channel post, then close the socket before returning its id. */
   loseReceipt(proxyStatus?: number): void;
   /** Number of accepted channel posts, including ones with a lost response. */
@@ -76,7 +78,8 @@ export async function startFakeTelegram(options?: {
   let tokenAccepted = true;
   let rejectMethod: string | undefined;
   let verificationFailure: { code: number; description: string } | undefined;
-  let sendFailure: { code: number; description: string } | undefined;
+  let sendFailure: { code: number; description: string; parameters?: Record<string, unknown> } | undefined;
+  let malformed: ((receipt: Record<string, unknown>) => unknown) | undefined;
   let loseReceipt = false;
   let proxyStatus: number | undefined;
   let accepted = 0;
@@ -126,9 +129,9 @@ export async function startFakeTelegram(options?: {
         }
         if (method === 'sendMessage' || method === 'sendPhoto') {
           if (sendFailure) {
-            const { code, description } = sendFailure;
+            const { code, description, parameters } = sendFailure;
             if (code === 307) res.setHeader('location', './sendMessage');
-            return answer(res, code, { ok: false, error_code: code, description });
+            return answer(res, code, { ok: false, error_code: code, description, ...(parameters ? { parameters } : {}) });
           }
           accepted++;
           if (proxyStatus) {
@@ -137,7 +140,9 @@ export async function startFakeTelegram(options?: {
             });
           }
           if (loseReceipt) return res.socket?.destroy();
-          return answer(res, 200, { ok: true, result: { chat, message_id: 17, date: 1 } });
+          const receipt = { chat, message_id: 17, date: 1 };
+          if (malformed) return answer(res, 200, malformed(receipt));
+          return answer(res, 200, { ok: true, result: receipt });
         }
         return answer(res, 400, { ok: false, error_code: 400, description: 'Bad Request' });
       }
@@ -172,7 +177,8 @@ export async function startFakeTelegram(options?: {
     calls,
     rejectWithPath(method) { rejectMethod = method; },
     failVerification(code, description) { verificationFailure = { code, description }; },
-    failSend(code, description) { sendFailure = { code, description }; },
+    failSend(code, description, parameters) { sendFailure = { code, description, parameters }; },
+    malformReceipt(body) { malformed = body; },
     loseReceipt(status) { loseReceipt = true; proxyStatus = status; },
     accepted: () => accepted,
     polls: () => calls.filter((c) => c.method === 'getUpdates' && c.payload.timeout !== undefined).length,
