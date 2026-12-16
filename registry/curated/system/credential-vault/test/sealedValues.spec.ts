@@ -2,9 +2,10 @@
 import * as crypto from 'crypto';
 import { inspect } from 'node:util';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { openSecret } from '@framers/agentos/auth';
+import { openSecret, sealSecret } from '@framers/agentos/auth';
 import { CredentialVaultService } from '../src/CredentialVaultService';
 import { ACCESS_GRANT_SECRET_TYPE, CredentialSealError, SealedCredentialStore, createExtensionPack } from '../src/index';
+import { keyIdOf } from '../src/sealing';
 
 // How the vault seals. Every write goes through sealSecret: the key's id is in the sealed text and the record's
 // platform and key are bound as additional authenticated data. An entry a release before 0.2.0 wrote still opens,
@@ -568,6 +569,38 @@ describe('a sealed credential store', () => {
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
       }
+    }
+  });
+
+  it('never opens a row sealed under a key derived from an environment passphrase when only an explicit key is given', async () => {
+    const passphrase = 'zq7 environment passphrase';
+    const saved = process.env.CREDENTIAL_VAULT_PASSPHRASE;
+    process.env.CREDENTIAL_VAULT_PASSPHRASE = passphrase;
+    try {
+      // The key a vault takes from that passphrase when nothing else configures one, and scrypt of it with a fixed salt,
+      // each under the id the vault would write into a sealed text.
+      const vaultKey = serviceOf(createExtensionPack({}))['keys'][0].key;
+      const derived = [vaultKey, crypto.scryptSync(passphrase, '', 32), crypto.scryptSync(passphrase, 'credential-vault', 32)];
+      const store = new SealedCredentialStore(storage, { current: sealingKey(EARLIER_KEY_ID) }, ALICE);
+      for (const [index, key] of derived.entries()) {
+        const name = { secretType: 'app-password', rowKey: `environment-${index}` };
+        const context = at(ALICE, name.secretType, name.rowKey);
+        const sealed = sealSecret(Buffer.from('synthetic-sealed-under-the-environment', 'utf8'), key, keyIdOf(key), context);
+        storage.rows.set(context, sealed);
+        const err = await refusalOf(store.open(name));
+        expect(err, `derived key ${index}`).toBeInstanceOf(CredentialSealError);
+        expect(err.reason, `derived key ${index}`).toBe('key');
+        expect(everythingIn(err)).not.toMatch(/zq7|synthetic/);
+        expect(storage.rows.get(context)).toBe(sealed); // opening wrote nothing
+      }
+
+      // The explicit key opens what it sealed, so the refusals above are about the key alone.
+      const own = { secretType: 'app-password', rowKey: 'account-1' };
+      await store.save(own, 'synthetic-sealed-under-the-given-key');
+      expect(await store.open(own)).toBe('synthetic-sealed-under-the-given-key');
+    } finally {
+      if (saved === undefined) delete process.env.CREDENTIAL_VAULT_PASSPHRASE;
+      else process.env.CREDENTIAL_VAULT_PASSPHRASE = saved;
     }
   });
 
