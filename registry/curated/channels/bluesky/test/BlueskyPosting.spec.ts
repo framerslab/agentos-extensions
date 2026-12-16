@@ -1076,4 +1076,83 @@ describe('Bluesky posting', () => {
       .toMatchObject({ status: 'unknown' });
     expect(rawCreates()).toBe(1);
   });
+
+  it('does not let an initialize followed by a shutdown in the same turn install its session', async () => {
+    const service = new BlueskyService(pds.credentials(alice));
+    const pending = service.initialize().catch(settle);
+    await service.shutdown();
+    expect(await pending).toMatchObject({ status: 'refused', code: 'Superseded' });
+    expect(service.isRunning).toBe(false);
+    await expect(service.createPost('Sky')).rejects.toThrow('not initialized');
+    expect(rawCreates()).toBe(0);
+  });
+
+  it('keeps the later of two same-turn initialize calls running when the earlier is refused afterwards', async () => {
+    const held = Promise.withResolvers<ServerResponse>();
+    const answered = Promise.withResolvers<void>();
+    let logins = 0;
+    pds.options.onLogin = res => {
+      if (++logins === 1) return held.resolve(res);
+      const { handle, did, accessJwt, refreshJwt } = alice;
+      res.end(JSON.stringify({ handle, did, accessJwt, refreshJwt }), () => answered.resolve());
+    };
+    const service = new BlueskyService(pds.credentials(alice));
+    const settled = Promise.allSettled([service.initialize(), service.initialize()]);
+    const first = await held.promise;
+    await answered.promise;
+    // Let the answered sign-in finish before the held one is refused.
+    await new Promise(resolve => setTimeout(resolve, 100));
+    first.writeHead(429).end(JSON.stringify({ error: 'RateLimitExceeded', message: 'Rate Limit Exceeded' }));
+    const [earlier, later] = await settled;
+    expect(earlier.status).toBe('rejected');
+    expect(service.isRunning).toBe(later.status === 'fulfilled');
+    if (later.status === 'fulfilled') {
+      expect(await service.createPost('Sky')).toMatchObject({ uri: `at://${alice.did}/app.bsky.feed.post/${tid}` });
+    }
+  });
+
+  it('accepts an account password that shares letters with the public handle', async () => {
+    const appPassword = 'aliceexample-2024';
+    pds.options.onLogin = res => {
+      const { handle, did, accessJwt, refreshJwt } = alice;
+      res.end(JSON.stringify({ handle, did, accessJwt, refreshJwt }));
+    };
+    const credentials = { ...pds.credentials(alice), appPassword };
+    expect(await BlueskyService.checkSignIn(credentials))
+      .toEqual({ status: 'confirmed', did: alice.did, handle: alice.handle });
+    const service = new BlueskyService(credentials);
+    await service.initialize();
+    expect(await service.createPost('Sky')).toMatchObject({ uri: `at://${alice.did}/app.bsky.feed.post/${tid}` });
+
+    // The same rule holds for a server name that shares those letters.
+    const local = await startServer('localhost');
+    local.options.onLogin = res => {
+      const { did, accessJwt, refreshJwt } = alice;
+      res.end(JSON.stringify({ handle: 'localhost.example', did, accessJwt, refreshJwt }));
+    };
+    try {
+      expect(await BlueskyService.checkSignIn({
+        ...local.credentials(alice), handle: 'localhost.example', appPassword: 'localhost-2024',
+      })).toMatchObject({ status: 'confirmed', did: alice.did });
+    } finally {
+      local.close();
+    }
+  });
+
+  it.each(['per-call', 'initialized'])('builds the %s post URL from the DID when the server has no valid handle', async path => {
+    pds.options.onLogin = res => {
+      const { did, accessJwt, refreshJwt } = alice;
+      res.end(JSON.stringify({ handle: 'handle.invalid', did, accessJwt, refreshJwt }));
+    };
+    const credentials = { ...pds.credentials(alice), handle: alice.did };
+    const url = `https://bsky.app/profile/${alice.did}/post/${tid}`;
+    if (path === 'per-call') {
+      expect(await BlueskyService.createPostWithCredentials(credentials, { text: 'Sky' }))
+        .toMatchObject({ status: 'confirmed', did: alice.did, url });
+    } else {
+      const service = new BlueskyService(credentials);
+      await service.initialize();
+      expect(await service.createPost('Sky')).toMatchObject({ url });
+    }
+  });
 });
