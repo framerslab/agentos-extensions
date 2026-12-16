@@ -60,6 +60,8 @@ const PER_CALL_CLIENT: unique symbol = Symbol('per-call client');
 /** How long to wait before retrying after a 409, while the other session closes. */
 const CONFLICT_RETRY_DELAY_MS = 5_000;
 
+const DEFAULT_RATE_LIMIT = { maxRequests: 30, windowMs: 1000 } as const;
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -136,6 +138,9 @@ export class TelegramService {
   private running = false;
   private messageHandlers: Array<(ctx: Context) => void> = [];
   private rateMap = new Map<string, RateState>();
+  /** Windows for checkChannel and sendChannelPost, one per bot and channel. */
+  private channelRateMap = new Map<string, RateState>();
+  private readonly channelRateLimit: { maxRequests: number; windowMs: number };
   private businessDropped = 0;
   private businessDroppedKinds = new Set<string>();
   private businessLogAt: number | null = null;
@@ -154,7 +159,13 @@ export class TelegramService {
     this.config = {
       ...config,
       defaultParseMode: config.defaultParseMode ?? 'HTML',
-      rateLimit: config.rateLimit ?? { maxRequests: 30, windowMs: 1000 },
+      rateLimit: config.rateLimit ?? { ...DEFAULT_RATE_LIMIT },
+    };
+    // A count or window that is not a positive number would never free a slot.
+    const { maxRequests, windowMs } = this.config.rateLimit;
+    this.channelRateLimit = {
+      maxRequests: positiveNumber(maxRequests) ? maxRequests : DEFAULT_RATE_LIMIT.maxRequests,
+      windowMs: positiveNumber(windowMs) ? windowMs : DEFAULT_RATE_LIMIT.windowMs,
     };
   }
 
@@ -490,15 +501,16 @@ export class TelegramService {
     const invalid = validatePost(input);
     if (invalid) return invalid;
     return this.withChannel<TelegramChannelPostResult>(input, async (api, access) => {
-      const key = String(access.channelId);
-      // Claim a slot only when the post can leave at once, so a slow check cannot hold one.
-      while (!this.claimRateSlot(key)) {
-        await this.waitForRateWindow(key);
+      const key = `${access.botId}:${access.channelId}`;
+      // Claim a slot only when the post can leave at once, so a slow check or a refusal cannot hold one.
+      for (;;) {
+        if (transportDiagnosticsEnabled()) return diagnosticsRefusal();
+        if (this.claimChannelSlot(key)) break;
+        await this.waitForChannelWindow(key);
         // Permission can change in the queue. Keep the channel pinned to the verified ID.
         const denied = await checkPostingRights(api, access.channelId, access.botId);
         if (denied) return denied;
       }
-      if (transportDiagnosticsEnabled()) return diagnosticsRefusal();
       try {
         // The existing send helpers supply a default parse mode. Omit it for literal posts.
         const message = input.photo === undefined
@@ -636,31 +648,46 @@ export class TelegramService {
   }
 
   private async checkRateLimit(key: string): Promise<void> {
-    // Other callers waiting on this window may claim the next slot first.
-    while (!this.claimRateSlot(key)) await this.waitForRateWindow(key);
-  }
-
-  /** Takes a slot in the current window, or returns false when the window is full. */
-  private claimRateSlot(key: string): boolean {
     const now = Date.now();
     const state = this.rateMap.get(key);
     if (!state || now >= state.resetAt) {
       this.rateMap.set(key, { count: 1, resetAt: now + this.config.rateLimit.windowMs });
+      return;
+    }
+    if (state.count >= this.config.rateLimit.maxRequests) {
+      const waitMs = state.resetAt - now;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      this.rateMap.set(key, { count: 1, resetAt: Date.now() + this.config.rateLimit.windowMs });
+      return;
+    }
+    state.count++;
+  }
+
+  /** Takes a channel post slot in the current window, or returns false when the window is full. */
+  private claimChannelSlot(key: string): boolean {
+    const now = Date.now();
+    const state = this.channelRateMap.get(key);
+    if (!state || now >= state.resetAt) {
+      this.channelRateMap.set(key, { count: 1, resetAt: now + this.channelRateLimit.windowMs });
       return true;
     }
-    if (state.count < this.config.rateLimit.maxRequests) {
+    if (state.count < this.channelRateLimit.maxRequests) {
       state.count++;
       return true;
     }
     return false;
   }
 
-  /** Sleeps until the key's current window ends. */
-  private async waitForRateWindow(key: string): Promise<void> {
-    const state = this.rateMap.get(key);
+  /** Sleeps until the key's current channel post window ends. */
+  private async waitForChannelWindow(key: string): Promise<void> {
+    const state = this.channelRateMap.get(key);
     const delay = state ? state.resetAt - Date.now() : 0;
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
   }
+}
+
+function positiveNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 /** Whether an error, with its nested causes and stack, holds part of the token. */
