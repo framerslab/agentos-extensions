@@ -21,14 +21,15 @@ const requestChannels = [
   'http.client.response.finish', 'undici:client:beforeConnect', 'undici:client:connected',
   'undici:client:connectError', 'undici:client:sendHeaders', 'undici:request:create',
   'undici:request:bodySent', 'undici:request:bodyChunkSent', 'undici:request:bodyChunkReceived',
-  'undici:request:headers', 'undici:request:trailers', 'undici:request:error',
+  'undici:request:headers', 'undici:request:trailers', 'undici:request:error', 'undici:proxy:connected',
 ];
 
 // Node caches the startup setting. Check both that and changes made since startup.
 function diagnosticsEnabled(): boolean {
-  const debug = (process.env.NODE_DEBUG ?? '').toLowerCase().split(/[,\s]+/);
-  return debugSections.some(section => debuglog(section).enabled || debug.includes(section))
-    || debug.some(pattern => pattern.includes('*'))
+  const patterns = (process.env.NODE_DEBUG ?? '').toLowerCase().split(/[,\s]+/)
+    .filter(value => /^[a-z*]+$/.test(value))
+    .map(value => new RegExp('^' + value.replace(/\*+/g, '.*') + '$'));
+  return debugSections.some(section => debuglog(section).enabled || patterns.some(pattern => pattern.test(section)))
     || requestChannels.some(name => hasSubscribers(name));
 }
 
@@ -62,7 +63,12 @@ const titles = new Map([
   [422, 'Unprocessable Entity'], [429, 'Too Many Requests'],
 ]);
 const safeTitles = new Set([...titles.values(), 'Invalid Request', 'Client Forbidden', 'UsageCapExceeded',
-  'CreditsDepleted', 'Unsupported Authentication', 'Resource Not Found', 'Rate limit exceeded']);
+  'CreditsDepleted', 'Credits Depleted', 'Missing Scopes', 'Unsupported Authentication', 'Resource Not Found',
+  'Not Found Error', 'Rate limit exceeded']);
+const problemTypes = [
+  'invalid-request', 'resource-not-found', 'not-authorized-for-resource', 'client-forbidden', 'missing-scopes',
+  'unsupported-authentication', 'credits-depleted', 'usage-capped', 'rate-limit-exceeded',
+];
 const safeCodes = new Set([32, 34, 64, 88, 89, 99, 135, 144, 170, 185, 186, 187, 215, 220, 226, 261, 324, 326, 385]);
 
 /** Narrow untrusted API objects before inspecting a field. */
@@ -138,9 +144,13 @@ export function postClient(input: TwitterPostCredentials) {
       const first = Array.isArray(problem?.errors) ? record(problem.errors[0]) : undefined;
       const title = problem?.title ?? first?.title;
       const code = problem?.code ?? first?.code;
+      const type = problem?.type ?? first?.type;
+      const knownType = problemTypes.find(name => type === 'https://api.x.com/2/problems/' + name);
+      const reason = typeof code === 'number' && safeCodes.has(code) ? code : knownType ?? reply.status;
+      const label = typeof title === 'string' && safeTitles.has(title) ? title : fallback;
       throw new PostRefusal(
-        typeof code === 'number' && safeCodes.has(code) && !containsSecret(String(code)) ? code : reply.status,
-        typeof title === 'string' && safeTitles.has(title) && !containsSecret(title) ? title : fallback,
+        containsSecret(String(reason)) ? 'request_refused' : reason,
+        containsSecret(label) ? 'Request refused' : label,
       );
     }
     return reply;

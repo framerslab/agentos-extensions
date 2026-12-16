@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { webcrypto } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { createServer, request, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
@@ -40,6 +40,7 @@ const server = createServer(async (req, res) => {
 });
 
 beforeEach(async () => {
+  vi.stubGlobal('fetch', () => { throw new Error('Unexpected fetch call'); });
   calls.length = 0;
   respond = res => json(res, 201, { data: { id: '123', text: 'hello' } });
   server.listen(0, '127.0.0.1');
@@ -48,6 +49,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
   server.closeAllConnections();
@@ -136,9 +138,12 @@ it('keeps two simultaneous sends isolated even when the second finishes first', 
     'oauth_consumer_key=fixture-consumer', 'oauth_nonce=' + auth.oauth_nonce, 'oauth_signature_method=HMAC-SHA1',
     'oauth_timestamp=' + auth.oauth_timestamp, 'oauth_token=fixture-token', 'oauth_version=1.0',
   ].join('&');
-  const expected = createHmac('sha1', 'fixture%26app&fixture%2Fuser')
-    .update('POST&https%3A%2F%2Fapi.x.com%2F2%2Ftweets&' + encodeURIComponent(normalized)).digest('base64');
-  expect(auth.oauth_signature).toBe(expected);
+  // Verify the wire signature independently using the algorithm required by OAuth 1.0a.
+  const key = await webcrypto.subtle.importKey('raw', Buffer.from('fixture%26app&fixture%2Fuser'),
+    { name: 'HMAC', hash: 'SHA-1' }, false, ['verify']);
+  const base = 'POST&https%3A%2F%2Fapi.x.com%2F2%2Ftweets&' + encodeURIComponent(normalized);
+  const valid = await webcrypto.subtle.verify('HMAC', key, Buffer.from(auth.oauth_signature, 'base64'), Buffer.from(base));
+  expect(valid).toBe(true);
 });
 
 it('never falls back to an initialized pack or the environment', async () => {
@@ -198,7 +203,7 @@ it.each(['http', 'https', 'fEtCh', 'net,undici', 'HT*', '*'])('blocks NODE_DEBUG
 });
 
 it.each(['undici:request:create', 'undici:client:sendHeaders', 'undici:request:error',
-  'undici:request:headers', 'http.client.request.start', 'http.client.response.finish',
+  'undici:request:headers', 'undici:proxy:connected', 'http.client.request.start', 'http.client.response.finish',
 ])('refuses before %s can observe credentials', async name => {
   const events = channel(name);
   const listener = vi.fn();
@@ -287,4 +292,48 @@ it('rechecks diagnostics between upload requests', async () => {
     outcome: 'refused', code: 'diagnostics_enabled',
   });
   expect(calls.map(c => c.path)).toEqual([init]);
+});
+
+it('retains recognized problem codes and drops free-form text on upload refusal', async () => {
+  respond = res => json(res, 403, {
+    type: 'https://api.x.com/2/problems/missing-scopes',
+    title: 'Missing Scopes', detail: user.accessToken,
+  });
+  expect(await TwitterService.sendPost(user, { ...post, media: [video] })).toEqual({
+    outcome: 'refused', code: 'missing-scopes', title: 'Missing Scopes',
+  });
+  expect(calls.map(call => call.path)).toEqual([init]);
+});
+
+it('does not mistake unrelated debug settings for request diagnostics', async () => {
+  vi.stubEnv('NODE_DEBUG', 'module,fs*');
+  expect(await TwitterService.sendPost(user, post)).toMatchObject({ outcome: 'confirmed' });
+  expect(calls).toHaveLength(1);
+});
+
+it('does not create with incomplete or unexpectedly finished media', async () => {
+  respond = (res, call) => {
+    if (call.path === init) return json(res, 200, { data: { id: '765' } });
+    if (call.path === append) return json(res, 200, { data: {} });
+    if (call.path === finalize) {
+      return json(res, 200, { data: { id: '765', processing_info: { state: 'pending', check_after_secs: 0 } } });
+    }
+    json(res, 200, { data: { id: '765' } });
+  };
+  expect(await TwitterService.sendPost(user, { ...post, media: [video] })).toMatchObject({ outcome: 'refused' });
+  expect(calls.map(c => c.path)).toEqual([init, append, finalize, statusPath]);
+});
+
+it('supports a synchronous image upload and a 255-character version key', async () => {
+  const key = '!'.repeat(254) + '~';
+  respond = (res, call) => call.path === '/2/tweets'
+    ? json(res, 201, { data: { id: '987', text: user.accessToken } })
+    : json(res, 200, { data: { id: '765' } });
+  const result = await TwitterService.sendPost(user, {
+    text: '', media: [{ bytes: video.bytes, mimeType: 'image/png' }], idempotencyKey: key,
+  });
+  expect(result).toEqual({ outcome: 'confirmed', id: '987', url: 'https://x.com/i/status/987' });
+  expect(calls.map(c => c.path)).toEqual([init, append, finalize, '/2/tweets']);
+  expect(calls[0].body.media_category).toBe('tweet_image');
+  expect(calls[3].headers['idempotency-key']).toBe(key);
 });
