@@ -3,7 +3,8 @@
  * @fileoverview Unit tests for MastodonService.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createRestAPIClient } from 'masto';
 
 // ---------------------------------------------------------------------------
 // Mock the masto SDK before importing the service
@@ -43,7 +44,8 @@ const { mockSelectStatus, mockSelectAccount, mockClient } = vi.hoisted(() => {
   return { mockSelectStatus, mockSelectAccount, mockClient };
 });
 
-vi.mock('masto', () => ({
+vi.mock('masto', async importOriginal => ({
+  ...await importOriginal(),
   createRestAPIClient: vi.fn().mockReturnValue(mockClient),
 }));
 
@@ -60,6 +62,7 @@ vi.mock('node:dns/promises', () => ({
 }));
 
 import { MastodonService } from '../src/MastodonService.js';
+import { MastodonPostTool } from '../src/tools/post.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -146,6 +149,19 @@ describe('MastodonService', () => {
   // ── Posting ──
 
   describe('postStatus', () => {
+    it('passes picture alt text through the configured tool without exposing credentials as inputs', async () => {
+      await service.initialize();
+      const tool = new MastodonPostTool(service);
+      expect(tool.inputSchema.properties).not.toHaveProperty('accessToken');
+      expect(tool.inputSchema.properties).not.toHaveProperty('instanceUrl');
+      mockClient.v2.media.create.mockResolvedValueOnce({ id: 'photo' });
+      mockClient.v1.statuses.create.mockResolvedValueOnce({ id: 'post' });
+      const result = await tool.execute({ text: 'Lake', mediaPath: 'lake.png', altText: 'Still water' });
+      expect(result.success).toBe(true);
+      expect(mockClient.v2.media.create).toHaveBeenCalledWith(expect.objectContaining({ description: 'Still water' }));
+      expect(mockClient.v1.statuses.create).toHaveBeenCalledWith(expect.objectContaining({ mediaIds: ['photo'] }));
+    });
+
     it('should create a status and return a StatusResult', async () => {
       mockClient.v1.statuses.create.mockResolvedValue({
         id: 'status-123',
@@ -202,6 +218,85 @@ describe('MastodonService', () => {
         language: 'en',
         scheduledAt: '2026-04-01T00:00:00Z',
       });
+    });
+  });
+
+  describe('per-call posting with the installed client', () => {
+    const credentials = { instanceUrl: 'https://example.com', accessToken: 'fixture-token' };
+    const configuration = {
+      statuses: { max_characters: 12, characters_reserved_per_url: 4, max_media_attachments: 2 },
+      media_attachments: {
+        image_size_limit: 128, video_size_limit: 512, supported_mime_types: ['image/png'],
+        description_limit: 8, image_matrix_limit: 1,
+      },
+    };
+    let request;
+    beforeEach(async () => {
+      const sdk = await vi.importActual('masto');
+      vi.mocked(createRestAPIClient).mockImplementation(sdk.createRestAPIClient);
+      request = vi.spyOn(globalThis, 'fetch').mockImplementation(async req => {
+        switch (new URL(req.url).pathname) {
+          case '/api/v1/accounts/verify_credentials':
+            return Response.json({ id: '25', username: 'sky', acct: 'sky' });
+          case '/api/v2/instance':
+            return Response.json({ configuration });
+          case '/api/v1/statuses':
+            return Response.json({ id: '18', url: null });
+          default:
+            return Response.json({ error: 'Unexpected request' }, { status: 400 });
+        }
+      });
+    });
+
+    afterEach(() => {
+      request.mockRestore();
+      vi.mocked(createRestAPIClient).mockReturnValue(mockClient);
+    });
+
+    it('counts full graphemes, URL weights, punctuation and warnings without changing the payload', async () => {
+      const text = '👩‍🔬 https://example.com/a, https://example.com/b';
+      expect(await service.sendStatus(credentials, { text, spoilerText: '!' })).toMatchObject({
+        outcome: 'refused', code: 'text_too_long',
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(await service.sendStatus(credentials, { text })).toMatchObject({
+        outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18',
+      });
+      expect(await request.mock.calls.at(-1)[0].json()).toMatchObject({ status: text });
+    });
+
+    it('refuses malformed verification or a rejected token without disclosing credentials', async () => {
+      request.mockResolvedValueOnce(Response.json({}));
+      expect(await service.sendStatus(credentials, { text: 'Hello' })).toMatchObject({ outcome: 'refused' });
+      request.mockResolvedValueOnce(Response.json({
+        error: 'invalid_token', error_description: 'Expired ' + credentials.accessToken,
+      }, { status: 401 }));
+      const result = await service.verifyAccount(credentials);
+      expect(result).toMatchObject({
+        outcome: 'refused', httpStatus: 401, code: 'invalid_token', message: expect.stringContaining('Expired'),
+      });
+      expect(JSON.stringify(result)).not.toContain(credentials.accessToken);
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it('disallows direct sends and insecure origins before sending a bearer', async () => {
+      for (const instanceUrl of ['http://example.com', 'https://user@example.com', 'https://example.com/extra']) {
+        expect(await service.verifyAccount({ ...credentials, instanceUrl })).toMatchObject({ outcome: 'refused' });
+      }
+      expect(await service.sendStatus(credentials, { text: 'Hello', visibility: 'direct' })).toMatchObject({
+        outcome: 'refused',
+      });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('checks advertised pixel and description limits for every picture before upload', async () => {
+      // A PNG header advertising a two-pixel-wide, one-pixel-high image.
+      const header = Buffer.from('89504e470d0a1a0a0000000d4948445200000002000000010806000000', 'hex');
+      const file = new File([header], 'sky.png', { type: 'image/png' });
+      const send = (altText: string) => service.sendStatus(credentials, { text: 'Sky', pictures: [{ file, altText }] });
+      expect(await send('A blue sky')).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
+      expect(await send('Blue sky')).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
+      expect(request.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
     });
   });
 

@@ -251,6 +251,43 @@ describe('MastodonService on masto', () => {
     expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
   });
 
+  it('waits on unreadable instance data and never creates a status after failed processing', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'west');
+    const post = {
+      text: 'Hello',
+      pictures: [{ file: new File(['sky'], 'sky.png', { type: 'image/png' }), altText: 'Blue sky' }],
+    };
+    site.overrides.set('GET /api/v2/instance', res => {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Maintenance' }));
+    });
+    expect(await service.sendStatus(site.credentials, post)).toMatchObject({
+      outcome: 'refused', httpStatus: 503, message: expect.stringContaining('Maintenance'),
+    });
+    expect(site.requests).toHaveLength(2);
+    site.overrides.clear();
+    site.overrides.set('GET /api/v1/media/west', res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Processing failed' }));
+    });
+    expect(await service.sendStatus(site.credentials, post)).toMatchObject({
+      outcome: 'refused', httpStatus: 422, message: expect.stringContaining('Processing failed'),
+    });
+    expect(site.requests.slice(2).map(r => r.path)).toEqual([
+      '/api/v1/accounts/verify_credentials', '/api/v2/instance', '/api/v2/media', '/api/v1/media/west',
+    ]);
+  });
+
+  it.for([200, 503])('keeps an inconclusive %i create outcome unknown', async (status, { onTestFinished }) => {
+    const site = await instance(onTestFinished, 'west');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Missing receipt' }));
+    });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'unknown' });
+    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+  });
+
   it('reads the profile from verify_credentials', async () => {
     const profile = await service.getProfile();
 
