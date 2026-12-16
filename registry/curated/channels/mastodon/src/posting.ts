@@ -175,7 +175,7 @@ export function verifyAccount(credentials: MastodonConfig): Promise<MastodonAcco
   return withAccount(credentials, async (_client, account) => account);
 }
 
-/** An upload or processing answer that is neither success nor "still processing". */
+/** An upload or processing answer that is neither success nor a processing wait. */
 class MediaFailure extends Error {
   constructor(readonly httpStatus: number, readonly body: Record<string, unknown>) {
     super('The instance did not accept the attachment.');
