@@ -110,7 +110,9 @@ Plain HTTP is accepted only for a server on this machine: `localhost`, `[::1]` o
 - A sign-in refusal from `initialize()` is a `BlueskyPostError`, not one of the SDK's generated `ComAtprotoServerCreateSession` classes such as `AccountTakedownError` or `AuthFactorTokenRequiredError`. Check `e.error`, for example `e.error === 'AccountTakedown'`, in place of `instanceof`.
 - `initialize()` refuses a sign-in that returns another account, a handle or DID that carries a run of eight letters and digits of the app password (other than one that also occurs in the configured `handle`), and a server whose host name does the same.
 - An `initialize()` followed in the same turn by `shutdown()` or another `initialize()` rejects with code `Superseded` instead of installing its session.
-- `createPost` refuses, before any upload, more than four pictures, a card combined with pictures or a quote, pictures combined with a quote, an image with empty data or a MIME type outside `image/*`, and text over 300 graphemes.
+- `createPost` refuses, before any upload, more than four pictures, a card combined with pictures or a quote, pictures combined with a quote, an image with empty data or a MIME type outside `image/*`, and text over 300 graphemes or 3000 bytes.
+- The `blueskyPost` tool refuses more than four pictures; earlier it posted the first four. Its input schema accepts no extra properties.
+- A refusal with an error name the package does not know carries the general name for its HTTP status, not the server's name.
 - Every request refuses a redirect and ends after 30 seconds, as described above. This applies to the read and engagement methods too.
 - The post `url` uses the handle of the signed-in session, or its DID when the server reports `handle.invalid`, in place of the configured `handle`.
 
