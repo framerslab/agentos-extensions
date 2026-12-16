@@ -149,7 +149,7 @@ describe('createWebhookSender', () => {
 // A stand-in Discord for the per-call methods: two incoming webhooks, each with its own token, channel and server, and each
 // with its own answer to the check (GET, Get Webhook with Token) and to the post (POST, Execute Webhook), so one test can give
 // two webhooks different answers in the same turn.
-type CheckMode = 'ok' | 'redirect' | 'not_incoming' | 'server_error' | 'token_in_name' | 'cut' | 'oversized';
+type CheckMode = 'ok' | 'redirect' | 'not_incoming' | 'server_error' | 'token_in_name' | 'cut' | 'oversized' | 'slow';
 type PostMode = 'created' | 'moved' | 'lost' | 'no_id' | 'stall' | 'rate_limited' | 'unknown_webhook' | 'server_error' | 'echo_path' | 'misdirected_once';
 interface Hook { id: string; token: string; channelId: string; guildId: string; name: string; check: CheckMode; post: PostMode }
 
@@ -167,6 +167,8 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
   const opts = { timeoutMs: 1_000, apiBase: '', logger: { warn: (m: string, f?: object) => { lines.push(JSON.stringify([m, f])); } } };
   let discord: Server; let base = ''; let nextMessageId = 5000;
   let urlAlpha = ''; let urlBravo = '';
+  // Called once a 'slow' check's GET has arrived, before its late answer.
+  let slowCheckArrived = () => {};
 
   const json = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -199,8 +201,10 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
             return;
           }
           // Discord's webhook object for an incoming webhook carries its token; no answer of the sender may repeat it.
-          json(res, 200, { id: hook.id, type: hook.check === 'not_incoming' ? 3 : 1, guild_id: hook.guildId, channel_id: hook.channelId,
+          const answer = () => json(res, 200, { id: hook.id, type: hook.check === 'not_incoming' ? 3 : 1, guild_id: hook.guildId, channel_id: hook.channelId,
             name: hook.check === 'token_in_name' ? `Alerts ${hook.token}` : hook.name, avatar: null, application_id: null, token: hook.token });
+          if (hook.check === 'slow') { slowCheckArrived(); setTimeout(() => { if (!req.socket.destroyed) answer(); }, 500); } // the check's answer comes half a second late
+          else answer();
           return;
         }
         switch (hook.post) {
@@ -433,6 +437,39 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
     expect(posts[0].headers['content-length']).toBe(String(Buffer.byteLength(posts[0].body)));
     expect(posts[0].headers['transfer-encoding']).toBeUndefined();
     expect(posts[0].headers['content-type']).toBe('application/json');
+  });
+
+  it('multibyte content goes with its length in bytes, and arrives whole', async () => {
+    const from = calls.length;
+    const content = 'Caf\u00e9 \u2615';
+    expect(await send({ url: urlAlpha }, { content }, opts)).toEqual({ outcome: 'sent', messageId: expect.stringMatching(/^\d+$/), destination: destAlpha });
+    const posts = since(from, 'POST');
+    expect(posts).toHaveLength(1);
+    // Six characters, nine bytes in UTF-8: a length counted in characters would cut the body short.
+    expect(posts[0].headers['content-length']).toBe(String(Buffer.byteLength(posts[0].body, 'utf8')));
+    expect(Buffer.byteLength(posts[0].body, 'utf8')).toBeGreaterThan(posts[0].body.length);
+    expect(JSON.parse(posts[0].body).content).toBe(content);
+  });
+
+  it("the caller's signal: aborted before the call, no request is made; aborted during the check, nothing is posted", async () => {
+    const from = calls.length;
+    const before = new AbortController();
+    before.abort();
+    expect(await send({ url: urlAlpha }, { content: 'x' }, { ...opts, signal: before.signal })).toEqual(refused('check', 'unverified'));
+    expect(await check({ url: urlAlpha }, { ...opts, signal: before.signal })).toEqual({ outcome: 'unknown', reason: 'no_answer', status: null });
+    // The stand-in records a request before it answers, and a call waits for its answer, so a request made is listed here.
+    expect(calls.slice(from)).toEqual([]);
+
+    // Aborted once the stand-in holds the check: a call that ignored the signal would get the late answer and post.
+    hooks.alpha.check = 'slow';
+    const during = new AbortController();
+    slowCheckArrived = () => during.abort();
+    try {
+      expect(await send({ url: urlAlpha }, { content: 'x' }, { ...opts, signal: during.signal })).toEqual(refused('check', 'unverified'));
+    } finally {
+      slowCheckArrived = () => {};
+    }
+    expect(calls.slice(from).map((c) => c.method)).toEqual(['GET']);
   });
 
   it('only the Discord API takes the URL: a webhook path on another host, or the stand-in without apiBase naming it, is refused before any request', async () => {

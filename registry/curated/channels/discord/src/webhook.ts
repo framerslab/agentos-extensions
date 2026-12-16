@@ -187,7 +187,8 @@ export interface WebhookDestination {
  * a query, fragment or user part, or one whose token is under 16 characters, a URL cut short), `invalid_content`.
  * From Discord: `rejected` (a 4xx other than 429),
  * `rate_limited` (a 429), `redirected` (a 3xx, never followed). From the check: `not_a_webhook` (the answer is not this incoming webhook),
- * `destination_changed` (it posts to another channel than `expectChannelId`), `unverified` (the check had no answer, or a 5xx).
+ * `destination_changed` (it posts to another channel than `expectChannelId`), `unverified` (the check had no answer, a 5xx, or a 2xx
+ * whose body was cut or over 64 KiB).
  */
 export type WebhookRefusalReason =
   | 'missing_url'
