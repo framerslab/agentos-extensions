@@ -77,6 +77,26 @@ function percentDecode(value: string): string {
 }
 
 /**
+ * The characters outside anything shaped like a tag, for comparison only. The result is never
+ * returned or rendered; a value that matches is withheld whole.
+ */
+function textBetweenTags(value: string): string {
+  let shown = '';
+  let open = -1;
+  for (let at = 0; at < value.length; at++) {
+    const char = value[at];
+    if (open < 0 && char === '<') open = at;
+    else if (open >= 0 && char === '<') {
+      // An unclosed '<' is text. Keep it and start the tag again here.
+      shown += value.slice(open, at);
+      open = at;
+    } else if (open >= 0 && char === '>') open = -1;
+    else if (open < 0) shown += char;
+  }
+  return open >= 0 ? shown + value.slice(open) : shown;
+}
+
+/**
  * Whether a server-supplied string holds the token in any form a reader could decode: repeated
  * percent-encoding, form encoding as URLSearchParams reads it, HTML character references and
  * tags, compatibility forms, invisible characters inside it or a change of case.
@@ -97,7 +117,7 @@ export function containsToken(value: string, token: string): boolean {
   }
   for (const form of forms) {
     // Rendered HTML shows the text between tags, so '<b></b>' inside the token hides nothing.
-    for (const shown of [form, form.replace(/<[^<>]*>/g, '')]) {
+    for (const shown of [form, textBetweenTags(form)]) {
       const plain = shown.normalize('NFKC').toLowerCase();
       // Format characters, joiners and variation selectors can split a credential without changing
       // what it reads as. Default_Ignorable_Code_Point covers them all.
