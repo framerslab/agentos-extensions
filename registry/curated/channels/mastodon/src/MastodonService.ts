@@ -119,7 +119,8 @@ export class MastodonService {
     };
 
     // The server can echo the bearer, so no text it sends is returned or thrown. The content is
-    // the text sent, and the address only when it passes the receipt check on the configured origin.
+    // the text captured for the request, so a later change to the caller's object changes nothing,
+    // and the address only when it passes the receipt check on the configured origin.
     const token = this.config.accessToken;
     const message = 'Could not post the status.';
     if (options.scheduledAt) {
@@ -128,14 +129,14 @@ export class MastodonService {
         scheduledAt: options.scheduledAt,
       }), message);
       if (!safeId(scheduled?.id, token)) throw new MastodonRequestError('Could not confirm the created status.', 'invalid_receipt');
-      return { id: scheduled.id, url: null, content: options.text };
+      return { id: scheduled.id, url: null, content: baseParams.status };
     }
 
     const status = await inOwnWords(() => client.v1.statuses.create(baseParams), message);
     if (!safeId(status?.id, token)) throw new MastodonRequestError('Could not confirm the created status.', 'invalid_receipt');
     const origin = originOf(this.config.instanceUrl);
     const url = origin ? statusUrl(status.url, origin, status.id, token) ?? null : null;
-    return { id: status.id, url, content: options.text };
+    return { id: status.id, url, content: baseParams.status };
   }
 
   // ── Media ──

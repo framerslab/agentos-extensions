@@ -623,7 +623,7 @@ describe('MastodonService on masto', () => {
   });
 
   // Mastodon's spam filter can answer a create with 200 and a status it never saved
-  // (https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/antispam.rb#L24-L32), so a confirmed
+  // (https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/antispam.rb#L19-L33), so a confirmed
   // send first reads the status back by its ID with the same token.
   it.for([
     ['a 404, as for a post the spam filter dropped', (res, site) => {

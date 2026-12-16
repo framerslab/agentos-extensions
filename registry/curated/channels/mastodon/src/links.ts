@@ -71,11 +71,12 @@ const END_MENTION = new RegExp(`^(?:[@\uff20]|[${LATIN_ACCENTS}]|://)`, 'iu');
 // https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/extractor.rb#L4 MAX_DOMAIN_LENGTH
 const MAX_DOMAIN_LENGTH = 253;
 
-interface Entity { start: number; end: number; replacement: string; url: boolean }
+/** An entity's range and counted form. `charge` marks a link counted apart from the text around it. */
+interface Entity { start: number; end: number; replacement: string; url: boolean; charge?: number }
 
 /**
  * Links Mastodon counts at the instance's URL weight, as code point ranges. A link whose domain
- * the IDNA versions may judge differently keeps its text when that counts more than the weight.
+ * the IDNA versions may judge differently is charged the larger of its own clusters and the weight.
  */
 function extractLinks(chars: string[], weight: number): Entity[] {
   const n = chars.length;
@@ -218,10 +219,15 @@ function extractLinks(chars: string[], weight: number): Entity[] {
     }
     const validity = domainValidity(end - start, found.domain);
     if (validity === 'invalid') continue;
-    const link = chars.slice(start, end).join('');
-    // Counted as text, the link still covers any mention inside it, which can only add to the count.
-    if (validity === 'uncertain' && graphemeClusters(link) >= weight) links.push({ start, end, replacement: link, url: false });
-    else links.push({ start, end, replacement: 'x', url: true });
+    if (validity === 'uncertain') {
+      // Mastodon reads this link either as text or as the weight in placeholder characters, and the
+      // characters beside it can join one reading's first or last cluster but not the other's.
+      // Counting the link apart from them is never lower than either reading, since joining two
+      // texts never adds a cluster. As text, the link still covers any mention inside it, which
+      // can only add to the count.
+      const link = chars.slice(start, end).join('');
+      links.push({ start, end, replacement: '', url: false, charge: Math.max(graphemeClusters(link), weight) });
+    } else links.push({ start, end, replacement: 'x', url: true });
   }
   return links;
 }
@@ -265,12 +271,14 @@ function extractMentions(text: string, offsets: Map<number, number>): Entity[] {
 }
 
 /**
- * The status text as Mastodon counts it, with each link as one placeholder character.
- * Returns the text and the number of links. The weight is the instance's URL weight.
+ * The status text as Mastodon counts it, with each link as one placeholder character. A link the
+ * IDNA versions may judge differently splits the text into parts, to be counted apart, and adds
+ * its charge. Returns the parts, the number of placeholder links and the total charge. The weight
+ * is the instance's URL weight.
  */
-export function countableText(text: string, weight: number): { text: string; links: number } {
+export function countableText(text: string, weight: number): { parts: string[]; links: number; charge: number } {
   // status_length_validator.rb#L29 a blank status counts as empty.
-  if (/^\p{White_Space}*$/u.test(text)) return { text: '', links: 0 };
+  if (/^\p{White_Space}*$/u.test(text)) return { parts: [''], links: 0, charge: 0 };
   const chars = Array.from(text);
   const offsets = new Map<number, number>();
   let unit = 0;
@@ -281,14 +289,22 @@ export function countableText(text: string, weight: number): { text: string; lin
   offsets.set(unit, chars.length);
   // extractor.rb#L67-L75 remove_overlapping_entities: sort by start, keep each that starts after the last kept.
   const entities = [...extractLinks(chars, weight), ...extractMentions(text, offsets)].sort((a, b) => a.start - b.start);
+  const parts: string[] = [];
   let result = '';
   let last = 0;
   let links = 0;
+  let charge = 0;
   for (const entity of entities) {
     if (entity.start < last) continue;
     result += chars.slice(last, entity.start).join('') + entity.replacement;
     last = entity.end;
     if (entity.url) links++;
+    if (entity.charge !== undefined) {
+      parts.push(result);
+      result = '';
+      charge += entity.charge;
+    }
   }
-  return { text: result + chars.slice(last).join(''), links };
+  parts.push(result + chars.slice(last).join(''));
+  return { parts, links, charge };
 }

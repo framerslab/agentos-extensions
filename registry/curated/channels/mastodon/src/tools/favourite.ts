@@ -32,7 +32,7 @@ export class MastodonFavouriteTool {
       return { success: true };
     } catch (err: unknown) {
       // Only the package's wording: the server's text can echo the bearer.
-      return { success: false, error: toolError(err, 'Could not favourite the status.') };
+      return { success: false, error: toolError(err, args.undo ? 'Could not undo the favourite.' : 'Could not favourite the status.') };
     }
   }
 }

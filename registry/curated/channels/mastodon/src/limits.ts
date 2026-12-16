@@ -119,9 +119,11 @@ export function countMastodonCharacters(
   spoilerText = '',
 ): number {
   const validated = validatedText(text, spoilerText);
-  const countable = countableText(validated.text, limits.charactersReservedPerUrl);
-  // Each link is one placeholder character in the text, so add the rest of its weight.
-  return graphemeClusters(validated.spoilerText + countable.text) + countable.links * (limits.charactersReservedPerUrl - 1);
+  const { parts, links, charge } = countableText(validated.text, limits.charactersReservedPerUrl);
+  // The content warning comes before the text, and each part is counted alone. Each placeholder
+  // link adds the rest of its weight, and each uncertain link its charge.
+  const clusters = parts.reduce((sum, part, index) => sum + graphemeClusters(index ? part : validated.spoilerText + part), 0);
+  return clusters + links * (limits.charactersReservedPerUrl - 1) + charge;
 }
 
 // Format signatures of the pictures Mastodon accepts:

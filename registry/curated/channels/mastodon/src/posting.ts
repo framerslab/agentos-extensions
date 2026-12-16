@@ -133,17 +133,24 @@ async function call(origin: string, token: string, method: string, path: string,
   return { httpStatus: response.status, body: json };
 }
 
-// Ready only with a non-blank https address for the same attachment.
-function processed(body: unknown, id: string): boolean {
+/**
+ * Ready only with a non-blank address for the same attachment: https on any host, or plain http
+ * on the instance's own origin when that origin is an approved loopback http address.
+ */
+function processed(body: unknown, id: string, origin: string): boolean {
   if (!isRecord(body) || body.id !== id || typeof body.url !== 'string' || !body.url.trim()) return false;
-  return URL.canParse(body.url) && new URL(body.url).protocol === 'https:';
+  if (!URL.canParse(body.url)) return false;
+  const url = new URL(body.url);
+  if (url.protocol === 'https:') return true;
+  return url.protocol === 'http:' && originOf(origin) === origin && url.origin === origin;
 }
 
 /**
  * Upload one attachment and wait until the instance has processed it. The requests are made
  * here, not through the SDK, because the SDK does not report the response status.
  * https://docs.joinmastodon.org/methods/media/#v2 answers 200 when processed and 202 while processing.
- * https://docs.joinmastodon.org/methods/media/#get answers 206 while processing.
+ * https://docs.joinmastodon.org/methods/media/#get answers 206 while processing; a 202 there is
+ * taken as processing too.
  * Returns the attachment ID, or undefined when the ID is unsafe, changes or never finishes.
  */
 export async function uploadAttachment(
@@ -159,18 +166,19 @@ export async function uploadAttachment(
   // Check the ID before it goes into a polling address.
   if (!isRecord(upload.body) || !safeId(upload.body.id, token)) return;
   const id = upload.body.id;
-  if (upload.httpStatus === 200 && processed(upload.body, id)) return id;
-  const deadline = Date.now() + 60_000;
+  if (upload.httpStatus === 200 && processed(upload.body, id, origin)) return id;
+  // A monotonic clock, so a step in the wall clock cannot move the deadline.
+  const deadline = performance.now() + 60_000;
   for (;;) {
     await delay(1000);
     // Start each poll before the deadline, and let none run past it.
-    const remaining = deadline - Date.now();
+    const remaining = deadline - performance.now();
     if (remaining <= 0) return;
     const media = await call(origin, token, 'GET', '/api/v1/media/' + id, undefined, Math.min(30_000, remaining));
     if (media.httpStatus === 200) {
       if (isRecord(media.body) && media.body.id !== id) return;
-      if (processed(media.body, id)) return id;
-    } else if (media.httpStatus !== 206 && media.httpStatus !== 404) {
+      if (processed(media.body, id, origin)) return id;
+    } else if (media.httpStatus !== 202 && media.httpStatus !== 206 && media.httpStatus !== 404) {
       // Like the SDK, allow a new attachment a moment to become visible (404).
       throw new MediaFailure(media.httpStatus, errorField(media.body));
     }
@@ -238,9 +246,33 @@ const BEFORE_SAVE = [
 ];
 
 const UNCONFIRMED = 'Could not confirm the created status.';
+const CHECK = ' Check the instance before posting again.';
+
+/**
+ * Read a created status once by its ID with the same token, redirects refused. Mastodon's spam
+ * filter can answer a create with 200 and a status it never saved
+ * (https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/antispam.rb#L19-L33), and a read of
+ * that ID finds nothing. Returns undefined when the instance returns the same status, by the same
+ * account at the same address, otherwise an unknown result. This is a read, never a second create.
+ */
+async function readBack(account: MastodonAccount, token: string, created: { id: string; url: string }) {
+  try {
+    const read = await call(account.instanceUrl, token, 'GET', '/api/v1/statuses/' + created.id);
+    const found = createdStatus(read.httpStatus, read.body, account, token);
+    if (found && found.id === created.id && found.url === created.url) return;
+    // GET /api/v1/statuses/:id needs the read or read:statuses scope when a token is sent
+    // (https://github.com/mastodon/mastodon/blob/v4.5.0/app/controllers/api/v1/statuses_controller.rb#L8).
+    if (reasonFor(read.httpStatus, errorField(read.body)) === 'insufficient_scope') {
+      return { outcome: 'unknown' as const, code: 'insufficient_scope', message: UNCONFIRMED + ' ' + reasonText('insufficient_scope') + CHECK };
+    }
+  } catch {
+    // No answer: the status may or may not exist.
+  }
+  return { outcome: 'unknown' as const, code: 'not_read_back', message: UNCONFIRMED + ' The instance did not return it when read back.' + CHECK };
+}
 
 async function createStatus(account: MastodonAccount, token: string, json: string): Promise<MastodonSendResult> {
-  const unsure = { outcome: 'unknown' as const, code: 'unconfirmed', message: UNCONFIRMED + ' Check the instance before posting again.' };
+  const unsure = { outcome: 'unknown' as const, code: 'unconfirmed', message: UNCONFIRMED + CHECK };
   try {
     const request = new Request(account.instanceUrl + '/api/v1/statuses', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
@@ -251,7 +283,7 @@ async function createStatus(account: MastodonAccount, token: string, json: strin
     const httpStatus = response.status;
     const body: unknown = await response.json().catch(() => null);
     const created = createdStatus(httpStatus, body, account, token);
-    if (created) return { ...account, ...created };
+    if (created) return await readBack(account, token, created) ?? { ...account, ...created };
     const error = errorField(body);
     if (rejectedBeforeSave(httpStatus, error)) {
       return { outcome: 'refused', ...describe(httpStatus, error, 'rejected', 'The instance did not create the status.') };

@@ -32,7 +32,7 @@ export class MastodonBoostTool {
       return { success: true };
     } catch (err: unknown) {
       // Only the package's wording: the server's text can echo the bearer.
-      return { success: false, error: toolError(err, 'Could not boost the status.') };
+      return { success: false, error: toolError(err, args.undo ? 'Could not undo the boost.' : 'Could not boost the status.') };
     }
   }
 }
