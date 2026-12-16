@@ -167,6 +167,8 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
   const opts = { timeoutMs: 1_000, apiBase: '', logger: { warn: (m: string, f?: object) => { lines.push(JSON.stringify([m, f])); } } };
   let discord: Server; let base = ''; let nextMessageId = 5000;
   let urlAlpha = ''; let urlBravo = '';
+  // Called once a 'slow' check's GET has arrived, before its late answer.
+  let slowCheckArrived = () => {};
 
   const json = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -201,7 +203,7 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
           // Discord's webhook object for an incoming webhook carries its token; no answer of the sender may repeat it.
           const answer = () => json(res, 200, { id: hook.id, type: hook.check === 'not_incoming' ? 3 : 1, guild_id: hook.guildId, channel_id: hook.channelId,
             name: hook.check === 'token_in_name' ? `Alerts ${hook.token}` : hook.name, avatar: null, application_id: null, token: hook.token });
-          if (hook.check === 'slow') setTimeout(() => { if (!req.socket.destroyed) answer(); }, 500); // the check's answer comes half a second late
+          if (hook.check === 'slow') { slowCheckArrived(); setTimeout(() => { if (!req.socket.destroyed) answer(); }, 500); } // the check's answer comes half a second late
           else answer();
           return;
         }
@@ -455,17 +457,18 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
     before.abort();
     expect(await send({ url: urlAlpha }, { content: 'x' }, { ...opts, signal: before.signal })).toEqual(refused('check', 'unverified'));
     expect(await check({ url: urlAlpha }, { ...opts, signal: before.signal })).toEqual({ outcome: 'unknown', reason: 'no_answer', status: null });
-    // The stand-in records a request once it has read it, so wait long enough for one that was sent to arrive.
-    await new Promise((r) => setTimeout(r, 100));
+    // The stand-in records a request before it answers, and a call waits for its answer, so a request made is listed here.
     expect(calls.slice(from)).toEqual([]);
 
+    // Aborted once the stand-in holds the check: a call that ignored the signal would get the late answer and post.
     hooks.alpha.check = 'slow';
     const during = new AbortController();
-    setTimeout(() => during.abort(), 100);
-    const started = Date.now();
-    expect(await send({ url: urlAlpha }, { content: 'x' }, { ...opts, signal: during.signal })).toEqual(refused('check', 'unverified'));
-    expect(Date.now() - started).toBeLessThan(450); // ended by the abort, before the check's answer
-    await new Promise((r) => setTimeout(r, 600)); // past the late answer, so a POST made after it would have arrived
+    slowCheckArrived = () => during.abort();
+    try {
+      expect(await send({ url: urlAlpha }, { content: 'x' }, { ...opts, signal: during.signal })).toEqual(refused('check', 'unverified'));
+    } finally {
+      slowCheckArrived = () => {};
+    }
     expect(calls.slice(from).map((c) => c.method)).toEqual(['GET']);
   });
 
