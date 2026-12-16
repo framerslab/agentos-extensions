@@ -119,6 +119,23 @@ describe('channel posts over the Bot API', () => {
     expect(fake.accepted()).toBe(1);
     expect(creates()).toHaveLength(1);
   });
+
+  it.each([
+    [403, 'Forbidden: bot is not a member of the channel', 'refused'],
+    [503, 'Service Unavailable', 'unknown'],
+  ] as const)('preserves a safe %i response without retrying', async (code, description, status) => {
+    fake.failSend(code, description);
+    await expect(service.sendChannelPost({ ...first, text: 'example' }))
+      .resolves.toEqual({ status, code, description });
+    expect(creates()).toHaveLength(1);
+  });
+
+  it('does not replay a send when the server redirects it', async () => {
+    fake.failSend(307, 'Temporary Redirect');
+    await expect(service.sendChannelPost({ ...first, text: 'example' }))
+      .resolves.toMatchObject({ status: 'unknown' });
+    expect(creates()).toHaveLength(1);
+  });
 });
 
 describe('a bot token Telegram rejects', () => {

@@ -25,6 +25,8 @@ export interface FakeTelegram {
   calls: FakeTelegramCall[];
   /** Echo the request path in a rejection, as a proxy might. */
   rejectWithPath(method: string): void;
+  /** Fail a send or redirect it to the same endpoint. */
+  failSend(code: number, description: string): void;
   /** Accept a channel post, then close the socket before returning its id. */
   loseReceipt(): void;
   /** Number of accepted channel posts, including ones with a lost response. */
@@ -72,6 +74,7 @@ export async function startFakeTelegram(options?: {
   const open = new Set<ServerResponse>();
   let tokenAccepted = true;
   let rejectMethod: string | undefined;
+  let sendFailure: { code: number; description: string } | undefined;
   let loseReceipt = false;
   let accepted = 0;
 
@@ -115,6 +118,11 @@ export async function startFakeTelegram(options?: {
           });
         }
         if (method === 'sendMessage' || method === 'sendPhoto') {
+          if (sendFailure) {
+            const { code, description } = sendFailure;
+            if (code === 307) res.setHeader('location', req.url);
+            return answer(res, code, { ok: false, error_code: code, description });
+          }
           accepted++;
           if (loseReceipt) return res.socket?.destroy();
           return answer(res, 200, { ok: true, result: { chat, message_id: 17, date: 1 } });
@@ -151,6 +159,7 @@ export async function startFakeTelegram(options?: {
     apiRoot: `http://127.0.0.1:${port}`,
     calls,
     rejectWithPath(method) { rejectMethod = method; },
+    failSend(code, description) { sendFailure = { code, description }; },
     loseReceipt() { loseReceipt = true; },
     accepted: () => accepted,
     polls: () => calls.filter((c) => c.method === 'getUpdates' && c.payload.timeout !== undefined).length,

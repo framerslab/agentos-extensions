@@ -18,6 +18,40 @@ Bidirectional Telegram messaging for AgentOS via `grammY`.
 
 - `telegram.botToken`
 
+## Post to one channel
+
+Use `TelegramService` directly from server code. Supply the bot token on each call, along with a negative channel ID or a public `@username`. Both methods ignore any token configured on the service or in the environment. Each call uses its own send-only client and closes it afterwards. No polling, webhook or tool invocation is needed.
+
+```ts
+import { TelegramService } from '@framers/agentos-ext-channel-telegram';
+
+const telegram = new TelegramService();
+
+async function publishPhoto(botToken: string) {
+  const check = await telegram.checkChannel({ botToken, channel: '@example_news' });
+  if (check.status === 'refused') return check;
+
+  return telegram.sendChannelPost({
+    botToken,
+    channel: check.channelId,
+    photo: 'https://example.com/photo.jpg',
+    caption: 'The tide at sunset',
+  });
+}
+```
+
+`checkChannel(target: TelegramChannelTarget): Promise<TelegramChannelCheck>` checks the bot identity, channel type and the bot's own administrator permission to post. A confirmed check returns `botId`, `botUsername`, `channelId` and, for a public channel, `channelUsername`. It sends nothing. Use the numeric ID to keep targeting that channel if its username changes.
+
+`sendChannelPost(post: TelegramChannelPost): Promise<TelegramChannelPostResult>` performs the same checks even if you skip the separate check. For a text post, supply `text` instead of `photo` and `caption`. A photo URL or Telegram file ID and its optional caption go in one request. Text is literal, including markup. The method refuses oversized inputs without truncating them. The exported limits are `TELEGRAM_MESSAGE_LIMIT` (4,096 Unicode code points) and `TELEGRAM_CAPTION_LIMIT` (1,024).
+
+Use the result's `status` to decide what to do next.
+
+- `confirmed` includes the verified channel details and a positive `messageId`. For a public channel the address is `https://t.me/<channelUsername>/<messageId>`.
+- `refused` means a check failed before sending or Telegram declined the post. Inspect `code` and `description`.
+- `unknown` means the post may exist. Check the channel before sending again. A lost reply, server error or inconsistent receipt never triggers an automatic retry.
+
+Reuse the same service to share its per-chat rate limit across calls. A username and its numeric ID share the same limit.
+
 ## Telegram Business updates
 
 A Telegram Business account can connect a bot to its private chats, and Telegram then sends that bot `business_connection`, `business_message`, `edited_business_message` and `deleted_business_messages` updates. To keep a bot out of those chats, turn business updates off:

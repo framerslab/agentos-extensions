@@ -1,10 +1,21 @@
-// @ts-nocheck
 /**
  * @fileoverview Telegram SDK wrapper using grammY.
  * Handles bot lifecycle, message sending, and rate limiting.
  */
 
 import { API_CONSTANTS, Bot, type Api, type Context } from 'grammy';
+import {
+  telegramFailure,
+  validatePost,
+  validateTarget,
+  verifyChannel,
+  type TelegramChannelAccess,
+  type TelegramChannelCheck,
+  type TelegramChannelPost,
+  type TelegramChannelPostResult,
+  type TelegramChannelRefusal,
+  type TelegramChannelTarget,
+} from './channelPost';
 
 /**
  * The Telegram Business update kinds. A bot that a Telegram Business account
@@ -121,7 +132,8 @@ export class TelegramService {
     Pick<TelegramChannelConfig, 'defaultParseMode' | 'rateLimit'>
   > & TelegramChannelConfig;
 
-  constructor(config: TelegramChannelConfig) {
+  /** Omit the configuration when using only checkChannel and sendChannelPost. */
+  constructor(config: TelegramChannelConfig = { botToken: '' }) {
     this.config = {
       ...config,
       defaultParseMode: config.defaultParseMode ?? 'HTML',
@@ -133,10 +145,13 @@ export class TelegramService {
     if (this.running) return;
     this.tokenRejectedThisStart = false;
 
-    this.bot = new Bot(
-      this.config.botToken,
-      this.config.apiRoot ? { client: { apiRoot: this.config.apiRoot } } : undefined,
-    );
+    this.bot = new Bot(this.config.botToken, {
+      client: {
+        ...(this.config.apiRoot ? { apiRoot: this.config.apiRoot } : {}),
+        // A redirect could forward the bot's credential or replay a POST.
+        ...(this.config.sendOnly ? { baseFetchConfig: { redirect: 'error' } } : {}),
+      },
+    });
     const bot = this.bot;
 
     // Every Bot API call this bot makes passes through here. A 401 on a call made
@@ -187,13 +202,14 @@ export class TelegramService {
       // This avoids 409 Conflict errors when another process is already polling
       // the same bot token (e.g., Rabbithole, another wunderland instance).
       try {
-        await this.bot.api.getMe();
+        bot.botInfo = await bot.api.getMe();
       } catch (err: any) {
-        if (isTelegramTokenRejected(err)) {
-          this.bot = null;
-          this.reportTokenRejected();
-        }
-        throw new Error(`Telegram bot token validation failed: ${err?.message ?? err}`);
+        this.bot = null;
+        if (isTelegramTokenRejected(err)) this.reportTokenRejected();
+        const { code, description } = telegramFailure(err, this.config.botToken);
+        throw Object.assign(new Error(`Telegram bot token validation failed: ${code}: ${description}`), {
+          error_code: code, description,
+        });
       }
       this.running = true;
     } else if (this.config.webhookUrl) {
@@ -412,6 +428,62 @@ export class TelegramService {
     if (idx >= 0) this.messageHandlers.splice(idx, 1);
   }
 
+  /** Verify the supplied bot's identity and channel posting rights without sending anything. */
+  async checkChannel(target: TelegramChannelTarget): Promise<TelegramChannelCheck> {
+    return this.withChannel(target, async (_api, access) => access);
+  }
+
+  /** Verify the destination and send one plain message or captioned photo, without retries. */
+  async sendChannelPost(post: TelegramChannelPost): Promise<TelegramChannelPostResult> {
+    // Snapshot before any await so the content checked is the content sent.
+    const input = { ...post };
+    const invalid = validatePost(input);
+    if (invalid) return invalid;
+    return this.withChannel<TelegramChannelPostResult>(input, async (api, access) => {
+      await this.checkRateLimit(String(access.channelId));
+      try {
+        // The existing send helpers supply a default parse mode. Omit it for literal posts.
+        const message = input.photo === undefined
+          ? await api.sendMessage(access.channelId, input.text)
+          : await api.sendPhoto(access.channelId, input.photo, { caption: input.caption });
+        if (message?.chat?.type !== 'channel' || message.chat.id !== access.channelId
+          || !Number.isSafeInteger(message.message_id) || message.message_id <= 0) {
+          return { status: 'unknown', code: 'invalid_receipt', description: 'Telegram did not confirm the channel and message ID.' };
+        }
+        return { ...access, messageId: message.message_id };
+      } catch (error) {
+        const failure = telegramFailure(error, input.botToken);
+        // A server or transport failure after dispatch cannot rule out acceptance.
+        return typeof failure.code === 'number' && failure.code < 500
+          ? failure
+          : { ...failure, status: 'unknown' };
+      }
+    });
+  }
+
+  private async withChannel<T>(
+    { botToken, channel }: TelegramChannelTarget,
+    run: (api: Api, access: TelegramChannelAccess) => Promise<T>,
+  ): Promise<T | TelegramChannelRefusal> {
+    const invalid = validateTarget({ botToken, channel });
+    if (invalid) return invalid;
+    const client = new TelegramService({
+      botToken, sendOnly: true, apiRoot: this.config.apiRoot,
+      // The caller gets the rejection directly. This bot has no running adapter to notify.
+      logger: { warn() {} },
+    });
+    try {
+      await client.initialize();
+      const access = await verifyChannel(client.api, client.bot!.botInfo, channel);
+      if (access.status === 'refused') return access;
+      return await run(client.api, access);
+    } catch (error) {
+      return telegramFailure(error, botToken);
+    } finally {
+      await client.shutdown();
+    }
+  }
+
   async sendMessage(
     chatId: string | number,
     text: string,
@@ -495,18 +567,19 @@ export class TelegramService {
   }
 
   private async checkRateLimit(key: string): Promise<void> {
-    const now = Date.now();
-    const state = this.rateMap.get(key);
-    if (!state || now >= state.resetAt) {
-      this.rateMap.set(key, { count: 1, resetAt: now + this.config.rateLimit.windowMs });
-      return;
+    // Other callers waiting on this window may claim the next slot first.
+    for (;;) {
+      const now = Date.now();
+      const state = this.rateMap.get(key);
+      if (!state || now >= state.resetAt) {
+        this.rateMap.set(key, { count: 1, resetAt: now + this.config.rateLimit.windowMs });
+        return;
+      }
+      if (state.count < this.config.rateLimit.maxRequests) {
+        state.count++;
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, state.resetAt - now));
     }
-    if (state.count >= this.config.rateLimit.maxRequests) {
-      const waitMs = state.resetAt - now;
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-      this.rateMap.set(key, { count: 1, resetAt: Date.now() + this.config.rateLimit.windowMs });
-      return;
-    }
-    state.count++;
   }
 }
