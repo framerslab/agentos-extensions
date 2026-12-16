@@ -16,7 +16,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { countMastodonCharacters, MastodonPostTool, MastodonReplyTool, MastodonService } from '../src/index.js';
+import {
+  countMastodonCharacters, MastodonChannelAdapter, MastodonPostTool, MastodonReplyTool, MastodonService,
+} from '../src/index.js';
 
 /** The answers by method and path, in the snake_case a Mastodon server sends. */
 const ANSWERS = {
@@ -549,7 +551,7 @@ describe('MastodonService on masto', () => {
     expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
   });
 
-  it('reports a validation answer as a refusal with its safe details', async ({ onTestFinished }) => {
+  it('reports a validation answer as a refusal in the package wording only', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'east');
     const { accessToken } = site.credentials;
     const errors = [
@@ -561,13 +563,12 @@ describe('MastodonService on masto', () => {
       res.writeHead(422, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(errors[next++]));
     });
-    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
-    expect(result).toMatchObject({
-      outcome: 'refused', httpStatus: 422, code: 'invalid_language', message: expect.stringContaining('Text character limit'),
-    });
-    const encoded = await service.sendStatus(site.credentials, { text: 'Hello' });
-    expect(encoded).toMatchObject({ outcome: 'refused', httpStatus: 422 });
-    for (const answer of [result, encoded]) expect(decoded(JSON.stringify(answer))).not.toContain(accessToken.toLowerCase());
+    for (let round = 0; round < errors.length; round++) {
+      expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toEqual({
+        outcome: 'refused', httpStatus: 422, code: 'validation_failed',
+        message: 'The instance did not create the status. The instance found the request invalid.',
+      });
+    }
     expect(creates(site)).toHaveLength(2);
   });
 
@@ -593,8 +594,9 @@ describe('MastodonService on masto', () => {
       res.writeHead(503, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Maintenance' }));
     });
-    expect(await service.sendStatus(site.credentials, post)).toMatchObject({
-      outcome: 'refused', httpStatus: 503, message: expect.stringContaining('Maintenance'),
+    expect(await service.sendStatus(site.credentials, post)).toEqual({
+      outcome: 'refused', httpStatus: 503, code: 'server_unavailable',
+      message: 'Could not read the instance limits. The instance could not answer the request.',
     });
     expect(site.requests).toHaveLength(2);
     site.overrides.clear();
@@ -602,8 +604,9 @@ describe('MastodonService on masto', () => {
       res.writeHead(422, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Processing failed' }));
     });
-    expect(await service.sendStatus(site.credentials, post)).toMatchObject({
-      outcome: 'refused', httpStatus: 422, message: expect.stringContaining('Processing failed'),
+    expect(await service.sendStatus(site.credentials, post)).toEqual({
+      outcome: 'refused', httpStatus: 422, code: 'rejected',
+      message: 'Could not process the pictures. The instance rejected the request.',
     });
     expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual([
       'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance', 'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId,
@@ -616,7 +619,31 @@ describe('MastodonService on masto', () => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Missing receipt' }));
     });
-    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'unknown' });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toEqual({
+      outcome: 'unknown', httpStatus: status, code: 'unconfirmed',
+      message: 'Could not confirm the created status. Check the instance before posting again.',
+    });
+    expect(creates(site)).toHaveLength(1);
+  });
+
+  // A 401 comes from the token check before the action runs, with or without a body. A 422 is a
+  // refusal only for the answers Mastodon gives before it saves; any other 422 stays unknown.
+  it.for([
+    ['an empty 401', 401, '', 'refused', 'unauthorized',
+      'The instance did not create the status. The instance did not accept the access token.'],
+    ['a 401 with an error', 401, JSON.stringify({ error: 'The access token is invalid' }), 'refused', 'unauthorized',
+      'The instance did not create the status. The instance did not accept the access token.'],
+    ['Record invalid', 422, JSON.stringify({ error: 'Record invalid' }), 'refused', 'validation_failed',
+      'The instance did not create the status. The instance found the request invalid.'],
+    ['an unlisted 422', 422, JSON.stringify({ error: 'Something else' }), 'unknown', 'unconfirmed',
+      'Could not confirm the created status. Check the instance before posting again.'],
+  ])('classifies a create answered with %s', async ([, status, body, outcome, code, message], { onTestFinished }) => {
+    const site = await instance(onTestFinished, 'west');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(body);
+    });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toEqual({ outcome, httpStatus: status, code, message });
     expect(creates(site)).toHaveLength(1);
   });
 
@@ -626,6 +653,10 @@ describe('MastodonService on masto', () => {
     ['a combining grapheme joiner', 'Validation failed: fixture\u034f-sky'],
     ['a variation selector', 'Validation failed: fixture-\ufe0fsky'],
     ['an empty element', 'Validation failed: <p>fixture<b></b>-sky</p>'],
+    ['a quoted attribute holding a closing bracket', 'Validation failed: <p>fixture<b title=">">-sky</b></p>'],
+    ['a comment holding a closing bracket', 'Validation failed: <p>fixture<!-- > -->-sky</p>'],
+    ['five layers of percent-encoding', 'Validation failed: fixture%252525252Dsky'],
+    ['base64', 'Validation failed: Zml4dHVyZS1za3k='],
   ])('never returns a server message holding the bearer behind %s', async ([, error], { onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
     expect(site.credentials.accessToken).toBe('fixture-sky');
@@ -633,22 +664,70 @@ describe('MastodonService on masto', () => {
       res.writeHead(422, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error }));
     });
-    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
-    expect(result).toMatchObject({ outcome: 'refused', httpStatus: 422 });
-    expect(JSON.stringify(result)).not.toContain('fixture');
+    // Only the package's own wording comes back, whatever the server wrote.
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toEqual({
+      outcome: 'refused', httpStatus: 422, code: 'validation_failed',
+      message: 'The instance did not create the status. The instance found the request invalid.',
+    });
     expect(creates(site)).toHaveLength(1);
   });
 
-  it('never returns created content that renders as the bearer', async () => {
+  it('never returns verification or upload text the server wrote', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const description = 'Validation failed: <p>fixture<b title=">">-sky</b></p>';
+    site.overrides.set('GET /api/v1/accounts/verify_credentials', res => {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'The access token is invalid', error_description: description }));
+    });
+    expect(await service.verifyAccount(site.credentials)).toEqual({
+      outcome: 'refused', httpStatus: 401, code: 'unauthorized',
+      message: 'Could not verify the account. The instance did not accept the access token.',
+    });
+    site.overrides.clear();
+    site.overrides.set('POST /api/v2/media', res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Validation failed: fixture&#00000045;sky' }));
+    });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    expect(await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] })).toEqual({
+      outcome: 'refused', httpStatus: 422, code: 'validation_failed',
+      message: 'Could not process the pictures. The instance found the request invalid.',
+    });
+    expect(creates(site)).toHaveLength(0);
+  });
+
+  it('returns the text it sent, never created content the server rendered', async () => {
     const original = ANSWERS['POST /api/v1/statuses'];
-    ANSWERS['POST /api/v1/statuses'] = { ...original, content: '<p>test<b></b>-token</p>' };
+    ANSWERS['POST /api/v1/statuses'] = { ...original, content: '<p>test<b title=">">-token</p>' };
     try {
-      expect(await service.postStatus({ text: 'Hello' })).toMatchObject({ id: '10', content: '' });
+      expect(await service.postStatus({ text: 'Hello' })).toMatchObject({ id: '10', content: 'Hello' });
       const reply = await new MastodonReplyTool(service).execute({ statusId: '10', text: 'Hello' });
-      expect(reply).toMatchObject({ success: true, data: { id: '10', content: '' } });
+      expect(reply).toMatchObject({ success: true, data: { id: '10', content: 'Hello' } });
     } finally {
       ANSWERS['POST /api/v1/statuses'] = original;
     }
+  });
+
+  it('never returns the server text of a failed reply, adapter send or reaction', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const configured = new MastodonService(site.credentials);
+    await configured.initialize();
+    onTestFinished(() => configured.shutdown());
+    const echo = res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Rejected ' + site.credentials.accessToken }));
+    };
+    site.overrides.set('POST /api/v1/statuses', echo);
+    site.overrides.set('POST /api/v1/statuses/10/favourite', echo);
+    expect(await new MastodonReplyTool(configured).execute({ statusId: '10', text: 'Hello' })).toEqual({
+      success: false, error: 'Could not post the reply. The instance rejected the request.',
+    });
+    const adapter = new MastodonChannelAdapter(configured);
+    await expect(adapter.sendMessage('home', { blocks: [{ type: 'text', text: 'Hello' }] }))
+      .rejects.toThrow(/^Could not post the status\. The instance rejected the request\.$/);
+    await expect(adapter.addReaction('home', '10', 'star'))
+      .rejects.toThrow(/^Could not favourite the status\. The instance rejected the request\.$/);
+    expect(creates(site)).toHaveLength(2);
   });
 
   it('keeps a duplicate record answer unknown, because the status can exist', async ({ onTestFinished }) => {
@@ -658,7 +737,10 @@ describe('MastodonService on masto', () => {
       res.end(JSON.stringify({ error: 'Duplicate record' }));
     });
     const result = await service.sendStatus(site.credentials, { text: '#launchday2027 Hello' });
-    expect(result).toMatchObject({ outcome: 'unknown', httpStatus: 422 });
+    expect(result).toEqual({
+      outcome: 'unknown', httpStatus: 422, code: 'duplicate_record',
+      message: 'Could not confirm the created status. The instance reported a duplicate record, so the status can exist.',
+    });
     expect(creates(site)).toHaveLength(1);
   });
 
@@ -668,7 +750,10 @@ describe('MastodonService on masto', () => {
       res.writeHead(422, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Cannot attach files that have not finished processing. Try again in a moment!' }));
     });
-    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'refused', httpStatus: 422 });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toEqual({
+      outcome: 'refused', httpStatus: 422, code: 'media_not_ready',
+      message: 'The instance did not create the status. A picture had not finished processing.',
+    });
     expect(creates(site)).toHaveLength(1);
   });
 
@@ -688,6 +773,65 @@ describe('MastodonService on masto', () => {
   it('counts a link as text when its domain holds a code point Mastodon cannot encode', () => {
     const link = 'https://\u{1f600}.com/' + 'a'.repeat(200);
     expect(countMastodonCharacters([link, link, link].join(' '), { charactersReservedPerUrl: 23 })).toBe(644);
+  });
+
+  // Where Unicode versions disagree, the larger count is used, so no status Mastodon refuses is sent.
+  it('counts a mark added after Unicode 15.0 as its own cluster, as Mastodon does', async ({ onTestFinished }) => {
+    const limits = { charactersReservedPerUrl: 23 };
+    // U+0897 joins the letter before it from Unicode 16.0. Mastodon's Ruby uses Unicode 15.0.
+    expect(countMastodonCharacters('a\u0897', limits)).toBe(2);
+    const site = await instance(onTestFinished, 'sky', 500);
+    const text = 'a\u0897'.repeat(500);
+    expect(countMastodonCharacters(text, limits)).toBe(1000);
+    expect(await service.sendStatus(site.credentials, { text })).toMatchObject({ outcome: 'refused', code: 'text_too_long' });
+    expect(creates(site)).toHaveLength(0);
+  });
+
+  it('counts clusters every Unicode version agrees on once', () => {
+    const limits = { charactersReservedPerUrl: 23 };
+    for (const [text, count] of [
+      ['\u{1f468}\u200d\u{1f469}\u200d\u{1f467}', 1], ['\u{1f1fa}\u{1f1f8}\u{1f1ec}\u{1f1e7}', 2], ['e\u0301', 1],
+      ['a\r\nb', 3], ['\u1100\u1161\u11a8', 1], ['\ud55c\uad6d\uc5b4', 3], ['\u{1f44d}\u{1f3fd}', 1], ['\u0600\u0661', 1],
+    ] as const) expect(countMastodonCharacters(text, limits), text).toBe(count);
+  });
+
+  it('charges a link whose domain IDNA 2003 and UTS 46 judge differently at the larger count', () => {
+    const limits = { charactersReservedPerUrl: 23 };
+    // UTS 46 encodes this label. IDNA 2003 refuses it (RFC 3454, section 6), so Mastodon counts the text.
+    const rtl = 'https://\u06271.com/' + 'a'.repeat(200);
+    expect(countMastodonCharacters([rtl, rtl, rtl].join(' '), limits)).toBe(647);
+    // IDNA 2003 maps the joiner away and accepts this label, UTS 46 refuses it. The text is longer.
+    expect(countMastodonCharacters('https://a\u200db.com/' + 'x'.repeat(490), limits)).toBe(505);
+    // A short link is charged the URL weight either way.
+    expect(countMastodonCharacters('https://\u00e9.com/', limits)).toBe(23);
+  });
+
+  it('compares advertised MIME types without case and refuses a picture with no pixels', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    site.media.supported_mime_types = ['IMAGE/PNG'];
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    expect(await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] }))
+      .toMatchObject({ outcome: 'confirmed' });
+    // A PNG header declaring zero width.
+    const header = Buffer.from('89504e470d0a1a0a0000000d494844520000000000000001', 'hex');
+    const empty = new File([header], 'sky.png', { type: 'image/png' });
+    expect(await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file: empty, altText: 'Sky' }] }))
+      .toMatchObject({ outcome: 'refused', code: 'unreadable_picture' });
+    expect(site.requests.filter(r => r.path === '/api/v2/media')).toHaveLength(1);
+  });
+
+  it('posts with the account the configured service was initialised with', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const other = await instance(onTestFinished, 'moon');
+    const config = { ...site.credentials };
+    const configured = new MastodonService(config);
+    await configured.initialize();
+    onTestFinished(() => configured.shutdown());
+    Object.assign(config, other.credentials);
+    const result = await new MastodonPostTool(configured).execute({ text: 'Sky' });
+    expect(result).toMatchObject({ success: true, data: { outcome: 'confirmed', id: '42' } });
+    expect(creates(site)).toHaveLength(1);
+    expect(other.requests).toHaveLength(0);
   });
 
   it('strips the status and moves a lone content warning into it, as Mastodon does', async ({ onTestFinished }) => {
@@ -753,7 +897,8 @@ describe('MastodonService on masto', () => {
       sensitive: true,
       language: 'en',
     });
-    expect(result).toEqual({ id: '10', url: 'https://example.test/@agent/10', content: '<p>Hello</p>' });
+    // The address names another origin than the configured instance, so it is not returned.
+    expect(result).toEqual({ id: '10', url: null, content: 'Hello' });
   });
 
   it('boosts, favourites, reads the context of and deletes a status by its id', async () => {

@@ -160,10 +160,11 @@ describe('MastodonService', () => {
       await service.initialize();
       const result = await service.postStatus({ text: 'Hello world' });
 
+      // The content is the text sent, never the HTML the server rendered.
       expect(result).toEqual({
         id: 'status-123',
         url: 'https://mastodon.social/@user/status-123',
-        content: '<p>Hello world</p>',
+        content: 'Hello world',
       });
       expect(mockClient.v1.statuses.create).toHaveBeenCalledWith({
         status: 'Hello world',
@@ -278,8 +279,9 @@ describe('MastodonService', () => {
         error: 'invalid_token', error_description: 'Expired ' + credentials.accessToken,
       }, { status: 401 }));
       const result = await service.verifyAccount(credentials);
-      expect(result).toMatchObject({
-        outcome: 'refused', httpStatus: 401, code: 'invalid_token', message: expect.stringContaining('Expired'),
+      expect(result).toEqual({
+        outcome: 'refused', httpStatus: 401, code: 'unauthorized',
+        message: 'Could not verify the account. The instance did not accept the access token.',
       });
       expect(JSON.stringify(result)).not.toContain(credentials.accessToken);
       expect(request).toHaveBeenCalledTimes(2);
