@@ -61,7 +61,6 @@ describe('TwitterChannelAdapter', () => {
         'polls',
         'hashtags',
         'engagement_metrics',
-        'scheduling',
         'content_discovery',
       ];
       expect(adapter.capabilities).toEqual(expected);

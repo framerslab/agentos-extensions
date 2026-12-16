@@ -23,11 +23,13 @@
     "@framers/agentos": ">=0.10.40"
   },
   "dependencies": {
-    "twitter-api-v2": "^1.17.0"
+    "twitter-api-v2": "^1.17.0",
+    "twitter-text": "^3.1.0"
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",
     "@types/node": "^20.0.0",
+    "@types/twitter-text": "^3.1.10",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   },

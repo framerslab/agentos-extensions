@@ -13,7 +13,6 @@ vi.mock('twitter-api-v2', () => ({
       tweet: vi.fn().mockResolvedValue({ data: { id: 'tw-1', text: 'hello' } }),
     };
     v1 = {
-      uploadMedia: vi.fn().mockResolvedValue('media-1'),
       trendsByPlace: vi.fn().mockResolvedValue([{ trends: [] }]),
     };
   },

@@ -18,7 +18,7 @@
     { "kind": "tool", "id": "twitterTimeline", "displayName": "Get Timeline" },
     { "kind": "tool", "id": "twitterDm", "displayName": "Direct Messages" },
     { "kind": "tool", "id": "twitterAnalytics", "displayName": "Engagement Analytics" },
-    { "kind": "tool", "id": "twitterSchedule", "displayName": "Schedule Tweet" },
+    { "kind": "tool", "id": "twitterSchedule", "displayName": "Schedule Tweet (disabled)" },
     { "kind": "tool", "id": "twitterThread", "displayName": "Post Thread" },
     { "kind": "messaging-channel", "id": "twitterChannel", "displayName": "Twitter Channel Adapter" }
   ],
@@ -33,7 +33,6 @@
     "Get trending topics by location",
     "Read home timeline",
     "Send and read direct messages",
-    "Track engagement analytics (likes, retweets, impressions)",
-    "Schedule tweets for future posting"
+    "Track engagement analytics (likes, retweets, impressions)"
   ]
 }

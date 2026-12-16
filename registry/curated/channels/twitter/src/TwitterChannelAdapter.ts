@@ -41,7 +41,7 @@ export class TwitterChannelAdapter {
   readonly displayName = 'Twitter/X';
   readonly capabilities: readonly ChannelCapability[] = [
     'text', 'images', 'video', 'reactions', 'threads', 'polls',
-    'hashtags', 'engagement_metrics', 'scheduling', 'content_discovery',
+    'hashtags', 'engagement_metrics', 'content_discovery',
   ];
 
   private service: TwitterService;
