@@ -9,7 +9,10 @@
 import { createRestAPIClient, type mastodon } from 'masto';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { verifyAccount, sendStatus, type MastodonAccountResult, type MastodonSendResult } from './posting.js';
+import {
+  containsToken, originOf, sendStatus, uploadAttachment, verifyAccount,
+  type MastodonAccountResult, type MastodonSendResult,
+} from './posting.js';
 import type { MastodonSendOptions } from './limits.js';
 
 // ---------------------------------------------------------------------------
@@ -94,6 +97,12 @@ export class MastodonService {
     return sendStatus(credentials, post);
   }
 
+  /** sendStatus with the configured account, for the post tool. Requires initialize(). */
+  async sendConfiguredStatus(post: MastodonSendOptions): Promise<MastodonSendResult> {
+    this.requireClient();
+    return sendStatus(this.config, post);
+  }
+
   async postStatus(options: StatusOptions): Promise<StatusResult> {
     const client = this.requireClient();
     const baseParams = {
@@ -120,28 +129,33 @@ export class MastodonService {
     }
 
     const status = await client.v1.statuses.create(baseParams);
-    return {
-      id: status.id,
-      url: status.url ?? null,
-      content: status.content,
-    };
+    // The server can echo the bearer. Never return a field that holds it in any decoded form.
+    const token = this.config.accessToken;
+    if (typeof status?.id !== 'string' || containsToken(status.id, token)) {
+      throw new Error('Could not confirm the created status.');
+    }
+    const url = typeof status.url === 'string' && !containsToken(status.url, token) ? status.url : null;
+    const content = typeof status.content === 'string' && !containsToken(status.content, token) ? status.content : '';
+    return { id: status.id, url, content };
   }
 
   // ── Media ──
 
+  /** Upload with the configured account and wait for processing. Errors carry no server text. */
   async uploadMedia(filePath: string, description?: string): Promise<string> {
-    const client = this.requireClient();
+    this.requireClient();
+    const origin = originOf(this.config.instanceUrl);
+    if (!origin) throw new Error('Mastodon: the configured instance is not an https origin.');
     const fileBuffer = await readFile(filePath);
-    const fileName = basename(filePath);
-    const blob = new Blob([fileBuffer]);
-    const file = new File([blob], fileName);
-
-    const media = await client.v2.media.create({
-      file,
-      description,
-    });
-
-    return media.id;
+    const file = new File([new Blob([fileBuffer])], basename(filePath));
+    let id: string | undefined;
+    try {
+      id = await uploadAttachment(origin, this.config.accessToken, file, description);
+    } catch {
+      id = undefined;
+    }
+    if (!id) throw new Error('Could not upload the media.');
+    return id;
   }
 
   // ── Reply ──

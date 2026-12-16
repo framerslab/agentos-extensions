@@ -21,7 +21,8 @@ export type MastodonSendResult =
   | MastodonRefusal
   | { outcome: 'unknown'; code: string; message: string; httpStatus?: number };
 
-function originOf(value: string): string | undefined {
+/** The origin of a supplied instance address, or undefined when it is not a bare https origin. */
+export function originOf(value: string): string | undefined {
   if (typeof value !== 'string' || !URL.canParse(value)) return;
   const url = new URL(value);
   const loopback = url.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(url.hostname);
@@ -30,33 +31,91 @@ function originOf(value: string): string | undefined {
   return url.origin;
 }
 
-function containsToken(value: string, token: string): boolean {
-  return value.includes(token) || value.includes(encodeURIComponent(token));
+// HTML names for ASCII characters, with dashes read as a hyphen, so an entity cannot hide a credential character.
+const NAMED_CHARACTERS: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", excl: '!', num: '#', dollar: '$', percnt: '%',
+  lpar: '(', rpar: ')', ast: '*', midast: '*', plus: '+', comma: ',', period: '.', sol: '/', colon: ':',
+  semi: ';', equals: '=', quest: '?', commat: '@', lsqb: '[', lbrack: '[', bsol: '\\', rsqb: ']',
+  rbrack: ']', hat: '^', lowbar: '_', underbar: '_', grave: '`', lcub: '{', lbrace: '{', verbar: '|',
+  vert: '|', rcub: '}', rbrace: '}', tilde: '~', hyphen: '-', dash: '-', minus: '-',
+};
+
+function decodeEntities(value: string): string {
+  return value.replace(/&(#[0-9]{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});?/gi, (entity, name: string) => {
+    if (name[0] !== '#') return NAMED_CHARACTERS[name.toLowerCase()] ?? entity;
+    const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  });
+}
+
+const utf8 = new TextDecoder();
+
+function percentDecode(value: string): string {
+  return value.replace(/(?:%[0-9a-f]{2})+/gi, run => utf8.decode(Uint8Array.from(run.slice(1).split('%'), hex => parseInt(hex, 16))));
+}
+
+/**
+ * Whether a server-supplied string holds the token in any form a reader could decode: repeated
+ * percent-encoding, form encoding as URLSearchParams reads it, HTML character references,
+ * compatibility forms or a change of case.
+ */
+export function containsToken(value: string, token: string): boolean {
+  const needle = token.normalize('NFKC').toLowerCase();
+  let forms = new Set([value]);
+  for (let round = 0; round < 4; round++) {
+    const next = new Set(forms);
+    for (const form of forms) {
+      next.add(percentDecode(form));
+      next.add(percentDecode(form.replaceAll('+', ' ')));
+      next.add(decodeEntities(form));
+      if (next.size > 64) break;
+    }
+    if (next.size === forms.size) break;
+    forms = next;
+  }
+  for (const form of forms) {
+    const plain = form.normalize('NFKC').toLowerCase();
+    // Zero-width and other format characters can split a credential without changing what it reads as.
+    if (plain.includes(needle) || plain.replace(/\p{Cf}/gu, '').includes(needle)) return true;
+  }
+  return false;
 }
 
 function safeId(value: unknown, token: string): value is string {
-  return typeof value === 'string' && /^[\w-]+$/.test(value) && !containsToken(value, token);
+  return typeof value === 'string' && /^[\w-]{1,100}$/.test(value) && !containsToken(value, token);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // Never return an SDK exception, request body or response object. The server can echo the bearer.
 function failure(error: unknown, token: string, code: string, message: string) {
+  if (error instanceof MediaFailure) return serverFailure(token, code, message, error.httpStatus, error.body);
   if (!(error instanceof MastoHttpError)) return { code, message };
   return serverFailure(token, code, message, error.statusCode, {
     code: error.additionalProperties?.code, error: error.message, error_description: error.description,
   });
 }
 
+/** A server explanation, kept only when it is plain text without the token in any form. */
+function safeText(value: unknown, token: string): string {
+  if (typeof value !== 'string') return '';
+  const text = value
+    .replaceAll(token, '[redacted]')
+    .replace(/Bearer\s+\S+/gi, '[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!/^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]{1,1000}$/u.test(text) || containsToken(text, token)) return '';
+  return text.slice(0, 300);
+}
+
 function serverFailure(
   token: string, code: string, message: string, httpStatus: number,
   body: Record<string, unknown>,
 ) {
-  const clean = (value: unknown) => typeof value !== 'string' ? '' : value
-    .replaceAll(token, '[redacted]')
-    .replaceAll(encodeURIComponent(token), '[redacted]')
-    .replace(/Bearer\s+\S+/gi, '[redacted]')
-    .replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
   const serverCode = body.code ?? body.error;
-  const explanation = clean(body.error_description) || clean(body.error);
+  const explanation = safeText(body.error_description, token) || safeText(body.error, token);
   return {
     httpStatus,
     code: typeof serverCode === 'string' && /^[\w.-]{1,80}$/.test(serverCode) && !containsToken(serverCode, token)
@@ -116,24 +175,60 @@ export function verifyAccount(credentials: MastodonConfig): Promise<MastodonAcco
   return withAccount(credentials, async (_client, account) => account);
 }
 
-// The SDK's automatic polling replaces the upload response, hiding the original ID.
-async function uploadPicture(
-  client: mastodon.rest.Client, token: string, file: File, description: string,
+/** An upload or processing answer that is neither success nor "still processing". */
+class MediaFailure extends Error {
+  constructor(readonly httpStatus: number, readonly body: Record<string, unknown>) {
+    super('The instance did not accept the attachment.');
+  }
+}
+
+/** One request with this call's bearer. Redirects fail, so the bearer reaches no other origin. */
+async function call(origin: string, token: string, method: string, path: string, body?: FormData) {
+  const response = await fetch(new Request(origin + path, {
+    method, body, redirect: 'error', signal: AbortSignal.timeout(30_000),
+    headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache, no-store' },
+  }));
+  const json: unknown = await response.json().catch(() => null);
+  return { httpStatus: response.status, body: json };
+}
+
+// Ready only with a non-blank https address for the same attachment.
+function processed(body: unknown, id: string): boolean {
+  if (!isRecord(body) || body.id !== id || typeof body.url !== 'string' || !body.url.trim()) return false;
+  return URL.canParse(body.url) && new URL(body.url).protocol === 'https:';
+}
+
+/**
+ * Upload one attachment and wait until the instance has processed it. The requests are made
+ * here, not through the SDK, because the SDK does not report the response status.
+ * https://docs.joinmastodon.org/methods/media/#v2 answers 200 when processed and 202 while processing.
+ * https://docs.joinmastodon.org/methods/media/#get answers 206 while processing.
+ * Returns the attachment ID, or undefined when the ID is unsafe, changes or never finishes.
+ */
+export async function uploadAttachment(
+  origin: string, token: string, file: File, description?: string,
 ): Promise<string | undefined> {
-  const upload = await client.v2.media.create({ file, description, skipPolling: true });
-  if (!safeId(upload?.id, token)) return;
-  const { id } = upload;
-  if (typeof upload.url === 'string' && upload.url) return id;
+  const form = new FormData();
+  form.set('file', file);
+  if (description !== undefined) form.set('description', description);
+  const upload = await call(origin, token, 'POST', '/api/v2/media', form);
+  if (upload.httpStatus !== 200 && upload.httpStatus !== 202) {
+    throw new MediaFailure(upload.httpStatus, isRecord(upload.body) ? upload.body : {});
+  }
+  // Check the ID before it goes into a polling address.
+  if (!isRecord(upload.body) || !safeId(upload.body.id, token)) return;
+  const id = upload.body.id;
+  if (upload.httpStatus === 200 && processed(upload.body, id)) return id;
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     await delay(1000);
-    try {
-      const media = await client.v1.media.$select(id).fetch();
-      if (media?.id !== id) return;
-      if (typeof media.url === 'string' && media.url) return id;
-    } catch (error) {
-      // Like the SDK, allow a newly uploaded attachment to take time to appear.
-      if (!(error instanceof MastoHttpError && error.statusCode === 404)) throw error;
+    const media = await call(origin, token, 'GET', '/api/v1/media/' + id);
+    if (media.httpStatus === 200) {
+      if (isRecord(media.body) && media.body.id !== id) return;
+      if (processed(media.body, id)) return id;
+    } else if (media.httpStatus !== 206 && media.httpStatus !== 404) {
+      // Like the SDK, allow a new attachment a moment to become visible (404).
+      throw new MediaFailure(media.httpStatus, isRecord(media.body) ? media.body : {});
     }
   }
 }
@@ -144,16 +239,34 @@ async function* statusBody(json: string) {
   yield Buffer.from(json);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+/**
+ * The address of the created status, when the server-supplied value is a plain address on the
+ * chosen origin whose last path segment is the status ID. Returns the parsed form.
+ */
+function statusUrl(value: unknown, origin: string, id: string, token: string): string | undefined {
+  if (typeof value !== 'string' || value.length > 2048 || !URL.canParse(value)) return;
+  const url = new URL(value);
+  // Reject anything the parser rewrites: encoded characters, backslashes, dot segments.
+  if (url.href !== value || url.origin !== origin || url.username || url.password || url.search || url.hash) return;
+  if (!/^(?:\/[\w@.~-]+)+$/.test(url.pathname) || !url.pathname.endsWith('/' + id)) return;
+  if (containsToken(value, token)) return;
+  return url.href;
 }
 
-function statusUrl(value: unknown, origin: string, token: string): value is string {
-  if (typeof value !== 'string' || containsToken(value, token) || !URL.canParse(value)) return false;
-  const url = new URL(value);
-  return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === origin
-    && !url.username && !url.password && url.pathname !== '/';
+// Fields a Status never has. Their presence means a failure, a job or a scheduled status.
+// https://docs.joinmastodon.org/entities/Status/
+const NOT_A_STATUS = ['error', 'errors', 'state', 'status', 'pending', 'failed', 'scheduled_at', 'params'];
+
+/** A receipt is confirmed only as a credible Status by the verified account on the chosen origin. */
+function createdStatus(httpStatus: number, body: unknown, account: MastodonAccount, token: string) {
+  if (httpStatus !== 200 || !isRecord(body) || NOT_A_STATUS.some(field => field in body)) return;
+  if (!safeId(body.id, token) || !isRecord(body.account) || body.account.id !== account.accountId) return;
+  const url = statusUrl(body.url, account.instanceUrl, body.id, token);
+  return url ? { id: body.id, url } : undefined;
 }
+
+// https://docs.joinmastodon.org/methods/statuses/#create documents 401 and 422 as rejections.
+const REJECTED = new Set([401, 422]);
 
 async function createStatus(account: MastodonAccount, token: string, json: string): Promise<MastodonSendResult> {
   const message = 'Could not confirm the created status.';
@@ -164,17 +277,15 @@ async function createStatus(account: MastodonAccount, token: string, json: strin
       body: statusBody(json), duplex: 'half',
     });
     const response = await fetch(request);
-    const body: unknown = await response.json().catch(() => null);
     const httpStatus = response.status;
-    if (httpStatus === 200 && isRecord(body) && safeId(body.id, token)
-      && statusUrl(body.url, account.instanceUrl, token)
-      && !('state' in body || 'error' in body || 'scheduled_at' in body || body.pending || body.status === 'pending')
-      && (body.account === undefined || (isRecord(body.account) && body.account.id === account.accountId))) {
-      return { ...account, id: body.id, url: body.url };
+    const body: unknown = await response.json().catch(() => null);
+    const created = createdStatus(httpStatus, body, account, token);
+    if (created) return { ...account, ...created };
+    if (REJECTED.has(httpStatus) && isRecord(body) && typeof body.error === 'string') {
+      return { outcome: 'refused', ...serverFailure(token, 'rejected', 'The instance rejected the status.', httpStatus, body) };
     }
     if (isRecord(body) && typeof body.error === 'string') {
-      const detail = serverFailure(token, 'unconfirmed', message, httpStatus, body);
-      return { outcome: 'unknown', ...detail };
+      return { outcome: 'unknown', ...serverFailure(token, 'unconfirmed', message, httpStatus, body) };
     }
     return { outcome: 'unknown', code: 'invalid_receipt', message, httpStatus };
   } catch {
@@ -191,13 +302,13 @@ export async function sendStatus(credentials: MastodonConfig, post: MastodonSend
   // Snapshot the approved fields before the first await. Never forward extra request parameters.
   const { text, spoilerText, visibility, sensitive, language } = post;
   const pictures = (post.pictures ?? []).map(picture => ({ file: picture?.file, altText: picture?.altText }));
-  return withAccount<MastodonSendResult>(credentials, async (client, account, token) => {
+  return withAccount<MastodonSendResult>(credentials, async (_client, account, token) => {
     const refusal = await validatePost({ text, spoilerText, pictures }, account.limits);
     if (refusal) return refusal;
 
     const mediaIds: string[] = [];
     for (const { file, altText } of pictures) {
-      const id = await uploadPicture(client, token, file, altText);
+      const id = await uploadAttachment(account.instanceUrl, token, file, altText);
       if (!id) {
         return { outcome: 'refused', code: 'media_failed', message: 'Could not confirm the uploaded picture.' };
       }

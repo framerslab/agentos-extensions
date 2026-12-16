@@ -184,7 +184,7 @@ describe('MastodonService on masto', () => {
     expect(countMastodonCharacters(text, previews[1].limits)).toBe(11);
     const post = (name: string) => ({
       text, pictures: [{
-        file: new File([png('bytes-' + name)], 'sky.png', { type: 'image/png' }),
+        file: new File([png(name.toUpperCase())], 'sky.png', { type: 'image/png' }),
         altText: 'Sunrise in the ' + name,
       }],
     });
@@ -204,7 +204,7 @@ describe('MastodonService on masto', () => {
       ]);
       expect(site.requests.every(r => r.authenticated)).toBe(true);
       expect(site.requests[4].body).toContain('Sunrise in the ' + name);
-      expect(site.requests[4].body).toContain('bytes-' + name + '\r\n');
+      expect(site.requests[4].body).toContain(name.toUpperCase() + '\r\n');
       expect(JSON.parse(site.requests[6].body)).toMatchObject({ status: text, media_ids: [site.mediaId] });
     }
 
@@ -285,11 +285,11 @@ describe('MastodonService on masto', () => {
   });
 
   it.for([
-    ['a percent-encoded hyphen', (origin, token) => origin + '/@sky/42?access_token=' + token.replace('-', '%2D')],
-    ['a twice-encoded hyphen', (origin, token) => origin + '/@sky/42?access_token=' + token.replace('-', '%252D')],
-    ['a form-encoded query', (origin, token) => origin + '/@sky/42?q=' + token.replace('-', '%2d') + '+x'],
+    ['a percent-encoded hyphen', (origin, token) => origin + '/@sky/42?access_token=' + token.replaceAll('-', '%2D')],
+    ['a twice-encoded hyphen', (origin, token) => origin + '/@sky/42?access_token=' + token.replaceAll('-', '%252D')],
+    ['a form-encoded query', (origin, token) => origin + '/@sky/42?q=' + token.replaceAll('-', '%2d') + '+x'],
     ['an upper-case path segment', (origin, token) => origin + '/' + token.toUpperCase() + '/42'],
-    ['an encoded fragment', (origin, token) => origin + '/@sky/42#' + token.replace('-', '%2D')],
+    ['an encoded fragment', (origin, token) => origin + '/@sky/42#' + token.replaceAll('-', '%2D')],
   ])('never confirms a status URL holding the bearer as %s', async ([, url], { onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
     const { instanceUrl, accessToken } = site.credentials;
@@ -546,7 +546,7 @@ describe('MastodonService on masto', () => {
     const { accessToken } = site.credentials;
     const errors = [
       { error: 'Invalid language. Bearer ' + accessToken, code: 'invalid_language' },
-      { error: 'Validation failed: ' + accessToken.replace('-', '%2D') },
+      { error: 'Validation failed: ' + accessToken.replaceAll('-', '%2D') },
     ];
     let next = 0;
     site.overrides.set('POST /api/v1/statuses', res => {

@@ -1,5 +1,6 @@
 import { imageSize } from 'image-size';
 import type { mastodon } from 'masto';
+import { countableText } from './links.js';
 
 /** Snapshot of one instance's status and attachment configuration. Size limits are bytes. */
 export interface MastodonInstanceLimits {
@@ -31,7 +32,10 @@ export interface MastodonSendOptions {
   readonly pictures?: readonly MastodonPicture[];
 }
 
-/** Verification, validation or upload failed before the create request. */
+/**
+ * No status was created: verification, validation or an upload failed before the create
+ * request, or the instance answered the create with a documented rejection (401 or 422).
+ */
 export interface MastodonRefusal {
   outcome: 'refused';
   code: string;
@@ -77,60 +81,59 @@ function graphemes(text: string): number {
   return count;
 }
 
-// https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/account.rb#L72-L76
-// https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/extractor.rb#L3-L42
-// Ruby's POSIX word class includes letters, marks, numbers and connector punctuation.
-const remoteMention = /(?<![=\/\p{L}\p{M}\p{N}\p{Pc}])(@[a-zA-Z0-9_]+(?:[.-]+[a-zA-Z0-9_]+)*)@([\p{L}\p{M}\p{N}\p{Pc}]+(?:[.-]+[\p{L}\p{M}\p{N}\p{Pc}]+)*)/gu;
-
-function shortenMention(match: string, local: string, domain: string, offset: number, text: string): string {
-  const end = offset + match.length;
-  if (Array.from(domain).length > 253 || text.startsWith('://', end) || /[@＠]/u.test(text.charAt(end))) return match;
-  return local;
-}
-
-// Mastodon delegates URL extraction to twitter-text, which includes any IDNA expansion.
-// https://github.com/mastodon/mastodon/blob/v4.5.0/spec/validators/status_length_validator_spec.rb#L56-L81
-// https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/extractor.rb#L3-L7
-// https://github.com/twitter/twitter-text/blob/v3.1.0/rb/lib/twitter-text/extractor.rb#L337-L381
-function extractableUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const { hostname, username, password } = new URL(value);
-  if (username || password || !hostname.includes('.')) return false;
-  const domain = value.slice(value.indexOf('://') + 3).split(/[/:?#]/, 1)[0];
-  const expansion = Math.max(0, hostname.length - Array.from(domain).length);
-  return Array.from(value).length + expansion <= 4096;
-}
-
-// https://github.com/mastodon/mastodon/blob/v4.5.0/app/validators/status_length_validator.rb#L18-L44
-/** Count the warning literally. Only explicit status links get the instance's URL weight. */
+// https://github.com/mastodon/mastodon/blob/v4.5.0/app/validators/status_length_validator.rb#L16-L26
+/**
+ * Count a status the way Mastodon does: grapheme clusters of the content warning followed by the
+ * text, with each link Mastodon extracts at the instance's URL weight and each remote mention
+ * as its local part.
+ */
 export function countMastodonCharacters(
   text: string,
   limits: Pick<MastodonInstanceLimits, 'charactersReservedPerUrl'>,
   spoilerText = '',
 ): number {
-  let links = 0;
-  const body = text.replace(/(?<![a-z0-9@＠$#＃])https?:\/\/[^\s<>"“”]+/giu, token => {
-    // Leave sentence punctuation and unmatched closing parentheses outside the link.
-    let end = token.length;
-    let balance = 0;
-    for (const char of token) {
-      if (char === '(') balance++;
-      if (char === ')') balance--;
-    }
-    while (end > 0) {
-      const last = token[end - 1];
-      if (last === ')' && balance < 0) balance++;
-      else if (!".,!?:;']}>…。，！？".includes(last)) break;
-      end--;
-    }
-    const url = token.slice(0, end);
-    if (!extractableUrl(url)) return token;
-    links++;
-    // Keep a placeholder when segmenting to preserve the link's grapheme boundaries.
-    return 'x' + token.slice(end);
-  });
-  const local = body.replace(remoteMention, shortenMention);
-  return graphemes(spoilerText + local) + links * (limits.charactersReservedPerUrl - 1);
+  const countable = countableText(text);
+  // Each link is one placeholder character in the text, so add the rest of its weight.
+  return graphemes(spoilerText + countable.text) + countable.links * (limits.charactersReservedPerUrl - 1);
+}
+
+// Format signatures of the pictures Mastodon accepts:
+// https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/media_attachment.rb#L60
+// PNG https://www.w3.org/TR/png-3/#5PNG-file-signature
+// GIF https://www.w3.org/Graphics/GIF/spec-gif89a.txt (header block)
+// JPEG starts with the SOI marker FF D8 and another marker, https://www.w3.org/Graphics/JPEG/itu-t81.pdf (Table B.1)
+// WebP https://developers.google.com/speed/webp/docs/riff_container
+// HEIF and AVIF brands as image-size 2.0.3 maps them (dist/esm/types/heif.js in
+// https://registry.npmjs.org/image-size/-/image-size-2.0.3.tgz)
+const HEIF_BRANDS: Record<string, string> = {
+  avif: 'image/avif', heic: 'image/heic', heix: 'image/heic', hevc: 'image/heic', hevx: 'image/heic',
+  mif1: 'image/heif', msf1: 'image/heif',
+};
+
+/** The picture format the bytes hold, as a MIME type, or undefined for anything else. */
+export function pictureType(bytes: Uint8Array): string | undefined {
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';
+  if (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a') return 'image/gif';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  const brand = ascii(8, 12);
+  if (ascii(4, 8) === 'ftyp' && Object.hasOwn(HEIF_BRANDS, brand)) return HEIF_BRANDS[brand];
+}
+
+// The format image-size reports for each MIME type, to check that it read the same picture.
+function sizedAs(type: string, mime: string): boolean {
+  const formats: Record<string, string> = { png: 'image/png', gif: 'image/gif', jpg: 'image/jpeg', webp: 'image/webp' };
+  const format = Object.hasOwn(formats, type) ? formats[type] : Object.hasOwn(HEIF_BRANDS, type) ? HEIF_BRANDS[type] : '';
+  return format === mime;
+}
+
+function readSize(bytes: Uint8Array) {
+  try {
+    return imageSize(bytes);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Check the complete set before starting any media request. */
@@ -156,18 +159,21 @@ export async function validatePost(
       return refuse('picture_too_large', 'The picture must be nonempty and below the instance byte limit.');
     }
     if (typeof altText !== 'string') return refuse('invalid_description', 'Supply alt text for each picture.');
+    // Mastodon measures the description in code points, media_attachment.rb#L204 at v4.5.0.
     if (limits.descriptionLimit !== undefined && Array.from(altText).length > limits.descriptionLimit) {
       return refuse('description_too_long', 'The alt text exceeds the instance description limit.');
     }
-    if (limits.imageMatrixLimit !== undefined) {
-      try {
-        const { width, height } = imageSize(new Uint8Array(await file.arrayBuffer()));
-        if (width * height > limits.imageMatrixLimit) {
-          return refuse('picture_too_large', 'The picture exceeds the instance pixel limit.');
-        }
-      } catch {
-        return refuse('unreadable_picture', 'Could not verify the picture dimensions.');
-      }
+    // Read the format from the bytes. The declared type is only a claim.
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (pictureType(bytes) !== file.type) {
+      return refuse('type_mismatch', 'The picture bytes do not match its declared type.');
+    }
+    const size = readSize(bytes);
+    if (!size?.type || !sizedAs(size.type, file.type)) {
+      return refuse('unreadable_picture', 'Could not read the picture dimensions.');
+    }
+    if (limits.imageMatrixLimit !== undefined && size.width * size.height > limits.imageMatrixLimit) {
+      return refuse('picture_too_large', 'The picture exceeds the instance pixel limit.');
     }
   }
 }

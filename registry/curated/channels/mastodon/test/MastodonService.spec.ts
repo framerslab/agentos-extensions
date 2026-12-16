@@ -349,8 +349,6 @@ describe('MastodonService', () => {
     });
   });
 
-  // ── Media ──
-
   // ── Reply ──
 
   describe('replyToStatus', () => {

@@ -1,11 +1,18 @@
 // @ts-nocheck
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { pictureType } from '../limits.js';
 import type { MastodonService } from '../MastodonService.js';
 
+/**
+ * Posts one status through the configured account with the same checks as sendStatus: fresh
+ * instance limits, one create request, and only checked fields in the result.
+ */
 export class MastodonPostTool {
   readonly id = 'mastodonPost';
   readonly name = 'mastodonPost';
   readonly displayName = 'Post Status';
-  readonly description = 'Post a status (toot) to Mastodon with text, optional content warning, visibility level, and media.';
+  readonly description = 'Post one status (toot) to Mastodon within the instance’s current limits, with an optional content warning, visibility level, and a picture with alt text.';
   readonly category = 'social';
   readonly version = '0.1.0';
   readonly hasSideEffects = true;
@@ -17,11 +24,11 @@ export class MastodonPostTool {
       spoilerText: { type: 'string', description: 'Content warning / spoiler text' },
       visibility: {
         type: 'string',
-        enum: ['public', 'unlisted', 'private', 'direct'],
+        enum: ['public', 'unlisted', 'private'],
         description: 'Post visibility (default: public)',
       },
-      mediaPath: { type: 'string', description: 'Path to media file to attach' },
-      altText: { type: 'string', description: 'Accessibility description for the attached media' },
+      mediaPath: { type: 'string', description: 'Path to a picture to attach, in a format the instance accepts' },
+      altText: { type: 'string', description: 'Accessibility description for the picture (required with a picture)' },
       sensitive: { type: 'boolean', description: 'Mark media as sensitive' },
       language: { type: 'string', description: 'ISO 639-1 language code (e.g. "en")' },
     },
@@ -33,33 +40,49 @@ export class MastodonPostTool {
   async execute(args: {
     text: string;
     spoilerText?: string;
-    visibility?: 'public' | 'unlisted' | 'private' | 'direct';
+    visibility?: 'public' | 'unlisted' | 'private';
     mediaPath?: string;
     altText?: string;
     sensitive?: boolean;
     language?: string;
   }): Promise<{ success: boolean; data?: any; error?: string }> {
-    const mediaIds: string[] = [];
+    let pictures;
     if (args.mediaPath) {
+      let bytes;
       try {
-        mediaIds.push(await this.service.uploadMedia(args.mediaPath, args.altText));
+        bytes = await readFile(args.mediaPath);
       } catch {
-        // Server errors can echo the configured bearer or a local file path.
-        return { success: false, error: 'Could not upload the media.' };
+        // The error names a local path.
+        return { success: false, error: 'Could not read the picture.' };
       }
+      // The type comes from the bytes, never from the file name.
+      const type = pictureType(bytes);
+      if (!type) return { success: false, error: 'Supply a picture in a format the instance accepts.' };
+      pictures = [{ file: new File([bytes], basename(args.mediaPath), { type }), altText: args.altText }];
     }
+    let result;
     try {
-      const result = await this.service.postStatus({
+      result = await this.service.sendConfiguredStatus({
         text: args.text,
         spoilerText: args.spoilerText,
         visibility: args.visibility,
-        mediaIds: mediaIds.length ? mediaIds : undefined,
         sensitive: args.sensitive,
         language: args.language,
+        pictures,
       });
-      return { success: true, data: result };
     } catch {
-      return { success: false, error: 'Could not confirm the status. Check the instance before posting again.' };
+      return { success: false, error: 'The Mastodon service is not initialized.' };
     }
+    // Every field below comes from a checked result, never from a raw server answer.
+    if (result.outcome === 'confirmed') {
+      return { success: true, data: { outcome: 'confirmed', id: result.id, url: result.url } };
+    }
+    const detail = { outcome: result.outcome, code: result.code, ...(result.httpStatus ? { httpStatus: result.httpStatus } : {}) };
+    if (result.outcome === 'refused') return { success: false, error: result.message, data: detail };
+    return {
+      success: false,
+      error: 'Could not confirm the status. Check the instance before posting again.',
+      data: detail,
+    };
   }
 }

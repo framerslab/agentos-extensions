@@ -60,15 +60,17 @@ async function publish(accessToken: string, photo: File) {
 
 Use `countMastodonCharacters(text, limits, spoilerText?)` to preview the length. The exported `MastodonInstanceLimits` contains `maxCharacters`, `charactersReservedPerUrl`, `maxMediaAttachments`, `supportedMimeTypes` and `imageSizeLimit` in bytes. Servers may also provide `videoSizeLimit` in bytes, `imageMatrixLimit` in pixels and `descriptionLimit` for alt text. Each picture needs a `File` with its image MIME type and an `altText` string.
 
-`sendStatus` verifies again and reads fresh limits. It counts graphemes in the status and treats `spoilerText` literally. In the status, only the local part of a remote mention counts. Explicit links up to 4,096 characters use the instance's URL allowance.
+`sendStatus` verifies again and reads fresh limits. It counts graphemes in the status and treats `spoilerText` literally. In the status, only the local part of a remote mention counts. Links count at the instance's URL allowance when Mastodon itself would find them: they start with `http`, `https`, `dat`, `dweb`, `ipfs`, `ipns`, `ssb`, `gopher` or `gemini` followed by `://`, end in a known top-level domain or punycode name, and are at most 4,096 characters. A link stops before trailing characters such as `.`, `,`, `!`, `*`, `~`, `=` or `;`, which count as text. A blank status counts as empty.
 
-Pictures must be smaller than `imageSizeLimit`. Alt text counts Unicode code points against `descriptionLimit`. The service checks every picture before uploading any, preserves alt text and checks that the processed attachment has the uploaded ID. It sends the text unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
+Pictures must be smaller than `imageSizeLimit`. Alt text counts Unicode code points against `descriptionLimit`. The service reads each picture's format from its bytes and refuses a picture whose bytes do not match its declared type (`type_mismatch`). It checks every picture before uploading any and preserves alt text. After an upload it waits while the instance answers 202 or 206, and treats an attachment as ready only when it has a non-blank https address and the uploaded ID. It sends the text unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
 
 | Outcome | Meaning |
 | --- | --- |
-| `confirmed` | HTTP 200 returned a completed status with a string `id` and a string `url` on the chosen origin. |
-| `refused` | Verification, validation or media processing stopped the send before creation. Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
-| `unknown` | Creation was attempted without a valid receipt. This includes HTTP 202, pending results, HTTP errors and lost responses. Check the instance before trying again. The method makes no automatic retry. |
+| `confirmed` | HTTP 200 returned a status by the verified account, with a string `id` and a plain `url` on the chosen origin that ends in that ID, and no failure or scheduling field. |
+| `refused` | No status was created. Verification, validation or media processing stopped the send, or the instance rejected the status with HTTP 401 or 422. Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
+| `unknown` | Creation was attempted without a valid receipt. This includes HTTP 202, pending results, other HTTP errors and lost responses. Check the instance before trying again. The method makes no automatic retry. |
+
+Results carry only values that passed a shape check. A server value that holds the access token in any decoded form (percent or form encoding, HTML references or a change of case) is left out, and a receipt with such a URL stays `unknown`.
 
 ## Configuration for the adapter and tools
 
@@ -84,7 +86,7 @@ Options take precedence over secrets, then environment variables. Option `secret
 
 | Tool | What it does |
 | --- | --- |
-| `mastodonPost` | Posts a status with optional content warning, visibility and media. |
+| `mastodonPost` | Posts one status with optional content warning, visibility and a picture, within the instance's current limits. |
 | `mastodonReply` | Replies to an existing status. |
 | `mastodonBoost` | Boosts or unboosts a status. |
 | `mastodonFavourite` | Favourites or unfavourites a status. |
@@ -99,11 +101,13 @@ Options take precedence over secrets, then environment variables. Option `secret
 | --- | --- | --- | --- |
 | `text` | string | Yes | Status text |
 | `spoilerText` | string | No | Content warning / spoiler text |
-| `visibility` | string, enum: `public`, `unlisted`, `private`, `direct` | No | Post visibility (default: `public`) |
-| `mediaPath` | string | No | Path to media file to attach |
-| `altText` | string | No | Accessibility description for the attachment |
+| `visibility` | string, enum: `public`, `unlisted`, `private` | No | Post visibility (default: `public`) |
+| `mediaPath` | string | No | Path to a picture to attach, in a format the instance accepts |
+| `altText` | string | With a picture | Accessibility description for the picture |
 | `sensitive` | boolean | No | Mark media as sensitive |
 | `language` | string | No | Language code (e.g. `en`) |
+
+The tool sends through `sendStatus` with the configured account, so it rereads the limits, makes one create request and returns only checked fields: `data` holds `outcome` and, when confirmed, `id` and `url`; otherwise `code` and any `httpStatus`, with the reason in `error`.
 
 ### `mastodonReply`
 
@@ -161,7 +165,7 @@ The adapter registers platform `mastodon` and initializes the REST client with a
 
 ## Notes
 
-Posts, replies, boosts, favourites and follows change the configured Mastodon account. Media uploads read local files; the adapter treats media block `url` values as file paths and skips failed uploads. The post tool returns an error when its media upload fails.
+Posts, replies, boosts, favourites and follows change the configured Mastodon account. Media uploads read local files; the adapter treats media block `url` values as file paths and skips failed uploads. The post tool returns an error when its picture is unreadable or its upload fails.
 
 Initialization throws if no access token is available after the token-store fallback. The configured client requires initialization. The per-call methods above work independently. Search and trending limits are passed to the SDK; schema descriptions mention defaults and a search maximum, but the service does not supply those numeric defaults or enforce that maximum. Visibility is passed through to the SDK rather than defaulted locally.
 
