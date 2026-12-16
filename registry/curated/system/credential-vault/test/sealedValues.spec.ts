@@ -577,14 +577,10 @@ describe('a sealed credential store', () => {
     const saved = process.env.CREDENTIAL_VAULT_PASSPHRASE;
     process.env.CREDENTIAL_VAULT_PASSPHRASE = passphrase;
     try {
-      // The key a vault takes from that passphrase when nothing else configures one, and plain derivations of it, each
-      // under the id the vault would write into a sealed text.
+      // The key a vault takes from that passphrase when nothing else configures one, and scrypt of it with a fixed salt,
+      // each under the id the vault would write into a sealed text.
       const vaultKey = serviceOf(createExtensionPack({}))['keys'][0].key;
-      const derived = [
-        vaultKey,
-        crypto.createHash('sha256').update(passphrase).digest(),
-        crypto.scryptSync(passphrase, '', 32),
-      ];
+      const derived = [vaultKey, crypto.scryptSync(passphrase, '', 32), crypto.scryptSync(passphrase, 'credential-vault', 32)];
       const store = new SealedCredentialStore(storage, { current: sealingKey(EARLIER_KEY_ID) }, ALICE);
       for (const [index, key] of derived.entries()) {
         const name = { secretType: 'app-password', rowKey: `environment-${index}` };
