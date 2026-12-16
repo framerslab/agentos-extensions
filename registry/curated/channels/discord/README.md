@@ -8,6 +8,7 @@ Bidirectional Discord messaging for AgentOS via `discord.js`.
 - `discordChannelSendMedia`
 - `discordChannel`
 - `createWebhookSender`, a plain-text post to a Discord webhook, with no bot and no discord.js (see [The webhook sender](#the-webhook-sender))
+- `sendWebhookText` and `verifyWebhook`, a plain-text post and a destination check with the webhook supplied on each call (see [A webhook supplied on each call](#a-webhook-supplied-on-each-call))
 
 ## Runtime Status
 
@@ -111,6 +112,56 @@ Each post sends `POST <url>?wait=true` with `Content-Type: application/json` and
 One deadline, `timeoutMs` (5,000 by default), covers the whole exchange, the body's read included: a response whose headers come at once over a body that never ends still ends within it, as `no_answer`. A caller's `signal` (an outbox's claim deadline, say) joins that deadline, and a signal already aborted sends nothing. An error status ends the request as soon as its answer is given, so an error body that never ends holds no connection. Retrying is the caller's: the sender posts once per call.
 
 The webhook URL carries the webhook's token, so the sender treats it as a secret. It appears in no answer, no error and no log line; the one line the sender writes, through the `logger` option's `warn`, is `discord_webhook` with `{ outcome: 'no_answer' }`, and a logger that throws there changes no answer. A `url` that is not a valid URL makes `createWebhookSender` throw a `TypeError` that leaves the value out.
+
+## A webhook supplied on each call
+
+`sendWebhookText` and `verifyWebhook` take the webhook's URL as an argument of each call, so one process can post through many webhooks, one per destination, without building a sender for each. They read the URL from that argument alone: no pack option, secret map or environment variable stands in for a missing one. Neither is an agent tool, so a URL never passes through a model's tool arguments. Each call builds its own request state and ends it when it answers.
+
+```ts
+import { sendWebhookText, verifyWebhook } from '@framers/agentos-ext-channel-discord';
+
+// When a person connects the webhook: where does it post?
+const check = await verifyWebhook({ url: webhookUrl });
+if (check.outcome === 'confirmed') {
+  // check.destination is { webhookId, channelId, guildId, name }: keep channelId with the connection.
+}
+
+// Each post: the URL comes from the caller's own store, for this call only.
+const result = await sendWebhookText(
+  { url: webhookUrl },
+  { content: 'New on example.com: a guide to window boxes.', expectChannelId: '223344556677889900' },
+  { timeoutMs: 5_000, logger },
+);
+if (result.outcome === 'sent') {
+  // result.messageId, with result.destination.channelId and result.destination.guildId.
+} else if (result.outcome === 'refused') {
+  // Nothing was posted. result.stage, result.reason, Discord's result.code and result.message,
+  // and result.retryAfterMs for a rate limit.
+} else {
+  // 'unknown': the post went out and no message came back. It may exist in result.destination.
+}
+```
+
+`sendWebhookText` makes at most two requests and never repeats either:
+
+1. **The check**, `GET <url>`, Discord's [Get Webhook with Token](https://docs.discord.com/developers/resources/webhook#get-webhook-with-token). The answer must be an incoming webhook (type 1) with the URL's own id and a channel. Only its id, channel, server and default name are kept; the token Discord returns with the object is dropped. With `expectChannelId` set, a webhook that now posts to another channel is refused here. `verifyWebhook` makes this request alone and posts nothing.
+2. **The post**, `POST <url>?wait=true` with `{ "content": "...", "allowed_mentions": { "parse": [] } }`, as the sender above sends it: Discord answers with the created message, and parses no user, role, `@everyone` or `@here` mention.
+
+Before either request, the call refuses a URL that is missing, that is not `https` (plain `http` only on this machine's loopback address, for tests), that carries a query, a fragment or a user name, or whose path is not `/api/webhooks/<id>/<token>`. A query such as `thread_id` would post into a thread. Content that is empty, over 2,000 characters or not text is refused too.
+
+| Outcome | When |
+|---|---|
+| `{ outcome: 'sent', messageId, destination }` | the post's 2xx carries the created message; `messageId` is its `id` |
+| `{ outcome: 'refused', stage: 'input', reason, ... }` | `missing_url`, `invalid_url` or `invalid_content`, before any request |
+| `{ outcome: 'refused', stage: 'check', reason, ... }` | `rejected` (a 4xx; Discord's code 50027 is an invalid webhook token), `rate_limited`, `redirected`, `not_a_webhook`, `destination_changed`, or `unverified` (the check had no answer, or a 5xx); no post was made |
+| `{ outcome: 'refused', stage: 'post', reason, ... }` | `rejected` (a 4xx other than 429; code 10015 is an unknown webhook), `rate_limited` (a 429) or `redirected` (a 3xx, not followed) |
+| `{ outcome: 'unknown', reason: 'no_answer', status: null, destination }` | the post went out and no reply came: the connection dropped, the deadline passed or the caller's `signal` aborted |
+| `{ outcome: 'unknown', reason: 'unconfirmed', status, destination }` | a 2xx without a message (a 204, a body with no `id`, or a body that did not arrive whole) |
+| `{ outcome: 'unknown', reason: 'server_error', status, destination }` | a 5xx after the post: Discord may have made the message |
+
+A refusal carries `status`, Discord's JSON error `code` and its `message` ([JSON error codes](https://docs.discord.com/developers/topics/opcodes-and-status-codes)), each null when there is none. The message is cut to 300 characters, and the webhook's token is replaced with `[redacted]` should it appear in one. A rate limit's `retryAfterMs` is the body's `retry_after`, else the `Retry-After` header, else 30 seconds ([Rate Limits](https://docs.discord.com/developers/topics/rate-limits)). A refusal means nothing was posted, so the same text can be sent again. An unknown outcome means it may have been, so a caller that sends again may post it twice.
+
+`timeoutMs` (5,000 by default) bounds each of the two requests, the body's read included, and a body over 64 KiB reads as not arrived. The only line either function writes, through `logger.warn`, is `discord_webhook` with `{ outcome: 'unknown', reason, status }` for a post whose outcome is unknown. No answer, refusal or log line holds the URL or its token.
 
 ## Source of Truth
 
