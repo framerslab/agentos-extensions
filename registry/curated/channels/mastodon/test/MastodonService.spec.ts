@@ -208,6 +208,19 @@ describe('MastodonService', () => {
         scheduledAt: '2026-04-01T00:00:00Z',
       });
     });
+
+    it('returns the text it sent when the caller changes its object during the request', async () => {
+      await service.initialize();
+      for (const scheduledAt of [undefined, '2030-01-01T00:00:00Z']) {
+        const options = { text: 'First', scheduledAt };
+        mockClient.v1.statuses.create.mockImplementationOnce(async () => {
+          options.text = 'Second';
+          return { id: 'status-7', url: null };
+        });
+        expect(await service.postStatus(options), String(scheduledAt)).toMatchObject({ id: 'status-7', content: 'First' });
+      }
+      expect(mockClient.v1.statuses.create.mock.calls.map(([params]) => params.status)).toEqual(['First', 'First']);
+    });
   });
 
   describe('per-call posting with the installed client', () => {
@@ -219,7 +232,12 @@ describe('MastodonService', () => {
         description_limit: 8, image_matrix_limit: 1,
       },
     };
+    // The receipt for a created status, which the read by its ID returns again.
+    const receipt = { id: '18', url: 'https://example.com/@sky/18', account: { id: '25' } };
     let request;
+    /** The last status create request sent. */
+    const created = () => request.mock.calls.map(([req]) => req)
+      .findLast(req => req.method === 'POST' && new URL(req.url).pathname === '/api/v1/statuses');
     beforeEach(async () => {
       const sdk = await vi.importActual('masto');
       vi.mocked(createRestAPIClient).mockImplementation(sdk.createRestAPIClient);
@@ -230,7 +248,8 @@ describe('MastodonService', () => {
           case '/api/v2/instance':
             return Response.json({ configuration });
           case '/api/v1/statuses':
-            return Response.json({ id: '18', url: 'https://example.com/@sky/18', account: { id: '25' } });
+          case '/api/v1/statuses/18':
+            return Response.json(receipt);
           case '/api/v2/media':
             return Response.json({ id: 'photo', url: 'https://files.example.com/photo.png' });
           default:
@@ -254,22 +273,23 @@ describe('MastodonService', () => {
       expect(await service.sendStatus(credentials, { text })).toMatchObject({
         outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18',
       });
-      expect(await request.mock.calls.at(-1)[0].json()).toMatchObject({ status: text });
+      expect(await created().json()).toMatchObject({ status: text });
     });
 
     it('sends the original warning and visibility with a valid post', async () => {
       const post = { text: 'Sky', spoilerText: 'Clouds', visibility: 'unlisted', sensitive: true, language: 'en' };
       expect(await service.sendStatus(credentials, post)).toMatchObject({ outcome: 'confirmed' });
-      expect(await request.mock.calls.at(-1)[0].json()).toEqual({
+      expect(await created().json()).toEqual({
         status: 'Sky', spoiler_text: 'Clouds', visibility: 'unlisted', sensitive: true, language: 'en',
       });
     });
 
     it('does not invent a URL for a missing receipt field', async () => {
       const respond = request.getMockImplementation();
+      // The normal receipt with only its address missing, so the account check passes and the URL check decides.
       request.mockImplementation(async req => new URL(req.url).pathname === '/api/v1/statuses'
-        ? Response.json({ id: '18', url: null }) : respond(req));
-      expect(await service.sendStatus(credentials, { text: 'Sky' })).toMatchObject({ outcome: 'unknown' });
+        ? Response.json({ ...receipt, url: null }) : respond(req));
+      expect(await service.sendStatus(credentials, { text: 'Sky' })).toMatchObject({ outcome: 'unknown', code: 'invalid_receipt' });
     });
 
     it('refuses malformed verification or a rejected token without disclosing credentials', async () => {
@@ -333,6 +353,7 @@ describe('MastodonService', () => {
       const calls = request.mock.calls.map(([req]) => req.method + ' ' + new URL(req.url).pathname);
       expect(calls).toEqual([
         'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance', 'POST /api/v2/media', 'POST /api/v1/statuses',
+        'GET /api/v1/statuses/18',
       ]);
       expect((await request.mock.calls[2][0].formData()).get('description')).toBe('Calm');
       expect(await request.mock.calls[3][0].json()).toMatchObject({ media_ids: ['photo'] });

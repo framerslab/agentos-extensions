@@ -14,10 +14,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  countMastodonCharacters, MastodonChannelAdapter, MastodonPostTool, MastodonReplyTool, MastodonService,
+  countMastodonCharacters, MastodonBoostTool, MastodonChannelAdapter, MastodonFavouriteTool, MastodonPostTool,
+  MastodonReplyTool, MastodonService,
 } from '../src/index.js';
 
 /** The answers by method and path, in the snake_case a Mastodon server sends. */
@@ -131,6 +132,8 @@ async function instance(cleanup, name: string, maximum = 500, reserved = 23, hos
     ['GET /api/v1/media/' + mediaId]: { id: mediaId, url: 'https://example.com/sky.png' },
     'POST /api/v1/statuses': { id: '42', url: '', account: { id: name } },
   };
+  // A read of the created status by its ID returns the same status.
+  answers['GET /api/v1/statuses/42'] = answers['POST /api/v1/statuses'];
   const overrides = new Map();
   const origin = createServer(async (req, res) => {
     const chunks = [];
@@ -206,7 +209,7 @@ describe('MastodonService on masto', () => {
       expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
         'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
         'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
-        'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId, 'POST /api/v1/statuses',
+        'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId, 'POST /api/v1/statuses', 'GET /api/v1/statuses/42',
       ]);
       expect(site.requests.every(r => r.authenticated)).toBe(true);
       expect(site.requests[4].body).toContain('Sunrise in the ' + name);
@@ -220,8 +223,8 @@ describe('MastodonService on masto', () => {
       outcome: 'refused', code: 'text_too_long', limits: { maxCharacters: 6 },
     });
     expect(original.text).toBe(text);
-    expect(first.requests.slice(7).map(r => r.path)).toEqual(['/api/v1/accounts/verify_credentials', '/api/v2/instance']);
-    expect(second.requests).toHaveLength(7);
+    expect(first.requests.slice(8).map(r => r.path)).toEqual(['/api/v1/accounts/verify_credentials', '/api/v2/instance']);
+    expect(second.requests).toHaveLength(8);
     expect(seen).toHaveLength(0);
   });
 
@@ -432,9 +435,77 @@ describe('MastodonService on masto', () => {
     expect(result).toMatchObject({ outcome: 'confirmed', id: '42' });
     const poll = 'GET /api/v1/media/' + site.mediaId;
     expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual([
-      'POST /api/v2/media', poll, poll, poll, poll, poll, 'POST /api/v1/statuses',
+      'POST /api/v2/media', poll, poll, poll, poll, poll, 'POST /api/v1/statuses', 'GET /api/v1/statuses/42',
     ]);
     expect(JSON.parse(creates(site)[0].body)).toMatchObject({ media_ids: [site.mediaId] });
+  });
+
+  it('keeps polling after a 202 and takes the picture from the 200 that follows', { timeout: 20_000 }, async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    // A 202 means processing continues, even with an address in the body.
+    const answers = [202, 200];
+    let polls = 0;
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
+      res.writeHead(answers[polls++], { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: site.mediaId, url: 'https://example.com/sky.png' }));
+    });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    const result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
+    expect(result).toMatchObject({ outcome: 'confirmed', id: '42' });
+    expect(polls).toBe(2);
+    expect(JSON.parse(creates(site)[0].body)).toMatchObject({ media_ids: [site.mediaId] });
+  });
+
+  it('takes a plain http picture address only on the loopback instance origin itself', { timeout: 20_000 }, async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const other = await instance(onTestFinished, 'moon');
+    // Another loopback origin is not ready. The instance's own origin is. A poll after that one is refused.
+    const answers = [
+      [200, other.credentials.instanceUrl + '/media/sky.png'],
+      [200, site.credentials.instanceUrl + '/media/sky.png'],
+      [422, null],
+    ];
+    let polls = 0;
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
+      const [status, url] = answers[polls++];
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: site.mediaId, url }));
+    });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    const result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
+    expect(result).toMatchObject({ outcome: 'confirmed', id: '42' });
+    expect(polls).toBe(2);
+    expect(JSON.parse(creates(site)[0].body)).toMatchObject({ media_ids: [site.mediaId] });
+    expect(other.requests).toHaveLength(0);
+  });
+
+  it('starts no picture poll after the deadline, even when the wall clock steps back', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const monotonic = performance.now.bind(performance);
+    const wall = Date.now;
+    let elapsed = 0;
+    // After the first poll the monotonic clock passes the 60 s deadline while the wall clock steps back an hour.
+    // A second poll is refused, so a deadline read from the wall clock fails at once instead of polling on.
+    let polls = 0;
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
+      polls++;
+      elapsed = 60_001;
+      res.writeHead(polls === 1 ? 206 : 422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: site.mediaId, url: null }));
+    });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => monotonic() + elapsed);
+    const date = vi.spyOn(Date, 'now').mockImplementation(() => wall() - elapsed * 60);
+    let result;
+    try {
+      result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
+    } finally {
+      now.mockRestore();
+      date.mockRestore();
+    }
+    expect(result).toEqual({ outcome: 'refused', code: 'media_failed', message: 'Could not confirm the uploaded picture.' });
+    expect(polls).toBe(1);
+    expect(creates(site)).toHaveLength(0);
   });
 
   it('refuses picture bytes in a format other than the declared type', async ({ onTestFinished }) => {
@@ -486,7 +557,7 @@ describe('MastodonService on masto', () => {
     expect(decoded(JSON.stringify(result))).not.toContain(accessToken.toLowerCase());
     expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
       'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
-      'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId, 'POST /api/v1/statuses',
+      'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId, 'POST /api/v1/statuses', 'GET /api/v1/statuses/42',
     ]);
     expect(site.requests[2].body).toContain('Clear sky');
   });
@@ -549,6 +620,70 @@ describe('MastodonService on masto', () => {
     expect(result).toMatchObject({ outcome: 'unknown' });
     expect(creates(site)).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
+  });
+
+  // Mastodon's spam filter can answer a create with 200 and a status it never saved
+  // (https://github.com/mastodon/mastodon/blob/v4.5.0/app/lib/antispam.rb#L24-L32), so a confirmed
+  // send first reads the status back by its ID with the same token.
+  it.for([
+    ['a 404, as for a post the spam filter dropped', (res, site) => {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Record not found ' + site.credentials.accessToken }));
+    }],
+    ['another status', (res, site) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: '43', url: site.credentials.instanceUrl + '/@sky/43', account: { id: 'sky' } }));
+    }],
+    ['another account', (res, site) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: '42', url: site.credentials.instanceUrl + '/@sky/42', account: { id: 'moon' } }));
+    }],
+    ['another address', (res, site) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: '42', url: site.credentials.instanceUrl + '/@moon/42', account: { id: 'sky' } }));
+    }],
+    ['no answer', res => res.destroy()],
+    ['a redirect to another instance', (res, site, other) => {
+      res.writeHead(307, { location: other.credentials.instanceUrl + '/api/v1/statuses/42' });
+      res.end();
+    }],
+  ])('leaves a created status unknown when its read-back gives %s', async ([, answer], { onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const other = await instance(onTestFinished, 'moon');
+    site.overrides.set('GET /api/v1/statuses/42', (res, req) => answer(res, site, other, req));
+    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
+    expect(result).toEqual({
+      outcome: 'unknown', code: 'not_read_back',
+      message: 'Could not confirm the created status. The instance did not return it when read back. Check the instance before posting again.',
+    });
+    // One create, then one read of that status by its ID with the same bearer. The read is never a second create.
+    expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual(['POST /api/v1/statuses', 'GET /api/v1/statuses/42']);
+    expect(site.requests.every(r => r.authenticated)).toBe(true);
+    expect(other.requests).toHaveLength(0);
+  });
+
+  it('names a token that cannot read the created status back', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    // A token without read:statuses (https://github.com/mastodon/mastodon/blob/v4.5.0/app/controllers/api/v1/statuses_controller.rb#L8).
+    site.overrides.set('GET /api/v1/statuses/42', res => {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'This action is outside the authorized scopes' }));
+    });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toEqual({
+      outcome: 'unknown', code: 'insufficient_scope',
+      message: 'Could not confirm the created status. The access token lacks a scope this action needs. Check the instance before posting again.',
+    });
+    expect(creates(site)).toHaveLength(1);
+  });
+
+  it('confirms a status only after reading it back once', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({
+      outcome: 'confirmed', id: '42', url: site.credentials.instanceUrl + '/@sky/42',
+    });
+    expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
+      'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance', 'POST /api/v1/statuses', 'GET /api/v1/statuses/42',
+    ]);
   });
 
   it('reports a validation answer as a refusal in the package wording only', async ({ onTestFinished }) => {
@@ -730,6 +865,36 @@ describe('MastodonService on masto', () => {
     expect(creates(site)).toHaveLength(2);
   });
 
+  it('names the undo in a failed unboost or unfavourite', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const configured = new MastodonService(site.credentials);
+    await configured.initialize();
+    onTestFinished(() => configured.shutdown());
+    const echo = res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Rejected ' + site.credentials.accessToken }));
+    };
+    for (const action of ['reblog', 'unreblog', 'favourite', 'unfavourite']) site.overrides.set('POST /api/v1/statuses/10/' + action, echo);
+    const boost = new MastodonBoostTool(configured);
+    const favourite = new MastodonFavouriteTool(configured);
+    expect(await boost.execute({ statusId: '10', undo: true })).toEqual({
+      success: false, error: 'Could not undo the boost. The instance rejected the request.',
+    });
+    expect(await favourite.execute({ statusId: '10', undo: true })).toEqual({
+      success: false, error: 'Could not undo the favourite. The instance rejected the request.',
+    });
+    expect(await boost.execute({ statusId: '10' })).toEqual({
+      success: false, error: 'Could not boost the status. The instance rejected the request.',
+    });
+    expect(await favourite.execute({ statusId: '10' })).toEqual({
+      success: false, error: 'Could not favourite the status. The instance rejected the request.',
+    });
+    expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
+      'POST /api/v1/statuses/10/unreblog', 'POST /api/v1/statuses/10/unfavourite',
+      'POST /api/v1/statuses/10/reblog', 'POST /api/v1/statuses/10/favourite',
+    ]);
+  });
+
   it('keeps a duplicate record answer unknown, because the status can exist', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'east');
     site.overrides.set('POST /api/v1/statuses', res => {
@@ -804,6 +969,17 @@ describe('MastodonService on masto', () => {
     expect(countMastodonCharacters('https://a\u200db.com/' + 'x'.repeat(490), limits)).toBe(505);
     // A short link is charged the URL weight either way.
     expect(countMastodonCharacters('https://\u00e9.com/', limits)).toBe(23);
+  });
+
+  it('counts a link the IDNA versions judge differently apart from the characters beside it', async ({ onTestFinished }) => {
+    const limits = { charactersReservedPerUrl: 23 };
+    // The link alone is 23 clusters. Read as text, its last character U+0600 joins the "!" after it.
+    // Read as a link, Mastodon puts 23 placeholder characters there and counts the "!" on its own: 501.
+    const text = 'a'.repeat(476) + ' https://\u00e9.com/' + 'a'.repeat(8) + '\u0600!';
+    expect(countMastodonCharacters(text, limits)).toBe(501);
+    const site = await instance(onTestFinished, 'sky', 500);
+    expect(await service.sendStatus(site.credentials, { text })).toMatchObject({ outcome: 'refused', code: 'text_too_long' });
+    expect(creates(site)).toHaveLength(0);
   });
 
   it('compares advertised MIME types without case and refuses a picture with no pixels', async ({ onTestFinished }) => {
