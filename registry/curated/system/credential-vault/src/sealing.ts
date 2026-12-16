@@ -1,6 +1,7 @@
 /**
  * @fileoverview How the vault names its keys, binds a sealed value to its record, reports a value that does not open,
- * and reads the entries releases before 0.2.0 wrote.
+ * and reads the entries releases before 0.2.0 wrote; and how the sealed credential store binds a value to its tenant,
+ * account, provider, secret type and row.
  *
  * @module @framers/agentos-ext-credential-vault/sealing
  */
@@ -41,10 +42,43 @@ export function sealContext(platform: string, key: string): string {
   return JSON.stringify(['credential-vault', platform, key]);
 }
 
+/** The text that begins the context of every value `SealedCredentialStore` seals. No other sealed value has it. */
+const SEALED_CREDENTIAL_LABEL = 'credential-vault.sealed-credential';
+
+/** The five names a value kept by `SealedCredentialStore` is sealed for. */
+export interface SealedCredentialBinding {
+  /** The tenant the account belongs to. */
+  tenant: string;
+  /** The account the secret is for. */
+  account: string;
+  /** The provider the secret is used with. */
+  provider: string;
+  /** What kind of secret it is, such as `app-password`. */
+  secretType: string;
+  /** The caller's key for the record the secret belongs to. */
+  rowKey: string;
+}
+
+/**
+ * The additional authenticated data of a value `SealedCredentialStore` seals: the JSON text of
+ * `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`. JSON keeps the boundary
+ * between two names where it was written, so no two sets of names give one text, and the label keeps the text apart
+ * from the context of every other sealed value. A sealed text opens only under the five names it was sealed for.
+ *
+ * The store also keeps the sealed text under this text as its storage key, so two secrets that differ in any of the
+ * five names never share a row.
+ *
+ * @param binding The five names.
+ * @returns The context `sealSecret` and `openSecret` bind, and the storage key.
+ */
+export function sealedCredentialContext(binding: SealedCredentialBinding): string {
+  return JSON.stringify([SEALED_CREDENTIAL_LABEL, binding.tenant, binding.account, binding.provider, binding.secretType, binding.rowKey]);
+}
+
 /**
  * Why a stored credential did not open: `format` for a value that is neither a version 1 sealed text nor a complete
- * entry of an earlier release, `key` when the vault holds no key with the id the value names, `tampered` when the key,
- * the bytes or the record differ from what was sealed.
+ * entry of an earlier release, or that opened to something other than the access-only grant asked for; `key` when no
+ * key held has the id the value names; `tampered` when the key, the bytes or the record differ from what was sealed.
  */
 export type CredentialSealReason = 'format' | 'key' | 'tampered';
 
