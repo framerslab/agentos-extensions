@@ -13,7 +13,9 @@ const { mockLogin } = vi.hoisted(() => {
   return { mockLogin };
 });
 
-vi.mock('@atproto/api', () => ({
+vi.mock('@atproto/api', async importOriginal => ({
+  // The service's error class extends the SDK's own XRPCError.
+  ComAtprotoRepoCreateRecord: (await importOriginal<typeof import('@atproto/api')>()).ComAtprotoRepoCreateRecord,
   BskyAgent: class MockBskyAgent {
     constructor() {}
     session = { did: 'did:plc:test', handle: 'alice.bsky.social', accessJwt: 'access-token', refreshJwt: 'refresh-token' };

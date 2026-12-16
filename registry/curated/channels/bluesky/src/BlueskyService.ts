@@ -7,7 +7,9 @@
 
 import * as diagnosticsChannel from 'node:diagnostics_channel';
 import { debuglog } from 'node:util';
-import { Agent, BskyAgent, RichText, type AppBskyFeedPost, type AtpSessionData } from '@atproto/api';
+import {
+  Agent, BskyAgent, ComAtprotoRepoCreateRecord, RichText, type AppBskyFeedPost, type AtpSessionData,
+} from '@atproto/api';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -153,16 +155,34 @@ const publicErrors = [
   'UpstreamFailure', 'UpstreamTimeout', 'NotEnoughResources', 'Unavailable', 'MisdirectedRequest',
 ];
 
-/** Safe failure for callers of the initialized service. */
-export class BlueskyPostError extends Error implements BlueskyFailure {
-  readonly status: BlueskyFailure['status'];
+// The SDK's XRPCError, the class its clients throw and pass through unchanged.
+// A generated subclass leads to the exact class the installed SDK uses.
+const XRPCError = Object.getPrototypeOf(ComAtprotoRepoCreateRecord.InvalidSwapError) as new (
+  status: number, error?: string, message?: string, headers?: Record<string, string>, options?: ErrorOptions,
+) => Error & { status: number; error?: string; headers?: Record<string, string>; success: false };
+
+/**
+ * Safe failure for callers of the initialized service. It is the SDK's XRPCError,
+ * so `status`, `error` and `headers` keep their SDK meaning: the HTTP status as
+ * the SDK reports it, the protocol error name and the response headers, with
+ * any header that carries a credential removed. A local refusal has status 1
+ * (Unknown), or 400 for an invalid post, and its code as `error`.
+ */
+export class BlueskyPostError extends XRPCError {
+  /** `refused`, or `unknown` when the post may exist. */
+  readonly outcome: BlueskyFailure['status'];
   readonly code: string;
   readonly httpStatus?: number;
   readonly rateLimitReset?: number;
 
-  constructor(failure: BlueskyFailure) {
-    super(failure.message);
-    this.status = failure.status;
+  constructor(failure: BlueskyFailure, response?: { error?: string; headers?: Record<string, string> }) {
+    super(
+      failure.httpStatus ?? (failure.code === 'InvalidPost' ? 400 : 1),
+      response?.error ?? (failure.httpStatus === undefined ? failure.code : undefined),
+      failure.message,
+      response?.headers,
+    );
+    this.outcome = failure.status;
     this.code = failure.code;
     this.httpStatus = failure.httpStatus;
     if (failure.rateLimitReset !== undefined) this.rateLimitReset = failure.rateLimitReset;
@@ -170,7 +190,7 @@ export class BlueskyPostError extends Error implements BlueskyFailure {
 
   toFailure(): BlueskyFailure {
     return {
-      status: this.status, code: this.code, message: this.message,
+      status: this.outcome, code: this.code, message: this.message,
       ...(this.httpStatus !== undefined && { httpStatus: this.httpStatus }),
       ...(this.rateLimitReset !== undefined && { rateLimitReset: this.rateLimitReset }),
     };
@@ -190,11 +210,28 @@ const explanations: Array<[RegExp, string]> = [
 
 const unconfirmedMessage = 'Bluesky did not confirm the post. Check its delivery before posting again.';
 
-function failure(error: unknown, sent = false, responseStatus?: number): BlueskyFailure {
-  if (error instanceof BlueskyPostError) return error.toFailure();
-  // A local refusal raised inside a request handler arrives wrapped by the SDK.
+// Headers that carry credentials by design, dropped from every error.
+const credentialHeaders = new Set([
+  'authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'www-authenticate', 'proxy-authenticate',
+]);
+
+function safeHeaders(headers: unknown, credentials: string[]): Record<string, string> | undefined {
+  if (!headers || typeof headers !== 'object') return undefined;
+  const kept: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (typeof value === 'string' && !credentialHeaders.has(name.toLowerCase()) &&
+        !containsCredential(name + ': ' + value, credentials)) {
+      kept[name] = value;
+    }
+  }
+  return kept;
+}
+
+function postError(error: unknown, credentials: string[], sent = false, responseStatus?: number): BlueskyPostError {
+  if (error instanceof BlueskyPostError) return error;
+  // A local refusal raised inside a request handler can arrive wrapped.
   const cause = (error as { cause?: unknown } | undefined)?.cause;
-  if (!sent && cause instanceof BlueskyPostError) return cause.toFailure();
+  if (!sent && cause instanceof BlueskyPostError) return cause;
   const remote = (error ?? {}) as { error?: unknown; status?: unknown; message?: unknown; headers?: unknown };
   // The SDK reports unlisted 4xx codes as 400, so prefer the raw status when known.
   const status = responseStatus ?? (sent ? undefined : remote.status);
@@ -214,29 +251,39 @@ function failure(error: unknown, sent = false, responseStatus?: number): Bluesky
   // Only a plain number of seconds crosses the boundary, never other header text.
   const reset = httpStatus === 429 ? (remote.headers as Record<string, unknown> | undefined)?.['ratelimit-reset'] : undefined;
   const rateLimitReset = typeof reset === 'string' && /^\d{1,12}$/.test(reset) ? Number(reset) : undefined;
-  return {
+  return new BlueskyPostError({
     status: refused ? 'refused' : 'unknown',
     code,
     ...(httpStatus !== undefined && { httpStatus }),
     ...(rateLimitReset !== undefined && { rateLimitReset }),
     message,
-  };
+  }, httpStatus === undefined ? undefined : {
+    error: code === 'RequestFailed' ? undefined : code,
+    headers: safeHeaders(remote.headers, credentials),
+  });
 }
 
 const compact = (s: string) => s.normalize('NFKC').replace(/[^a-z0-9]/gi, '').toLowerCase();
 
+// Identifiers, host names and headers can contain punctuation, but no
+// credential belongs in them, in full or as any run of eight of its letters and digits.
 function containsCredential(value: string, credentials: Iterable<string>): boolean {
-  // Identifiers can contain punctuation, but credentials never belong in them.
   const normalized = compact(value);
-  return [...credentials].some(secret => {
+  for (const secret of credentials) {
     const trimmed = secret.trim();
-    if (!trimmed) return false;
+    if (!trimmed) continue;
     const bytes = Buffer.from(trimmed);
-    return [trimmed, bytes.toString('base64url'), bytes.toString('hex')].some(candidate => {
+    const whole = [trimmed, bytes.toString('base64url'), bytes.toString('hex')].some(candidate => {
       const key = compact(candidate);
       return key ? normalized.includes(key) : value.includes(candidate);
     });
-  });
+    if (whole) return true;
+    const key = compact(trimmed);
+    for (let i = 0; i + 8 <= key.length; i++) {
+      if (normalized.includes(key.slice(i, i + 8))) return true;
+    }
+  }
+  return false;
 }
 
 function expiresSoon(token: string): boolean {
@@ -262,20 +309,6 @@ function requireSecureServer(url: URL): void {
   }
 }
 
-// A host name is resolved and can be logged before any request is sent. Refuse
-// one that carries a credential, in full or as any run of eight of its letters and digits.
-function hostCarriesCredential(host: string, credentials: Iterable<string>): boolean {
-  const name = compact(host);
-  for (const secret of credentials) {
-    if (containsCredential(host, [secret])) return true;
-    const key = compact(secret);
-    for (let i = 0; i + 8 <= key.length; i++) {
-      if (name.includes(key.slice(i, i + 8))) return true;
-    }
-  }
-  return false;
-}
-
 // With these NODE_DEBUG sections Node prints request targets. Subscribers to
 // these channels receive each request, its host and its headers:
 // https://github.com/nodejs/undici/blob/v6.21.2/lib/core/diagnostics.js
@@ -289,15 +322,19 @@ const requestChannels = [
   'undici:websocket:ping', 'undici:websocket:pong',
 ];
 
-// Sign-in for posting and every post write refuse while any of these is active.
-// A channel subscriber, such as OpenTelemetry's undici instrumentation, counts:
-// it receives each request's target and headers. initialize() and the read and
-// engagement methods do not check diagnostics.
+// Sign-in checks, per-call posts and every post write refuse while any of these
+// is active. A channel subscriber, such as OpenTelemetry's undici instrumentation,
+// counts: it receives each request's target and headers.
 function requestsTraced(): boolean {
   return /http|net|tls|fetch|undici|websocket|\*/i.test(process.env.NODE_DEBUG ?? '') ||
     tracedSections.some(section => debuglog(section).enabled) ||
     requestChannels.some(name => diagnosticsChannel.hasSubscribers(name));
 }
+
+// Subscribers to these receive request and response bodies, which carry the app
+// password and the session tokens at sign-in. initialize() refuses while either has one.
+const bodyChannels = ['undici:request:bodyChunkSent', 'undici:request:bodyChunkReceived'];
+const bodiesTraced = (): boolean => bodyChannels.some(name => diagnosticsChannel.hasSubscribers(name));
 
 const tracingRefusal = (): BlueskyPostError => new BlueskyPostError({
   status: 'refused', code: 'DiagnosticsEnabled',
@@ -306,6 +343,10 @@ const tracingRefusal = (): BlueskyPostError => new BlueskyPostError({
 
 const unsafeServer = (): BlueskyPostError => new BlueskyPostError({
   status: 'refused', code: 'UnsafeServer', message: 'The server address is not safe to contact.',
+});
+
+const superseded = (): BlueskyPostError => new BlueskyPostError({
+  status: 'refused', code: 'Superseded', message: 'A later initialize() or shutdown() replaced this sign-in.',
 });
 
 const identityMismatch = (): BlueskyPostError => new BlueskyPostError({
@@ -353,7 +394,7 @@ function snapshot(text: string, options: EmbedOptions): EmbedOptions {
     },
     images: images?.map(image => ({
       ...copyBlob(image), alt: image.alt,
-      aspectRatio: image.aspectRatio && { ...image.aspectRatio },
+      aspectRatio: image.aspectRatio && { width: image.aspectRatio.width, height: image.aspectRatio.height },
     })),
     langs: langs && [...langs],
     quote: quote && { uri: quote.uri, cid: quote.cid },
@@ -372,6 +413,10 @@ export class BlueskyService {
   private readonly tokens = new Set<string>();
   /** A single-call session for posting or a sign-in check refuses under request diagnostics. */
   private forPosting = false;
+  /** Raised by every initialize() and shutdown(). Only the current sign-in may change state. */
+  private generation = 0;
+  /** A failed refresh answer, kept because the SDK drops it. */
+  private refreshFailure: BlueskyPostError | undefined;
 
   constructor(config: BlueskyConfig) {
     this.config = {
@@ -396,11 +441,13 @@ export class BlueskyService {
     try {
       const { text, images, external, langs } = post;
       const options = snapshot(text, { images, external, langs });
-      return await BlueskyService.withSession(credentials, async (service, identity) => ({
-        ...identity, ...await service.publish(text, options),
-      }));
+      return await BlueskyService.withSession(credentials, async service => {
+        // Report the identity of the session that wrote the post.
+        const { post: result, identity } = await service.publish(text, options);
+        return { ...identity, ...result };
+      });
     } catch (error) {
-      return failure(error);
+      return postError(error, []).toFailure();
     }
   }
 
@@ -422,7 +469,7 @@ export class BlueskyService {
       const result = await perform(service, { did, handle });
       return { status: 'confirmed', ...result };
     } catch (error) {
-      return failure(error);
+      return postError(error, service.credentials()).toFailure();
     } finally {
       // A cleanup failure cannot change the outcome of a completed write.
       await service.close();
@@ -445,15 +492,26 @@ export class BlueskyService {
     return validToken(accessJwt) && validToken(refreshJwt) && active !== false &&
       typeof handle === 'string' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(handle) &&
       typeof did === 'string' && /^did:[a-z]+:[a-z0-9._:-]+$/i.test(did) &&
-      (handle.toLowerCase() === this.config.handle.toLowerCase() || did === this.config.handle) &&
-      !containsCredential(handle + '/' + did, this.credentials());
+      this.matchesIdentifier(session) && !containsCredential(handle + '/' + did, this.credentials());
+  }
+
+  /**
+   * The configured identifier is a handle, a DID or an email address. A server
+   * may leave the email out of the session. The sign-in then binds to the DID it
+   * returns, and every later session must keep that DID.
+   */
+  private matchesIdentifier({ handle, did, email }: AtpSessionData): boolean {
+    const id = this.config.handle.trim().toLowerCase();
+    if (handle.toLowerCase() === id || did === this.config.handle.trim()) return true;
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id) &&
+      (email === undefined || (typeof email === 'string' && email.toLowerCase() === id));
   }
 
   /** Refuse an unsafe server, and a posting request that diagnostics could record. */
   private guard(url: URL, posting: boolean): void {
     requireSecureServer(url);
     if (posting && requestsTraced()) throw tracingRefusal();
-    if (hostCarriesCredential(url.hostname, this.credentials())) throw unsafeServer();
+    if (containsCredential(url.hostname, this.credentials())) throw unsafeServer();
   }
 
   /** Check the session against the configured account and the servers it will contact. */
@@ -465,7 +523,7 @@ export class BlueskyService {
     }
     for (const url of [agent.serviceUrl, agent.dispatchUrl]) {
       requireSecureServer(url);
-      if (hostCarriesCredential(url.hostname, this.credentials())) throw unsafeServer();
+      if (containsCredential(url.hostname, this.credentials())) throw unsafeServer();
     }
     return session;
   }
@@ -473,12 +531,14 @@ export class BlueskyService {
   /** Authenticate the service with the configured handle and app password. */
   async initialize(): Promise<void> {
     await this.shutdown();
+    const attempt = this.generation;
     let agent: BskyAgent | undefined;
+    let loginStatus: number | undefined;
     try {
-      if (this.forPosting && requestsTraced()) throw tracingRefusal();
+      if (this.forPosting ? requestsTraced() : bodiesTraced()) throw tracingRefusal();
       const service = new URL(this.config.service!);
       requireSecureServer(service);
-      if (hostCarriesCredential(service.hostname, [this.config.appPassword])) throw unsafeServer();
+      if (containsCredential(service.hostname, [this.config.appPassword])) throw unsafeServer();
       const signIn: BskyAgent = new BskyAgent({
         service: this.config.service!,
         // Record every token as the SDK receives it, including refreshed ones.
@@ -498,30 +558,55 @@ export class BlueskyService {
             }
             request.headers.set('authorization', `Bearer ${refresh}`);
           }
-          return fetch(request);
+          const response = await fetch(request);
+          // The SDK reports unlisted 4xx codes as 400, so keep the sign-in status.
+          if (url.pathname === '/xrpc/com.atproto.server.createSession') loginStatus = response.status;
+          if (url.pathname === '/xrpc/com.atproto.server.refreshSession' && !response.ok) {
+            // The SDK ignores a failed refresh, so keep its answer for the post that asked for it.
+            const body = await response.clone().json().catch(() => undefined) as
+              { error?: unknown; message?: unknown } | undefined;
+            this.refreshFailure = postError({
+              status: response.status, error: body?.error, message: body?.message,
+              headers: Object.fromEntries(response.headers),
+            }, this.credentials(), false, response.status);
+          }
+          return response;
         },
       });
       agent = signIn;
       await agent.login({ identifier: this.config.handle, password: this.config.appPassword });
+      // A later initialize() or shutdown() owns the service state now.
+      if (attempt !== this.generation) throw superseded();
       this.boundDid = this.checkSession(agent).did;
       this.agent = agent;
       this.running = true;
     } catch (error) {
       // Close a session the checks refused. Cleanup cannot change the refusal.
-      if (agent?.session) await Promise.resolve().then(() => agent!.logout()).catch(() => {});
-      await this.shutdown();
-      throw new BlueskyPostError(failure(error));
+      if (agent) await this.revoke(agent);
+      if (attempt === this.generation) await this.shutdown();
+      throw postError(error, this.credentials(), false, loginStatus);
     }
+  }
+
+  /**
+   * Revoke a session on its sign-in server. While request diagnostics are on,
+   * the request would show the refresh token to them, so the session is only
+   * dropped here and its tokens are discarded with the agent.
+   */
+  private async revoke(agent: BskyAgent): Promise<void> {
+    if (!agent.session || requestsTraced()) return;
+    await Promise.resolve().then(() => agent.logout()).catch(() => {});
   }
 
   /** Revoke the session on its sign-in server and clear local state. */
   private async close(): Promise<void> {
     const agent = this.agent;
-    if (agent) await Promise.resolve().then(() => agent.logout()).catch(() => {});
+    if (agent) await this.revoke(agent);
     await this.shutdown();
   }
 
   async shutdown(): Promise<void> {
+    this.generation++;
     this.agent = null;
     this.boundDid = undefined;
     this.running = false;
@@ -543,9 +628,9 @@ export class BlueskyService {
    */
   async createPost(text: string, options?: Omit<PostOptions, 'text'>): Promise<PostResult> {
     try {
-      return await this.publish(text, snapshot(text, options ?? {}));
+      return (await this.publish(text, snapshot(text, options ?? {}))).post;
     } catch (error) {
-      throw new BlueskyPostError(failure(error));
+      throw postError(error, this.credentials());
     }
   }
 
@@ -558,11 +643,11 @@ export class BlueskyService {
     text: string,
   ): Promise<PostResult> {
     try {
-      return await this.publish(text, snapshot(text, {
+      return (await this.publish(text, snapshot(text, {
         replyTo: { uri: parentUri, cid: parentCid },
-      }), { uri: rootUri, cid: rootCid });
+      }), { uri: rootUri, cid: rootCid })).post;
     } catch (error) {
-      throw new BlueskyPostError(failure(error));
+      throw postError(error, this.credentials());
     }
   }
 
@@ -570,14 +655,16 @@ export class BlueskyService {
     text: string,
     options: EmbedOptions,
     root = options.replyTo,
-  ): Promise<PostResult> {
+  ): Promise<{ post: PostResult; identity: BlueskyIdentity }> {
     if (requestsTraced()) throw tracingRefusal();
     const agent = this.requireAgent();
 
     // The only refresh happens here, before any upload or write. After this
     // point the call holds one token and a token error ends the call.
     if (agent.session && expiresSoon(agent.session.accessJwt)) {
+      this.refreshFailure = undefined;
       await agent.sessionManager.refreshSession();
+      if (this.refreshFailure) throw this.refreshFailure;
     }
     const session = { ...this.checkSession(agent) };
     if (expiresSoon(session.accessJwt)) {
@@ -628,8 +715,9 @@ export class BlueskyService {
         const once = { ...common, ...oneShot(url, method, payload) };
         sent = true;
         const response = await fetch(url, once);
-        replyStatus = response.status;
+        // Only a complete reply counts. One cut off after its status stays unknown.
         const content = await response.text();
+        replyStatus = response.status;
         reply = { status: response.status, text: content };
         const empty = [204, 205, 304].includes(response.status);
         return new Response(empty ? null : content, { status: response.status, headers: response.headers });
@@ -652,7 +740,7 @@ export class BlueskyService {
       try {
         return (await writer.uploadBlob(data, { encoding: mimeType })).data.blob;
       } catch (error) {
-        throw new BlueskyPostError(failure(error, false, uploadStatus));
+        throw postError(error, this.credentials(), false, uploadStatus);
       }
     };
 
@@ -688,9 +776,10 @@ export class BlueskyService {
     try {
       await writer.post(record);
     } catch (error) {
-      throw new BlueskyPostError(failure(error, sent, replyStatus));
+      throw postError(error, this.credentials(), sent, replyStatus);
     }
-    return this.confirm(reply, session);
+    const { did, handle } = session;
+    return { post: this.confirm(reply, session), identity: { did, handle } };
   }
 
   /** Confirm only HTTP 200 with a well-formed body naming a post in the signed-in repository. */
@@ -878,7 +967,9 @@ export class BlueskyService {
 
   private requireAgent(): BskyAgent {
     if (!this.agent) {
-      throw new Error('Bluesky service not initialized. Call initialize() first.');
+      throw new BlueskyPostError({
+        status: 'refused', code: 'NotInitialized', message: 'Bluesky service not initialized. Call initialize() first.',
+      });
     }
     return this.agent;
   }

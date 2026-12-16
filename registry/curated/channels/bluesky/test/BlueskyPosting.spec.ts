@@ -974,12 +974,13 @@ describe('Bluesky posting', () => {
       res.writeHead(400).end(JSON.stringify({ error: 'ExpiredToken', message: 'Token has expired' }));
     };
     pds.options.onRefresh = res => {
-      const { handle, did, accessJwt, refreshJwt } = alice;
+      // The SDK repeats a read only after a refresh that changes the token.
+      const { handle, did, refreshJwt } = alice;
       const didDoc = {
         id: did,
         service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'http://pds.example.invalid' }],
       };
-      res.end(JSON.stringify({ handle, did, accessJwt, refreshJwt, didDoc }));
+      res.end(JSON.stringify({ handle, did, accessJwt: randomUUID(), refreshJwt, didDoc }));
     };
     const error = await service.getTimeline().catch(e => e);
     expect(error).toBeInstanceOf(XRPCError);

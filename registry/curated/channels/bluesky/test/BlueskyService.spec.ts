@@ -109,7 +109,9 @@ const {
   };
 });
 
-vi.mock('@atproto/api', () => ({
+vi.mock('@atproto/api', async importOriginal => ({
+  // The service's error class extends the SDK's own XRPCError.
+  ComAtprotoRepoCreateRecord: (await importOriginal<typeof import('@atproto/api')>()).ComAtprotoRepoCreateRecord,
   // The service confirms a post from the raw create reply, so the mock writer
   // sends its record through the service's request handler.
   Agent: class MockWriter {
