@@ -4,7 +4,9 @@
 // Unicode 15.1 added rule GB9c, which keeps a consonant, a virama and the next consonant in one
 // cluster. ICU applies it from release 74 (rule GB 9.3,
 // https://github.com/unicode-org/icu/blob/release-74-2/icu4c/source/data/brkitr/rules/char.txt#L68),
-// and Intl.Segmenter in Node 22 and later uses that ICU. Ruby has no such rule, so it breaks there.
+// and Intl.Segmenter uses that ICU from Node 22 (ICU 74.2 in
+// https://github.com/nodejs/node/blob/v22.0.0/tools/icu/current_ver.dep, ICU 77.1 in
+// https://github.com/nodejs/node/blob/v24.0.0/tools/icu/current_ver.dep). Ruby has no such rule, so it breaks there.
 
 // Indic_Conjunct_Break=Consonant, the consonants GB9c joins, from Unicode 17.0.0
 // https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt (lines 13106 to 13181).
