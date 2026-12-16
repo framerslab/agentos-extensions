@@ -2,6 +2,8 @@
 
 This pack gives an agent tools to store, retrieve, list, rotate, and import credentials scoped by platform and key. It seals each value with `sealSecret` from `@framers/agentos/auth` (`AES-256-GCM`) and keeps credentials in memory.
 
+It also exports [`SealedCredentialStore`](#sealed-credential-store), a class a server calls to keep an account's standalone secrets as sealed text in storage the server supplies, so they are there after a restart.
+
 ## Installation
 
 ```bash
@@ -113,6 +115,125 @@ The tools return it as `success: false` with the message `credential-vault: the 
 Releases before 0.2.0 stored a value as three hex fields, `encryptedValue`, `iv` and `authTag`: AES-256-GCM under the vault's key, with no key id and no additional authenticated data. An entry in that form still opens. An `encryptedValue` without the `v1.` prefix goes to a reader kept for it (`openLegacyEntry` in `src/sealing.ts`), which uses the key the vault was constructed with; reading leaves the entry as it is, and its next write replaces the whole entry with a sealed text. A value with the `v1.` prefix is opened by `openSecret` alone: when it does not open, that is the error, and the earlier reader is never tried on it.
 
 The vault keeps entries in memory, so an entry in the earlier form is in a vault only when a host placed it there. Such an entry is not bound to its record until it is written again.
+
+## Sealed credential store
+
+`SealedCredentialStore` keeps one account's standalone secrets in storage you supply: an app password, a bot token, a webhook URL, an instance token, or an OAuth grant whose provider issued no refresh token. The sealed text lives in your storage, so the secret is there after a restart. The vault above keeps its entries in memory and loses them when the process ends.
+
+The store is a class a server calls with its own keys. The pack registers no tool for it, and the vault's tools do not read it, so no secret passes through a tool's arguments.
+
+It is built from the `SealedBytesStore` and `SealingKeys` types and the `sealSecret` and `openSecret` functions of `@framers/agentos/auth`, which every core release in the pack's peer range exports. An OAuth grant that has a refresh token stays with the core's `SealedTokenStore`.
+
+```ts
+import type { SealedBytesStore, SealingKeys } from '@framers/agentos/auth';
+import { SealedCredentialStore } from '@framers/agentos-ext-credential-vault';
+
+// Where the sealed texts live: one text per row key. A Map here; a column of a table in a server.
+const rows = new Map<string, string>();
+const values: SealedBytesStore = {
+  get: async (key) => rows.get(key) ?? null,
+  set: async (key, sealed) => {
+    rows.set(key, sealed);
+  },
+  delete: async (key) => {
+    rows.delete(key);
+  },
+};
+
+// The keys come from the server's own configuration, never from the storage above. Each is 32 bytes.
+declare function readKey(id: string): Uint8Array;
+const keys: SealingKeys = { current: { id: 'key-2026-01', key: readKey('key-2026-01') } };
+
+// One store per account.
+const scope = { tenant: 'tenant-north', account: 'alice.example.com', provider: 'example-social' };
+const store = new SealedCredentialStore(values, keys, scope);
+
+declare const appPassword: string;
+await store.save({ secretType: 'app-password', rowKey: 'account-1' }, appPassword);
+
+// In any later process, with the same storage, keys and names:
+const opened = await store.open({ secretType: 'app-password', rowKey: 'account-1' }); // the app password, or null
+```
+
+### Methods
+
+`new SealedCredentialStore(values, keys, scope)` takes the storage, the keys and the account: `scope` is `{ tenant, account, provider }`. A `name` below is `{ secretType, rowKey }`. Every name is a nonempty string that you choose and keep the same for as long as the value is kept.
+
+| Method | What it does | Answers |
+| --- | --- | --- |
+| `save(name, value)` | Seals `value`, a nonempty string, under the current key and writes the sealed text to `name.rowKey`, replacing what was there. Storage is written only after the sealed text has opened again to the same bytes. | Nothing |
+| `open(name)` | Opens what is kept under `name.rowKey`. Reading writes nothing. | The value, or `null` when nothing is kept |
+| `rotate(name)` | Seals the kept value under the current key, with the same binding. | `'rotated'`, `'current'` when the row was under the current key and stayed as it was, or `'absent'` |
+| `clear(rowKey)` | Deletes the row from storage, whether or not it opens. Clearing a row that is not there is no error. | Nothing |
+| `saveAccessGrant(rowKey, grant)` | Keeps an OAuth grant that has no refresh token: its `accessToken`, `expiresAt` and `metadata`. | Nothing |
+| `openAccessGrant(rowKey)` | Opens such a grant. | `{ accessToken, expiresAt, metadata }`, or `null` |
+
+### What a sealed text is bound to
+
+Each value is sealed with AES-256-GCM and a random 96-bit nonce, and bound to five names as additional authenticated data: the JSON text of `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`. The sealed text opens only when all five match. Asked for under another tenant, account, provider or secret type, copied into another row, swapped with another row's text or changed in place, it does not open, and the call throws `CredentialSealError` with the reason `tampered`.
+
+### Keys stay outside storage
+
+The constructor takes the keys: `current` seals, and every key in `previous` only opens. The store hands your storage a row key and a sealed text and nothing else. A sealed text names its key by id, `v1.<keyId>.<base64url(nonce | ciphertext | tag)>`, so keep the keys somewhere other than the storage, such as the server's secret configuration. The store has no default key, reads no environment variable and derives no key from a passphrase. Its fields are private to the class, so printing or serializing a store shows no key.
+
+A key is 32 bytes under an id of 1 to 32 letters, digits, `-` or `_`. No two keys share an id.
+
+### Rotating a key
+
+```ts
+// 1. Give the new key as current and the earlier one as previous. Every row opens, and each save uses the new key.
+const earlier = { id: 'key-2026-01', key: readKey('key-2026-01') };
+const next = { id: 'key-2026-02', key: readKey('key-2026-02') };
+const turned = new SealedCredentialStore(values, { current: next, previous: [earlier] }, scope);
+
+// 2. Rotate each row.
+await turned.rotate({ secretType: 'app-password', rowKey: 'account-1' }); // 'rotated'
+await turned.rotate({ secretType: 'app-password', rowKey: 'account-1' }); // 'current': nothing is written
+await turned.rotate({ secretType: 'app-password', rowKey: 'account-9' }); // 'absent': nothing is kept there
+
+// 3. Once every row answers 'current', leave the earlier key out.
+const after = new SealedCredentialStore(values, { current: next }, scope);
+```
+
+A row an earlier key sealed opens for as long as that key is among `previous`. Without it, `open` and `rotate` of a row nobody rotated throw `CredentialSealError` with the reason `key`, and the row stays as it was.
+
+`rotate` reads a row and then writes it. When something else may write the same row at the same time, such as a `save` in another process, run both inside whatever serializes writes to that row, for example a transaction that locks it.
+
+### Deleting a secret
+
+```ts
+await store.clear('account-1');
+await store.open({ secretType: 'app-password', rowKey: 'account-1' }); // null
+```
+
+`clear` calls your storage's `delete` for that row key and nothing else. It removes a row that does not open as well, so an account whose key is lost can be removed all the same. It makes no request to the provider: revoking the secret there is a separate step of your own.
+
+### A grant without a refresh token
+
+The core's `SealedTokenStore` keeps a grant's refresh token and never its access token, so a grant that came without a refresh token does not outlast the process there. `saveAccessGrant` gives it the same seal as any other secret, under the secret type `oauth-access-grant` (exported as `ACCESS_GRANT_SECRET_TYPE`).
+
+```ts
+import { ACCESS_GRANT_SECRET_TYPE } from '@framers/agentos-ext-credential-vault';
+
+declare const accessToken: string;
+await store.saveAccessGrant('account-2', { accessToken, expiresAt: Date.now() + 3_600_000, metadata: { scope: 'write:posts' } });
+
+const grant = await store.openAccessGrant('account-2'); // { accessToken, expiresAt, metadata }, or null
+await store.rotate({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-2' });
+```
+
+`expiresAt` is in Unix epoch milliseconds. An id token is not kept. A grant with a refresh token is refused with a `TypeError` that names `SealedTokenStore`, and nothing is written.
+
+### Errors
+
+| What is wrong | What is thrown |
+| --- | --- |
+| The storage, a key or a name is missing or malformed; a value is not a nonempty string of well-formed Unicode; a grant has a refresh token, lacks its access token or a finite `expiresAt`, or has metadata that is not an object of strings | `TypeError`, saying which |
+| The kept text was sealed for other names, or its bytes changed | `CredentialSealError` with the reason `tampered` |
+| The kept text names a key the store was not given | `CredentialSealError` with the reason `key` |
+| What is kept is not a sealed text, or what opened under `oauth-access-grant` is not a grant | `CredentialSealError` with the reason `format` |
+
+No message the store throws carries a value, a key or a name it was given, and the store writes to no log. An error your storage's own `get`, `set` or `delete` throws reaches you as it is.
 
 ## Notes
 
