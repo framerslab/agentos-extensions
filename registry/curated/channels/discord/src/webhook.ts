@@ -237,7 +237,7 @@ export type WebhookSendResult =
 /** The Discord API's base address ([API Reference](https://docs.discord.com/developers/reference)). */
 const DEFAULT_API_BASE = 'https://discord.com/api';
 /** A webhook's execute path under the API's base address: `/webhooks/<id>/<token>`, with or without an API version. */
-const WEBHOOK_PATH = /^(?:\/v\d+)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/;
+const WEBHOOK_PATH = /^(?:\/v\d+)?\/webhooks\/([^/]+)\/([A-Za-z0-9_-]+)$/; // loosened in this commit only
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 /** The most of a body read; a longer body reads as not arrived. Discord's message and error bodies are far smaller. */
 const BODY_LIMIT_BYTES = 64 * 1_024;
@@ -270,7 +270,7 @@ function parseWebhook(credentials: unknown, apiBase: string | undefined): Parsed
   // and `wait=false` would drop the created message from the answer.
   const secure = base.protocol === 'https:' || (base.protocol === 'http:' && LOOPBACK_HOSTS.has(base.hostname));
   if (!secure || target.origin !== base.origin) return 'invalid_url';
-  if (target.username !== '' || target.password !== '' || target.search !== '' || target.hash !== '') return 'invalid_url';
+  // Taken out in this commit only: the input test must reach it and fail.
   const prefix = base.pathname.replace(/\/+$/, '');
   if (!target.pathname.startsWith(`${prefix}/`)) return 'invalid_url';
   const path = WEBHOOK_PATH.exec(target.pathname.slice(prefix.length));
