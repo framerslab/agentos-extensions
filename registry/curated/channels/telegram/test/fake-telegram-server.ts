@@ -73,7 +73,7 @@ function unauthorized(res: ServerResponse): void {
 /** Start a loopback Bot API, optionally with a distinct channel for each bot. */
 export async function startFakeTelegram(options?: {
   bots: Record<string, number>;
-  channels: Array<{ id: number; username?: string; author: number }>;
+  channels: Array<{ id: number; username?: string; author: number; admins?: number[] }>;
 }): Promise<FakeTelegram> {
   const calls: FakeTelegramCall[] = [];
   const open = new Set<ServerResponse>();
@@ -128,7 +128,7 @@ export async function startFakeTelegram(options?: {
         if (method === 'getChat') return answer(res, 200, { ok: true, result: chat });
         if (method === 'getChatMember' && payload.user_id === botId) {
           return answer(res, 200, {
-            ok: true, result: { status: 'administrator', user, can_post_messages: botId === channel.author },
+            ok: true, result: { status: 'administrator', user, can_post_messages: botId === channel.author || (channel.admins ?? []).includes(botId) },
           });
         }
         if (method === 'sendMessage' || method === 'sendPhoto') {

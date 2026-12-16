@@ -97,6 +97,101 @@ describe('channel posts over the Bot API', () => {
     expect(service.isRunning).toBe(false);
   });
 
+  it('keeps a rate window for each bot and channel, apart from the configured bot', async () => {
+    await fake.close();
+    fake = await startFakeTelegram({
+      bots: { [first.botToken]: 71, [second.botToken]: 82 },
+      channels: [{ id: -10071, username: 'example_news', author: 71, admins: [82] }],
+    });
+    // The configured bot is bot 71. Every send here goes to the same channel.
+    const limited = new TelegramService({
+      botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true, logger: { warn },
+      rateLimit: { maxRequests: 1, windowMs: 5000 },
+    });
+    await limited.initialize();
+    try {
+      await expect(limited.sendChannelPost({ ...first, channel: -10071, text: 'one' }))
+        .resolves.toMatchObject({ status: 'confirmed', botId: 71, channelId: -10071 });
+      const others = await Promise.race([
+        Promise.all([
+          limited.sendChannelPost({ ...second, channel: -10071, text: 'two' }),
+          limited.sendMessage(-10071, 'three'),
+        ]),
+        sleep(2000).then(() => 'waited for another window'),
+      ]);
+      expect(others).toMatchObject([
+        { status: 'confirmed', botId: 82, channelId: -10071 },
+        { message_id: 17, chat: { id: -10071 } },
+      ]);
+      // The same bot and channel wait for their own window.
+      const again = limited.sendChannelPost({ ...first, channel: -10071, text: 'four' });
+      await expect(Promise.race([again, sleep(1000).then(() => 'waiting')])).resolves.toBe('waiting');
+      await expect(again).resolves.toMatchObject({ status: 'confirmed', botId: 71 });
+    } finally {
+      await limited.shutdown();
+    }
+    expect(creates().map(({ botId, payload }) => `${botId} ${payload.text}`).sort())
+      .toEqual(['71 four', '71 one', '71 three', '82 two']);
+  }, 15_000);
+
+  it('leaves the rate window unused by a post refused for diagnostics', async () => {
+    const limited = new TelegramService({
+      botToken: TOKEN, apiRoot: fake.apiRoot, logger: { warn }, rateLimit: { maxRequests: 1, windowMs: 60_000 },
+    });
+    const listener = () => {};
+    let subscribed = false;
+    // Subscribe while the server answers getChatMember, after that request passed its own check.
+    fake.onRequest((method) => {
+      if (method === 'getChatMember' && !subscribed) {
+        subscribed = true;
+        diagnosticsChannel.subscribe('undici:request:create', listener);
+      }
+    });
+    try {
+      await expect(limited.sendChannelPost({ ...first, channel: -10071, text: 'one' }))
+        .resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+    } finally {
+      diagnosticsChannel.unsubscribe('undici:request:create', listener);
+    }
+    expect(subscribed).toBe(true);
+    expect(creates()).toHaveLength(0);
+    const next = await Promise.race([
+      limited.sendChannelPost({ ...first, channel: -10071, text: 'two' }),
+      sleep(3000).then(() => 'waited for a slot no post used'),
+    ]);
+    expect(next).toMatchObject({ status: 'confirmed', channelId: -10071 });
+    expect(creates()).toHaveLength(1);
+  }, 10_000);
+
+  it.each([
+    '{ maxRequests: 1 }',
+    '{}',
+    '{ maxRequests: 1, windowMs: Infinity }',
+    '{ maxRequests: 0, windowMs: -1 }',
+  ])('sends twice with rateLimit %s instead of hanging', async (rateLimit) => {
+    // A child process, so a send loop that never yields fails on the timeout instead of stalling the run.
+    const script = `
+      const { TelegramService } = require('./dist/TelegramService.js');
+      const done = (text) => process.stdout.write(text, () => process.exit(0));
+      (async () => {
+        const service = new TelegramService({
+          botToken: '${first.botToken}', apiRoot: process.argv[1], sendOnly: true, rateLimit: ${rateLimit},
+        });
+        await service.initialize();
+        const sent = [];
+        for (const text of ['one', 'two']) sent.push((await service.sendMessage(-10071, text)).message_id);
+        for (const text of ['three', 'four']) {
+          sent.push((await service.sendChannelPost({ botToken: '${first.botToken}', channel: -10071, text })).status);
+        }
+        await service.shutdown();
+        done(sent.join(','));
+      })().catch((error) => done('error: ' + error.message));
+    `;
+    const { stdout } = await promisify(execFile)(process.execPath, ['-e', script, fake.apiRoot], { timeout: 5000 });
+    expect(stdout).toBe('17,17,confirmed,confirmed');
+    expect(creates()).toHaveLength(4);
+  }, 10_000);
+
   it('checks only the bot and its own channel permissions without creating a message', async () => {
     await expect(service.checkChannel(first)).resolves.toMatchObject({
       status: 'confirmed', botId: 71, botUsername: 'fixture_71_bot',

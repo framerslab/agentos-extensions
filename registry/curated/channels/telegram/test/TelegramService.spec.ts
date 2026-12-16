@@ -255,6 +255,28 @@ describe('TelegramService', () => {
     it('should throw when not initialized', async () => {
       await expect(service.sendMessage('123', 'hello')).rejects.toThrow('not initialized');
     });
+
+    it('lets every waiting send go when the window resets', async () => {
+      vi.useFakeTimers();
+      try {
+        const limited = new TelegramService({ ...TEST_CONFIG, rateLimit: { maxRequests: 2, windowMs: 1000 } });
+        await limited.initialize();
+        const send = limited.api.sendMessage as any;
+        const before = send.mock.calls.length;
+        const sent = () => send.mock.calls.length - before;
+        const pending = Promise.all([1, 2, 3, 4, 5].map((n) => limited.sendMessage('-10071', `message ${n}`)));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent()).toBe(2);
+        await vi.advanceTimersByTimeAsync(999);
+        expect(sent()).toBe(2);
+        // The three waiters send together when the window resets.
+        await vi.advanceTimersByTimeAsync(1);
+        expect(sent()).toBe(5);
+        await pending;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('sendPhoto', () => {
