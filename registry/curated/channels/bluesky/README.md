@@ -82,9 +82,17 @@ const gallery: BlueskyPostInput = {
 
 Call `publish(appPassword, card)` or `publish(appPassword, gallery)` once for the selected post. A card can omit its thumbnail. A gallery accepts up to four images. Combining a card with pictures fails before upload. Include any required disclosure in the text and applicable image descriptions before approval. The service counts the final text, detects its link offsets in UTF-8 bytes and sends it unchanged.
 
-To verify the identity without posting, call `await BlueskyService.checkSignIn(credentials)`. A confirmed sign-in returns the authenticated `handle` and `did`. A confirmed post also returns `uri`, `cid` and `url`. Other outcomes include a `code` and a safe `message`. A refused post was rejected or never submitted. An unknown outcome can mean the server accepted the write but its reply was lost. The method issues at most one create request.
+To verify the identity without posting, call `await BlueskyService.checkSignIn(credentials)`. A confirmed sign-in returns the authenticated `handle` and `did`. A confirmed post also returns `uri`, `cid` and `url`. Failures include a local `message`, a `code` and, when available, `httpStatus`. The code identifies a known XRPC error or a local failure. Server messages are discarded.
 
-Existing callers can still use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above.
+| Status | What to do |
+| --- | --- |
+| `confirmed` | Keep the returned identifiers and URL. |
+| `refused` | The server rejected the post or the service never submitted it. Correct the input or sign-in problem before trying again. |
+| `unknown` | Check delivery before trying again. This includes a lost response, token expiry reported after submission, HTTP 421 and an invalid confirmation. |
+
+Existing callers can still use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above. It returns `PostResult` on success and throws a `BlueskyPostError` with the same failure fields on error.
+
+Both methods copy media and metadata at call time. They can refresh an expiring session before submission and send at most one create request. A later error never triggers a replay.
 
 ## Configuration
 
@@ -150,6 +158,8 @@ Options take precedence over secrets, then environment variables. `options.secre
 | `langs` | array of string | No | Language tags (e.g. ["en", "ja"]) |
 
 Choose at most one of `external`, `images` and `imagePaths`. The tool uses the initialized service. Keep credentials out of tool arguments.
+
+Read `status` on the tool result. A `confirmed` result has `success: true` and a post in `data`. Both `refused` and `unknown` have `success: false`, a safe `error` and a `code`. For example, a rejected upload is `refused`. A lost reply after submission is `unknown`.
 
 ### `blueskyReply`
 

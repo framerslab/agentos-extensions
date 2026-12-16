@@ -1,4 +1,3 @@
-import { RichText } from '@atproto/api';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
@@ -70,6 +69,10 @@ async function startServer() {
       return;
     }
     if (author && method === 'com.atproto.repo.createRecord') {
+      if (!body.length) {
+        res.writeHead(400).end(JSON.stringify({ error: 'InvalidRecord' }));
+        return;
+      }
       const { repo, collection, record } = JSON.parse(body.toString());
       creates.push({ did: author.did, repo, collection, record });
       if (options.onCreate) return options.onCreate(res);
@@ -107,7 +110,6 @@ describe('Bluesky posting', () => {
   const rawCreates = () => pds.calls.filter(m => m === 'com.atproto.repo.createRecord').length;
   beforeEach(async () => { pds = await startServer(); });
   afterEach(() => {
-    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     pds.close();
   });
@@ -211,9 +213,7 @@ describe('Bluesky posting', () => {
         .toMatchObject({ status: 'refused', code: 'InvalidPost' });
     }
     expect(pds.calls).toEqual([]);
-    // Temporary negative control: reuse the first picture while retaining the descriptions.
-    const repeated = images.map(({ alt }) => ({ ...images[0], alt }));
-    expect(await BlueskyService.createPostWithCredentials(credentials, { text, images: repeated, langs: ['en'] }))
+    expect(await BlueskyService.createPostWithCredentials(credentials, { text, images, langs: ['en'] }))
       .toMatchObject({ status: 'confirmed' });
     expect(pds.uploads).toEqual(images.map(({ data, mimeType }) => ({
       did: alice.did, bytes: [...data], type: mimeType,
@@ -261,8 +261,6 @@ describe('Bluesky posting', () => {
     pds.options.onCreate = res => res.destroy();
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
       .toMatchObject({ status: 'unknown' });
-    // Temporary negative control: replay without credentials after the lost reply.
-    await fetch(pds.credentials(alice).service + '/xrpc/com.atproto.repo.createRecord', { method: 'POST' });
     expect(rawCreates()).toBe(1);
     expect(pds.creates).toHaveLength(1);
     expect(pds.closed).toEqual([alice.did]);
@@ -447,10 +445,6 @@ describe('Bluesky posting', () => {
   });
 
   it('counts combining marks with their base characters at the grapheme limit', async () => {
-    // Temporary negative control: count code points instead of graphemes.
-    vi.spyOn(RichText.prototype, 'graphemeLength', 'get').mockImplementation(function (this: RichText) {
-      return [...this.text].length;
-    });
     const text = 'e\u0301'.repeat(300);
     const credentials = pds.credentials(alice);
     expect((await BlueskyService.createPostWithCredentials(credentials, { text: text + '!' })).status).toBe('refused');

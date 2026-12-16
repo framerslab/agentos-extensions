@@ -17,7 +17,7 @@ const {
   mockGetPostThread, mockResolveHandle,
 } = vi.hoisted(() => {
   const mockLogin = vi.fn().mockResolvedValue({});
-  const mockPost = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.post/abc', cid: 'cid-1' });
+  const mockPost = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.post/abc', cid: 'bafkrei' + 'a'.repeat(52) });
   const mockLike = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.like/xyz' });
   const mockDeleteLike = vi.fn().mockResolvedValue({});
   const mockRepost = vi.fn().mockResolvedValue({ uri: 'at://did:plc:test/app.bsky.feed.repost/rp1' });
@@ -110,10 +110,16 @@ const {
 });
 
 vi.mock('@atproto/api', () => ({
+  Agent: class MockWriter {
+    post = mockPost;
+  },
   BskyAgent: class MockBskyAgent {
+    session = {
+      did: 'did:plc:test', handle: makeConfig().handle,
+      accessJwt: crypto.randomUUID(), refreshJwt: crypto.randomUUID(),
+    };
     constructor() {}
     login = mockLogin;
-    post = mockPost;
     like = mockLike;
     deleteLike = mockDeleteLike;
     repost = mockRepost;
@@ -236,7 +242,7 @@ describe('BlueskyService', () => {
       const result = await service.createPost('Hello Bluesky!');
 
       expect(result.uri).toBe('at://did:plc:test/app.bsky.feed.post/abc');
-      expect(result.cid).toBe('cid-1');
+      expect(result.cid).toBe('bafkrei' + 'a'.repeat(52));
       expect(result.url).toContain('bsky.app/profile/alice.bsky.social/post/abc');
       expect(mockPost).toHaveBeenCalledTimes(1);
     });
@@ -265,9 +271,9 @@ describe('BlueskyService', () => {
       const external = { uri: 'https://example.com', title: 'Guide', description: 'Stars' };
       expect(tool.inputSchema.properties).not.toHaveProperty('appPassword');
       expect(await tool.execute({ text: 'Sky', external, imagePaths: ['missing.png'] }))
-        .toMatchObject({ success: false, error: expect.stringMatching(/card/i) });
+        .toMatchObject({ success: false, status: 'refused', error: expect.stringMatching(/card/i) });
       expect(mockPost).not.toHaveBeenCalled();
-      expect(await tool.execute({ text: 'Sky', external })).toMatchObject({ success: true });
+      expect(await tool.execute({ text: 'Sky', external })).toMatchObject({ success: true, status: 'confirmed' });
       expect(mockPost.mock.calls[0][0].embed).toEqual({ $type: 'app.bsky.embed.external', external });
     });
 

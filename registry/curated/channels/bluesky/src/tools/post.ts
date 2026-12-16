@@ -2,7 +2,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import type { BlueskyExternal, BlueskyImage, BlueskyService, PostResult } from '../BlueskyService.js';
+import { BlueskyPostError, type BlueskyExternal, type BlueskyImage, type BlueskyService, type PostResult } from '../BlueskyService.js';
 
 /** File-based media inputs for the post tool. */
 export interface BlueskyPostArgs {
@@ -11,6 +11,15 @@ export interface BlueskyPostArgs {
   images?: Array<{ path: string; alt: string; aspectRatio?: BlueskyImage['aspectRatio'] }>;
   external?: Omit<BlueskyExternal, 'thumb'> & { thumbPath?: string };
   langs?: string[];
+}
+
+/** Existing success, data and error fields plus delivery status. */
+export type BlueskyPostToolResult =
+  | { success: true; status: 'confirmed'; data: PostResult; error?: never }
+  | { success: false; status: 'refused' | 'unknown'; code: string; httpStatus?: number; error: string; data?: never };
+
+function refused(error: string): BlueskyPostToolResult {
+  return { success: false, status: 'refused', code: 'InvalidPost', error };
 }
 
 /** Infer MIME type from file extension. */
@@ -73,18 +82,21 @@ export class BlueskyPostTool {
 
   constructor(private service: BlueskyService) {}
 
-  async execute(args: BlueskyPostArgs): Promise<{ success: boolean; data?: PostResult; error?: string }> {
-    if (args.external && (args.images?.length || args.imagePaths?.length)) {
-      return { success: false, error: 'Choose a link card or pictures.' };
-    }
-    if (args.images?.length && args.imagePaths?.length) {
-      return { success: false, error: 'Choose images or imagePaths.' };
-    }
-    const files: BlueskyPostArgs['images'] = args.images?.length
-      ? args.images : args.imagePaths?.map(path => ({ path, alt: '' }));
-    if (files && files.length > 4) return { success: false, error: 'Supply at most four pictures.' };
-
+  async execute(input: BlueskyPostArgs): Promise<BlueskyPostToolResult> {
+    let submitting = false;
     try {
+      // Snapshot paths and nested metadata before the first file read.
+      const args = structuredClone(input);
+      if (args.external && (args.images?.length || args.imagePaths?.length)) {
+        return refused('Choose a link card or pictures.');
+      }
+      if (args.images?.length && args.imagePaths?.length) {
+        return refused('Choose images or imagePaths.');
+      }
+      const files: BlueskyPostArgs['images'] = args.images?.length
+        ? args.images : args.imagePaths?.map(path => ({ path, alt: '' }));
+      if (files && files.length > 4) return refused('Supply at most four pictures.');
+
       const images: BlueskyImage[] = [];
       for (const { path, alt, aspectRatio } of files ?? []) {
         images.push({ ...await readImage(path), alt, aspectRatio });
@@ -95,14 +107,20 @@ export class BlueskyPostTool {
         external = { uri, title, description };
         if (thumbPath !== undefined) external.thumb = await readImage(thumbPath);
       }
+      submitting = true;
       const result = await this.service.createPost(args.text, {
         images: images.length ? images : undefined,
         external,
         langs: args.langs,
       });
-      return { success: true, data: result };
-    } catch {
-      return { success: false, error: 'Could not confirm the Bluesky post.' };
+      return { success: true, status: 'confirmed', data: result };
+    } catch (error) {
+      if (error instanceof BlueskyPostError) {
+        const { message, ...outcome } = error.toFailure();
+        return { success: false, ...outcome, error: message };
+      }
+      if (!submitting) return refused('Could not prepare the post or read the supplied pictures.');
+      return { success: false, status: 'unknown', code: 'RequestFailed', error: 'Could not confirm the Bluesky post.' };
     }
   }
 }
