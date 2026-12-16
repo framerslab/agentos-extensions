@@ -8,6 +8,7 @@ Bidirectional Discord messaging for AgentOS via `discord.js`.
 - `discordChannelSendMedia`
 - `discordChannel`
 - `createWebhookSender`, a plain-text post to a Discord webhook, with no bot and no discord.js (see [The webhook sender](#the-webhook-sender))
+- `sendWebhookText` and `verifyWebhook`, a plain-text post and a destination check with the webhook supplied on each call (see [A webhook supplied on each call](#a-webhook-supplied-on-each-call))
 
 ## Runtime Status
 
@@ -95,6 +96,7 @@ Each post sends `POST <url>?wait=true` with `Content-Type: application/json` and
 - **`content`** is the message's text, up to 2,000 characters ([Execute Webhook](https://docs.discord.com/developers/resources/webhook)). The sender refuses an empty post, or one over 2,000 characters, before any request.
 - **`allowed_mentions: { parse: [] }`** suppresses every mention in the message: Discord parses none of its user, role, `@everyone` or `@here` mentions ([Allowed Mentions](https://docs.discord.com/developers/resources/message)). Discord recommends `allowed_mentions` on webhook posts "to prevent unexpected mentions" ([Execute Webhook](https://docs.discord.com/developers/resources/webhook)).
 - **A 429** carries a JSON body whose `retry_after` is the number of seconds to wait, and Discord asks clients to wait by the `Retry-After` header or that field ([Rate Limits](https://docs.discord.com/developers/topics/rate-limits)).
+- **The body is a string.** Node's fetch may send such a request again on a new connection after a 421 ([undici, lib/web/fetch/index.js](https://github.com/nodejs/undici/blob/v6.29.2/lib/web/fetch/index.js#L1644-L1673)), so one `post` can reach Discord twice. `sendWebhookText`, below, sends its body as a stream and cannot.
 - **No redirect is followed.** A 301 or 302 followed on a POST becomes a GET with no body ([Fetch, HTTP-redirect fetch](https://fetch.spec.whatwg.org/#http-redirect-fetch)), and a GET of a webhook's URL returns the webhook object ([Get Webhook with Token](https://docs.discord.com/developers/resources/webhook#get-webhook-with-token)), whose `id` would read as a created message although none was posted. A 3xx is `failed` with its status. `http://discord.com` answers a webhook POST with a 301 to `https://`, so the URL starts with `https://`.
 
 `post` resolves to one of three answers and never throws:
@@ -111,6 +113,59 @@ Each post sends `POST <url>?wait=true` with `Content-Type: application/json` and
 One deadline, `timeoutMs` (5,000 by default), covers the whole exchange, the body's read included: a response whose headers come at once over a body that never ends still ends within it, as `no_answer`. A caller's `signal` (an outbox's claim deadline, say) joins that deadline, and a signal already aborted sends nothing. An error status ends the request as soon as its answer is given, so an error body that never ends holds no connection. Retrying is the caller's: the sender posts once per call.
 
 The webhook URL carries the webhook's token, so the sender treats it as a secret. It appears in no answer, no error and no log line; the one line the sender writes, through the `logger` option's `warn`, is `discord_webhook` with `{ outcome: 'no_answer' }`, and a logger that throws there changes no answer. A `url` that is not a valid URL makes `createWebhookSender` throw a `TypeError` that leaves the value out.
+
+## A webhook supplied on each call
+
+`sendWebhookText` and `verifyWebhook` take the webhook's URL as an argument of each call, so one process can post through many webhooks, one per destination, without building a sender for each. They read the URL from that argument alone: no pack option, secret map or environment variable stands in for a missing one. Neither is an agent tool, so a URL never passes through a model's tool arguments. Each call builds its own request state and ends it when it answers.
+
+```ts
+import { sendWebhookText, verifyWebhook } from '@framers/agentos-ext-channel-discord';
+
+// When a person connects the webhook: where does it post?
+const check = await verifyWebhook({ url: webhookUrl });
+if (check.outcome === 'confirmed') {
+  // check.destination is { webhookId, channelId, guildId, name }: keep channelId with the connection.
+}
+
+// Each post: the URL comes from the caller's own store, for this call only.
+const result = await sendWebhookText(
+  { url: webhookUrl },
+  { content: 'New on example.com: a guide to window boxes.', expectChannelId: '223344556677889900' },
+  { timeoutMs: 5_000, logger }, // apiBase: 'https://discord.com/api' by default
+);
+if (result.outcome === 'sent') {
+  // result.messageId, with result.destination.channelId and result.destination.guildId.
+} else if (result.outcome === 'refused') {
+  // Nothing was posted. result.stage, result.reason, Discord's result.code and result.message,
+  // and result.retryAfterMs for a rate limit.
+} else {
+  // 'unknown': the post went out and no message came back. It may exist in result.destination.
+}
+```
+
+`sendWebhookText` makes at most two requests and never repeats either:
+
+1. **The check**, `GET <url>`, Discord's [Get Webhook with Token](https://docs.discord.com/developers/resources/webhook#get-webhook-with-token). The answer must be an incoming webhook (type 1) with the URL's own id and a channel. Only its id, channel, server and default name are kept. The token Discord returns with the object is dropped, and taken out of the name should it appear there. With `expectChannelId` set, a webhook that now posts to another channel is refused here. `verifyWebhook` makes this request alone and posts nothing. It answers `confirmed` with the destination, a refusal, or `unknown` with a reason: `no_answer` (no status came back), `unconfirmed` (a 2xx whose body the deadline or the caller's `signal` cut, or over 64 KiB) or `server_error` (a 5xx).
+2. **The post**, `POST <url>?wait=true` with `{ "content": "...", "allowed_mentions": { "parse": [] } }`, as the sender above sends it: Discord answers with the created message, and parses no user, role, `@everyone` or `@here` mention. The body goes as a stream that can be read once, with its `content-length`. Node's fetch sends a request again on a new connection after a 421 when its body can be read again, as a string body can ([undici, lib/web/fetch/index.js](https://github.com/nodejs/undici/blob/v6.29.2/lib/web/fetch/index.js#L1644-L1673)); with a stream the 421 comes back once, so one call never makes two messages.
+
+Before either request, the call refuses a URL that is missing, that carries a query, a fragment or a user name, that is not `<apiBase>/webhooks/<id>/<token>` (an API version such as `/v10` may come before `/webhooks`), or whose token is under 16 characters, a URL cut short. `apiBase` is an option of the call, `https://discord.com/api` by default, the API's base address ([API Reference](https://docs.discord.com/developers/reference)). With Discord's base address, a URL on `canary.discord.com`, `ptb.discord.com` or `discordapp.com` is taken as the same webhook, and both requests go to `https://discord.com/api`. A URL on any other host or port is refused, so a URL that reaches the call from a form cannot send a request anywhere but Discord. Tests point `apiBase` at a stand-in; plain `http` is accepted there only on this machine's loopback address. A query such as `thread_id` would post into a thread. Content that is empty, over 2,000 characters or not text is refused too.
+
+The check and the post are two requests. A webhook moved to another channel between them posts in its new channel: the message exists, so the answer is `sent`, and its `destination.channelId` names the channel the message is in. A caller that set `expectChannelId` compares the two.
+
+| Outcome | When |
+|---|---|
+| `{ outcome: 'sent', messageId, destination }` | the post's 2xx carries the created message; `messageId` is its `id` |
+| `{ outcome: 'refused', stage: 'input', reason, ... }` | `missing_url`, `invalid_url` or `invalid_content`, before any request |
+| `{ outcome: 'refused', stage: 'check', reason, ... }` | `rejected` (a 4xx; Discord's code 50027 is an invalid webhook token), `rate_limited`, `redirected`, `not_a_webhook`, `destination_changed`, or `unverified` (the check had no answer, or a 5xx); no post was made |
+| `{ outcome: 'refused', stage: 'post', reason, ... }` | `rejected` (a 4xx other than 429; code 10015 is an unknown webhook), `rate_limited` (a 429) or `redirected` (a 3xx, not followed) |
+| `{ outcome: 'unknown', reason: 'no_answer', status: null, destination }` | the post went out and no status came back: the connection dropped, or the deadline or the caller's `signal` ended the request first |
+| `{ outcome: 'unknown', reason: 'unconfirmed', status, destination }` | a 2xx came back without a whole message: a 204, a body with no `id`, or a body the deadline or the caller's `signal` cut, or over 64 KiB |
+| `{ outcome: 'unknown', reason: 'server_error', status, destination }` | a 5xx after the post: Discord may have made the message |
+| `{ outcome: 'unknown', reason: 'misdirected', status: 421, destination }` | a 421 (Misdirected Request) after the post; the post is not sent again |
+
+A refusal carries `status`, Discord's JSON error `code` and its `message` ([JSON error codes](https://docs.discord.com/developers/topics/opcodes-and-status-codes)), each null when there is none. The message is cut to 300 characters, and the webhook's token is replaced with `[redacted]` should it appear in one. A rate limit's `retryAfterMs` is the body's `retry_after`, else the `Retry-After` header, else 30 seconds ([Rate Limits](https://docs.discord.com/developers/topics/rate-limits)). A refusal means nothing was posted, so the same text can be sent again. An unknown outcome means it may have been, so a caller that sends again may post it twice.
+
+`timeoutMs` (5,000 by default) bounds each of the two requests, the body's read included, and a body over 64 KiB counts as one that did not arrive whole. The only line either function writes, through `logger.warn`, is `discord_webhook` with `{ outcome: 'unknown', reason, status }` for a post whose outcome is unknown. No answer, refusal or log line holds the URL or its token.
 
 ## Source of Truth
 
