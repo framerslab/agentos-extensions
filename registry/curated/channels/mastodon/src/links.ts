@@ -1,5 +1,6 @@
 import { domainToASCII } from 'node:url';
 import { COUNTRY_TLDS, GENERIC_TLDS } from './tlds.js';
+import { unassignedIn32 } from './unassigned.js';
 
 // A port of the entity extraction Mastodon uses to count a status.
 // Mastodon v4.5.0 counts with StatusLengthValidator, which extracts links and mentions,
@@ -220,11 +221,16 @@ function extractLinks(chars: string[]): Entity[] {
 
 // extractor.rb#L372-L385 is_valid_domain: the link plus any IDNA expansion of its domain.
 // IDN::Idna.toASCII fails on a label outside 1 to 63 characters (RFC 3490, section 4.1, step 8:
-// https://www.rfc-editor.org/rfc/rfc3490#section-4.1) and on what it cannot encode.
+// https://www.rfc-editor.org/rfc/rfc3490#section-4.1) and on what it cannot encode. Mastodon pins
+// idn-ruby 0.1.5, which calls libidn's idna_to_ascii_8z with flags 0, without IDNA_ALLOW_UNASSIGNED
+// (https://github.com/deepfryed/idn-ruby/blob/v0.1.5/ext/idna.c#L84-L89,
+// https://www.gnu.org/software/libidn/manual/libidn.html#Control-Flags). A label holding a code
+// point unassigned in Unicode 3.2, such as an emoji, therefore fails.
 function validDomain(length: number, domain: string): boolean {
   let encoded = 0;
   const labels = domain.split(/[.\u3002\uff0e\uff61]/u);
   for (const label of labels) {
+    if (Array.from(label).some(char => unassignedIn32(char.codePointAt(0)!))) return false;
     const ascii = /^\p{ASCII}*$/u.test(label) ? label : domainToASCII(label);
     if (!ascii || ascii.length > 63) return false;
     encoded += ascii.length;

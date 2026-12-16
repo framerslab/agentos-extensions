@@ -1,5 +1,6 @@
 import { imageSize } from 'image-size';
 import type { mastodon } from 'masto';
+import { graphemeClusters } from './clusters.js';
 import { countableText } from './links.js';
 
 /** Snapshot of one instance's status and attachment configuration. Size limits are bytes. */
@@ -73,28 +74,51 @@ export function readLimits(instance: mastodon.v2.Instance): MastodonInstanceLimi
   };
 }
 
-const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+// Rails String#blank?: only White_Space characters.
+// https://github.com/rails/rails/blob/v8.0.3/activesupport/lib/active_support/core_ext/object/blank.rb#L136-L159
+function blank(text: string): boolean {
+  return /^\p{White_Space}*$/u.test(text);
+}
 
-function graphemes(text: string): number {
-  let count = 0;
-  for (const _ of segmenter.segment(text)) count++;
-  return count;
+// Ruby String#strip removes NUL, tab, line feed, vertical tab, form feed, carriage return and space
+// from both ends (lstrip_offset and rstrip_offset, https://github.com/ruby/ruby/blob/v3_4_7/string.c#L10224-L10332).
+// An index scan, so a long inner run of spaces costs linear time.
+const RUBY_SPACE = new Set(['\0', '\t', '\n', '\v', '\f', '\r', ' ']);
+function rubyStrip(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && RUBY_SPACE.has(text[start])) start++;
+  while (end > start && RUBY_SPACE.has(text[end - 1])) end--;
+  return text.slice(start, end);
+}
+
+/**
+ * The text and content warning Mastodon validates. A blank status with a content warning takes
+ * the warning as its text (https://github.com/mastodon/mastodon/blob/v4.5.0/app/services/post_status_service.rb#L69),
+ * and both are stripped before validation (https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/status.rb#L149
+ * and L429-L432). The text sent is not changed.
+ */
+function validatedText(text: string, spoilerText = ''): { text: string; spoilerText: string } {
+  if (blank(text) && !blank(spoilerText)) return { text: rubyStrip(spoilerText), spoilerText: '' };
+  return { text: rubyStrip(text), spoilerText: rubyStrip(spoilerText) };
 }
 
 // https://github.com/mastodon/mastodon/blob/v4.5.0/app/validators/status_length_validator.rb#L16-L26
 /**
- * Count a status the way Mastodon does: grapheme clusters of the content warning followed by the
- * text, with each link Mastodon extracts at the instance's URL weight and each remote mention
- * as its local part.
+ * Count a status the way Mastodon does: Unicode 15.0 grapheme clusters of the content warning
+ * followed by the text, both stripped, with each link Mastodon extracts at the instance's URL
+ * weight and each remote mention as its local part. A content warning on a blank status counts
+ * as the text.
  */
 export function countMastodonCharacters(
   text: string,
   limits: Pick<MastodonInstanceLimits, 'charactersReservedPerUrl'>,
   spoilerText = '',
 ): number {
-  const countable = countableText(text);
+  const validated = validatedText(text, spoilerText);
+  const countable = countableText(validated.text);
   // Each link is one placeholder character in the text, so add the rest of its weight.
-  return graphemes(spoilerText + countable.text) + countable.links * (limits.charactersReservedPerUrl - 1);
+  return graphemeClusters(validated.spoilerText + countable.text) + countable.links * (limits.charactersReservedPerUrl - 1);
 }
 
 // Format signatures of the pictures Mastodon accepts:
@@ -143,7 +167,10 @@ export async function validatePost(
 ): Promise<MastodonRefusal | undefined> {
   const refuse = (code: string, message: string): MastodonRefusal => ({ outcome: 'refused', code, message, limits });
   const pictures = post.pictures ?? [];
-  if (!post.text.trim() && !pictures.length) return refuse('empty_status', 'Supply text or a picture.');
+  // https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/status.rb#L105 requires text without media.
+  if (blank(validatedText(post.text, post.spoilerText).text) && !pictures.length) {
+    return refuse('empty_status', 'Supply text, a content warning or a picture.');
+  }
   if (countMastodonCharacters(post.text, limits, post.spoilerText) > limits.maxCharacters) {
     return refuse('text_too_long', 'The status exceeds the current instance character limit.');
   }

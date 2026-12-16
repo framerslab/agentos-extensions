@@ -32,7 +32,7 @@ const agentos = await AgentOS.create({
 
 ## Check an instance and post with per-call credentials
 
-Use these methods from trusted application code. Each call takes an HTTPS instance origin (HTTP is accepted on loopback) and access token. It works without activating the pack or calling `initialize()`. A missing value fails even if the service, environment or token store has a default. Keep credentials out of tool arguments.
+Use these methods from trusted application code. Each call takes an HTTPS instance origin and access token. Plain HTTP is accepted only for `localhost`, `127.0.0.1` and `[::1]`. It works without activating the pack or calling `initialize()`. A missing value fails even if the service, environment or token store has a default. Keep credentials out of tool arguments.
 
 ```ts
 import { MastodonService, countMastodonCharacters, type MastodonInstanceLimits } from '@framers/agentos-ext-channel-mastodon';
@@ -60,17 +60,17 @@ async function publish(accessToken: string, photo: File) {
 
 Use `countMastodonCharacters(text, limits, spoilerText?)` to preview the length. The exported `MastodonInstanceLimits` contains `maxCharacters`, `charactersReservedPerUrl`, `maxMediaAttachments`, `supportedMimeTypes` and `imageSizeLimit` in bytes. Servers may also provide `videoSizeLimit` in bytes, `imageMatrixLimit` in pixels and `descriptionLimit` for alt text. Each picture needs a `File` with its image MIME type and an `altText` string.
 
-`sendStatus` verifies again and reads fresh limits. It counts graphemes in the status and treats `spoilerText` literally. In the status, only the local part of a remote mention counts. Links count at the instance's URL allowance when Mastodon itself would find them: they start with `http`, `https`, `dat`, `dweb`, `ipfs`, `ipns`, `ssb`, `gopher` or `gemini` followed by `://`, end in a known top-level domain or punycode name, and are at most 4,096 characters. A link stops before trailing characters such as `.`, `,`, `!`, `*`, `~`, `=` or `;`, which count as text. A blank status counts as empty.
+`sendStatus` verifies again and reads fresh limits. It counts grapheme clusters as Mastodon's Ruby does (Unicode 15.0), so a consonant joined to the next through a virama, as in Hindi, counts separately. Like Mastodon, it first strips spaces, tabs, line breaks and NUL from both ends of the status and the content warning, and a content warning on a blank status counts as the status. `spoilerText` otherwise counts literally. In the status, only the local part of a remote mention counts. Links count at the instance's URL allowance when Mastodon itself would find them: they start with `http`, `https`, `dat`, `dweb`, `ipfs`, `ipns`, `ssb`, `gopher` or `gemini` followed by `://`, end in a known top-level domain or punycode name, and are at most 4,096 characters. A domain with a character Unicode 3.2 did not assign, such as an emoji, is not a link, so it counts as text. A link stops before trailing characters such as `.`, `,`, `!`, `*`, `~`, `=` or `;`, which count as text. A status that is blank after this, with no picture, is refused as `empty_status`.
 
-Pictures must be smaller than `imageSizeLimit`. Alt text counts Unicode code points against `descriptionLimit`. The service reads each picture's format from its bytes and refuses a picture whose bytes do not match its declared type (`type_mismatch`). It checks every picture before uploading any and preserves alt text. After an upload it waits while the instance answers 202 or 206, and treats an attachment as ready only when it has a non-blank https address and the uploaded ID. It sends the text unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
+Pictures must be smaller than `imageSizeLimit`. Alt text counts Unicode code points against `descriptionLimit`. The service reads each picture's format from its bytes and refuses a picture whose bytes do not match its declared type (`type_mismatch`). It checks every picture before uploading any and preserves alt text. After an upload it waits while the instance answers 202 or 206, and treats an attachment as ready only when it has a non-blank https address and the uploaded ID. It sends the text and content warning unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
 
 | Outcome | Meaning |
 | --- | --- |
 | `confirmed` | HTTP 200 returned a status by the verified account, with a string `id` and a plain `url` on the chosen origin that ends in that ID, and no failure or scheduling field. |
-| `refused` | No status was created. Verification, validation or media processing stopped the send, or the instance rejected the status with HTTP 401 or 422. Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
-| `unknown` | Creation was attempted without a valid receipt. This includes HTTP 202, pending results, other HTTP errors and lost responses. Check the instance before trying again. The method makes no automatic retry. |
+| `refused` | No status was created. Verification, validation or media processing stopped the send, or the instance answered the create with HTTP 401, or with HTTP 422 and an error Mastodon raises before it saves a status (`Validation failed: ...`, `Record invalid`, or one of its English media attachment errors). Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
+| `unknown` | Creation was attempted without a valid receipt. This includes HTTP 202, pending results, lost responses and other HTTP errors, among them any other 422 such as `Duplicate record`, which Mastodon can send after the status is saved. Check the instance before trying again. The method makes no automatic retry. |
 
-Results carry only values that passed a shape check. A server value that holds the access token in any decoded form (percent or form encoding, HTML references or a change of case) is left out, and a receipt with such a URL stays `unknown`.
+Results carry only values that passed a shape check. A server value that holds the access token in any decoded form (percent or form encoding, HTML character references with any number of digits, HTML tags inside it, invisible characters such as joiners and variation selectors, or a change of case) is left out, and a receipt with such a URL stays `unknown`.
 
 ## Configuration for the adapter and tools
 
@@ -108,6 +108,8 @@ Options take precedence over secrets, then environment variables. Option `secret
 | `language` | string | No | Language code (e.g. `en`) |
 
 The tool sends through `sendStatus` with the configured account, so it rereads the limits, makes one create request and returns only checked fields: `data` holds `outcome` and, when confirmed, `id` and `url`; otherwise `code` and any `httpStatus`, with the reason in `error`.
+
+Changes for callers of earlier releases: the tool refuses `direct` visibility and video files, `data` carries no `content`, and the configured instance must use HTTPS or a loopback address (`localhost`, `127.0.0.1` or `[::1]`). `uploadMedia` has the same address rule, so the channel adapter posts without an attachment it could not upload.
 
 ### `mastodonReply`
 
