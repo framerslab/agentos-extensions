@@ -25,7 +25,7 @@ export class MastodonPostTool {
       visibility: {
         type: 'string',
         enum: ['public', 'unlisted', 'private'],
-        description: 'Post visibility (default: public)',
+        description: 'Post visibility. Without it, the account’s default visibility applies.',
       },
       mediaPath: { type: 'string', description: 'Path to a picture to attach, in a format the instance accepts' },
       altText: { type: 'string', description: 'Accessibility description for the picture (required with a picture)' },

@@ -51,7 +51,7 @@ async function publish(accessToken: string, photo: File) {
 
   return service.sendStatus(credentials, {
     text,
-    pictures: [{ file: photo, altText: 'A pink sky reflected in still water' }],
+    pictures: [{ file: photo, altText: 'A pink sky reflected in calm water' }],
   });
 }
 ```
@@ -60,17 +60,17 @@ async function publish(accessToken: string, photo: File) {
 
 Use `countMastodonCharacters(text, limits, spoilerText?)` to preview the length. The exported `MastodonInstanceLimits` contains `maxCharacters`, `charactersReservedPerUrl`, `maxMediaAttachments`, `supportedMimeTypes` and `imageSizeLimit` in bytes. Servers may also provide `videoSizeLimit` in bytes, `imageMatrixLimit` in pixels and `descriptionLimit` for alt text. Each picture needs a `File` with its image MIME type and an `altText` string.
 
-`sendStatus` verifies again and reads fresh limits. It counts grapheme clusters as Mastodon's Ruby does (Unicode 15.0), so a consonant joined to the next through a virama, as in Hindi, counts separately. Like Mastodon, it first strips spaces, tabs, line breaks and NUL from both ends of the status and the content warning, and a content warning on a blank status counts as the status. `spoilerText` otherwise counts literally. In the status, only the local part of a remote mention counts. Links count at the instance's URL allowance when Mastodon itself would find them: they start with `http`, `https`, `dat`, `dweb`, `ipfs`, `ipns`, `ssb`, `gopher` or `gemini` followed by `://`, end in a known top-level domain or punycode name, and are at most 4,096 characters. A domain with a character Unicode 3.2 did not assign, such as an emoji, is not a link, so it counts as text. A link stops before trailing characters such as `.`, `,`, `!`, `*`, `~`, `=` or `;`, which count as text. A status that is blank after this, with no picture, is refused as `empty_status`.
+`sendStatus` verifies again and reads fresh limits. It counts grapheme clusters as Mastodon's Ruby does (Unicode 15.0), so a consonant joined to the next through a virama, as in Hindi, counts separately. Wherever its count could differ from Mastodon's (the runtime's newer Unicode version, a domain that IDNA 2003 and UTS 46 judge differently), it counts both ways and uses the larger, so it may refuse a borderline status but never sends one Mastodon would refuse. Like Mastodon, it first strips spaces, tabs, line breaks and NUL from both ends of the status and the content warning, and a content warning on a blank status counts as the status. `spoilerText` otherwise counts literally. In the status, only the local part of a remote mention counts. Links count at the instance's URL allowance when Mastodon itself would find them: they start with `http`, `https`, `dat`, `dweb`, `ipfs`, `ipns`, `ssb`, `gopher` or `gemini` followed by `://`, end in a known top-level domain or punycode name, and are at most 4,096 characters. A domain with a character Unicode 3.2 did not assign, such as an emoji, is not a link, so it counts as text. A link with any other character outside ASCII in its domain counts at the larger of its length and the URL allowance. A link stops before trailing characters such as `.`, `,`, `!`, `*`, `~`, `=` or `;`, which count as text. A status that is blank after this, with no picture, is refused as `empty_status`.
 
 Pictures must be smaller than `imageSizeLimit`. Alt text counts Unicode code points against `descriptionLimit`. The service reads each picture's format from its bytes and refuses a picture whose bytes do not match its declared type (`type_mismatch`). It checks every picture before uploading any and preserves alt text. After an upload it waits while the instance answers 202 or 206, and treats an attachment as ready only when it has a non-blank https address and the uploaded ID. It sends the text and content warning unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
 
 | Outcome | Meaning |
 | --- | --- |
 | `confirmed` | HTTP 200 returned a status by the verified account, with a string `id` and a plain `url` on the chosen origin that ends in that ID, and no failure or scheduling field. |
-| `refused` | No status was created. Verification, validation or media processing stopped the send, or the instance answered the create with HTTP 401, or with HTTP 422 and an error Mastodon raises before it saves a status (`Validation failed: ...`, `Record invalid`, or one of its English media attachment errors). Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
+| `refused` | No status was created. Verification, validation or media processing stopped the send, or the instance answered the create with HTTP 401 (with or without a body), or with HTTP 422 and an error Mastodon raises before it saves a status (`Validation failed: ...`, `Record invalid`, or one of its English media attachment errors). Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
 | `unknown` | Creation was attempted without a valid receipt. This includes HTTP 202, pending results, lost responses and other HTTP errors, among them any other 422 such as `Duplicate record`, which Mastodon can send after the status is saved. Check the instance before trying again. The method makes no automatic retry. |
 
-Results carry only values that passed a shape check. A server value that holds the access token in any decoded form (percent or form encoding, HTML character references with any number of digits, HTML tags inside it, invisible characters such as joiners and variation selectors, or a change of case) is left out, and a receipt with such a URL stays `unknown`.
+Results carry only values that passed a shape check: IDs of word characters and hyphens, and a receipt URL on the chosen origin with a plain path. No text the server wrote reaches a result, an error or a tool answer. Each `message` is the package's own wording, chosen from the HTTP status and an exact match of a few known Mastodon answers, and `code` names that reason: `bad_request`, `unauthorized`, `insufficient_scope`, `account_disabled`, `account_unconfirmed`, `account_pending`, `forbidden`, `not_found`, `too_large`, `rate_limited`, `server_unavailable`, `validation_failed`, `duplicate_record`, `media_not_ready` or `rejected`, or the step that stopped when the status names none. An `unknown` create carries `unconfirmed`, `duplicate_record` or `invalid_receipt`.
 
 ## Configuration for the adapter and tools
 
@@ -101,7 +101,7 @@ Options take precedence over secrets, then environment variables. Option `secret
 | --- | --- | --- | --- |
 | `text` | string | Yes | Status text |
 | `spoilerText` | string | No | Content warning / spoiler text |
-| `visibility` | string, enum: `public`, `unlisted`, `private` | No | Post visibility (default: `public`) |
+| `visibility` | string, enum: `public`, `unlisted`, `private` | No | Post visibility. Without it, the account's default visibility applies. |
 | `mediaPath` | string | No | Path to a picture to attach, in a format the instance accepts |
 | `altText` | string | With a picture | Accessibility description for the picture |
 | `sensitive` | boolean | No | Mark media as sensitive |
@@ -109,7 +109,7 @@ Options take precedence over secrets, then environment variables. Option `secret
 
 The tool sends through `sendStatus` with the configured account, so it rereads the limits, makes one create request and returns only checked fields: `data` holds `outcome` and, when confirmed, `id` and `url`; otherwise `code` and any `httpStatus`, with the reason in `error`.
 
-Changes for callers of earlier releases: the tool refuses `direct` visibility and video files, `data` carries no `content`, and the configured instance must use HTTPS or a loopback address (`localhost`, `127.0.0.1` or `[::1]`). `uploadMedia` has the same address rule, so the channel adapter posts without an attachment it could not upload.
+Changes for callers of earlier releases: the tool refuses `direct` visibility and video files, `data` carries no `content`, and the configured instance must use HTTPS or a loopback address (`localhost`, `127.0.0.1` or `[::1]`). `uploadMedia` has the same address rule, so the channel adapter posts without an attachment it could not upload. `postStatus` and `replyToStatus` return the text sent as `content`, not the HTML the server rendered, and a `url` only when it is a plain address on the configured origin ending in the status ID, otherwise `null`. Errors from the service, the tools and the adapter carry the package's wording, never the server's text. The configured account is the one passed when `initialize()` ran; later changes to that object have no effect.
 
 ### `mastodonReply`
 

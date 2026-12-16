@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { toolError } from '../failures.js';
 import type { MastodonService } from '../MastodonService.js';
 
 export class MastodonBoostTool {
@@ -29,8 +30,9 @@ export class MastodonBoostTool {
         await this.service.boostStatus(args.statusId);
       }
       return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      // Only the package's wording: the server's text can echo the bearer.
+      return { success: false, error: toolError(err, 'Could not boost the status.') };
     }
   }
 }

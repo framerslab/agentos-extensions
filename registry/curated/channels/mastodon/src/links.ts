@@ -1,4 +1,4 @@
-import { domainToASCII } from 'node:url';
+import { graphemeClusters } from './clusters.js';
 import { COUNTRY_TLDS, GENERIC_TLDS } from './tlds.js';
 import { unassignedIn32 } from './unassigned.js';
 
@@ -73,8 +73,11 @@ const MAX_DOMAIN_LENGTH = 253;
 
 interface Entity { start: number; end: number; replacement: string; url: boolean }
 
-/** Links Mastodon counts at the instance's URL weight, as code point ranges. */
-function extractLinks(chars: string[]): Entity[] {
+/**
+ * Links Mastodon counts at the instance's URL weight, as code point ranges. A link whose domain
+ * the IDNA versions may judge differently keeps its text when that counts more than the weight.
+ */
+function extractLinks(chars: string[], weight: number): Entity[] {
   const n = chars.length;
   const domainChar = chars.map(c => !DIRECTIONAL.test(c) && !NOT_IN_DOMAIN.test(c) && !INVALID.test(c) && !UNICODE_SPACE.test(c));
   // End of the run of label characters starting at each position (regex.rb#L189-L190).
@@ -213,8 +216,12 @@ function extractLinks(chars: string[]): Entity[] {
       if (Array.from(tco[1]).length > MAX_TCO_SLUG_LENGTH) continue;
       end = start + Array.from(tco[0]).length;
     }
-    if (!validDomain(end - start, found.domain)) continue;
-    links.push({ start, end, replacement: 'x', url: true });
+    const validity = domainValidity(end - start, found.domain);
+    if (validity === 'invalid') continue;
+    const link = chars.slice(start, end).join('');
+    // Counted as text, the link still covers any mention inside it, which can only add to the count.
+    if (validity === 'uncertain' && graphemeClusters(link) >= weight) links.push({ start, end, replacement: link, url: false });
+    else links.push({ start, end, replacement: 'x', url: true });
   }
   return links;
 }
@@ -226,17 +233,20 @@ function extractLinks(chars: string[]): Entity[] {
 // (https://github.com/deepfryed/idn-ruby/blob/v0.1.5/ext/idna.c#L84-L89,
 // https://www.gnu.org/software/libidn/manual/libidn.html#Control-Flags). A label holding a code
 // point unassigned in Unicode 3.2, such as an emoji, therefore fails.
-function validDomain(length: number, domain: string): boolean {
-  let encoded = 0;
+// libidn applies IDNA 2003: nameprep maps some characters to nothing and refuses some bidirectional
+// labels (https://www.rfc-editor.org/rfc/rfc3491#section-6). Node's domainToASCII applies UTS 46,
+// which differs on both. Any other label with a character outside ASCII is therefore uncertain.
+function domainValidity(length: number, domain: string): 'valid' | 'invalid' | 'uncertain' {
+  let uncertain = false;
   const labels = domain.split(/[.\u3002\uff0e\uff61]/u);
   for (const label of labels) {
-    if (Array.from(label).some(char => unassignedIn32(char.codePointAt(0)!))) return false;
-    const ascii = /^\p{ASCII}*$/u.test(label) ? label : domainToASCII(label);
-    if (!ascii || ascii.length > 63) return false;
-    encoded += ascii.length;
+    if (Array.from(label).some(char => unassignedIn32(char.codePointAt(0)!))) return 'invalid';
+    if (!/^\p{ASCII}*$/u.test(label)) uncertain = true;
+    else if (label.length > 63) return 'invalid';
   }
-  encoded += labels.length - 1;
-  return length + Math.max(0, encoded - Array.from(domain).length) <= MAX_URL_LENGTH;
+  if (uncertain) return 'uncertain';
+  // ASCII labels encode as themselves, so only the link's own length counts.
+  return length <= MAX_URL_LENGTH ? 'valid' : 'invalid';
 }
 
 /** Mentions, each counted as its local part. */
@@ -256,9 +266,9 @@ function extractMentions(text: string, offsets: Map<number, number>): Entity[] {
 
 /**
  * The status text as Mastodon counts it, with each link as one placeholder character.
- * Returns the text and the number of links.
+ * Returns the text and the number of links. The weight is the instance's URL weight.
  */
-export function countableText(text: string): { text: string; links: number } {
+export function countableText(text: string, weight: number): { text: string; links: number } {
   // status_length_validator.rb#L29 a blank status counts as empty.
   if (/^\p{White_Space}*$/u.test(text)) return { text: '', links: 0 };
   const chars = Array.from(text);
@@ -270,7 +280,7 @@ export function countableText(text: string): { text: string; links: number } {
   });
   offsets.set(unit, chars.length);
   // extractor.rb#L67-L75 remove_overlapping_entities: sort by start, keep each that starts after the last kept.
-  const entities = [...extractLinks(chars), ...extractMentions(text, offsets)].sort((a, b) => a.start - b.start);
+  const entities = [...extractLinks(chars, weight), ...extractMentions(text, offsets)].sort((a, b) => a.start - b.start);
   let result = '';
   let last = 0;
   let links = 0;

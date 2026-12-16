@@ -1,12 +1,19 @@
-// Grapheme clusters as Mastodon counts them.
+import { graphemeClusters15 } from './graphemes15.js';
+
+// Grapheme clusters as Mastodon counts them, counted two ways and the larger taken.
 // Mastodon v4.5.0 runs on Ruby 3.4.7 (https://github.com/mastodon/mastodon/blob/v4.5.0/.ruby-version),
 // whose grapheme clusters follow Unicode 15.0.0 (https://github.com/ruby/ruby/blob/v3_4_7/common.mk#L23).
+// graphemes15.ts applies the Unicode 15.0 rules and data. Intl.Segmenter applies the Unicode
+// version of the ICU the runtime ships, which changes between Node releases: ICU 74.2 in
+// https://github.com/nodejs/node/blob/v22.0.0/tools/icu/current_ver.dep, 77.1 in
+// https://github.com/nodejs/node/blob/v24.0.0/tools/icu/current_ver.dep and 78.3 in
+// https://github.com/nodejs/node/blob/v22.23.5/tools/icu/current_ver.dep.
+// Where the two differ, the larger count may refuse a status Mastodon would accept, but never
+// lets through one Mastodon would refuse.
 // Unicode 15.1 added rule GB9c, which keeps a consonant, a virama and the next consonant in one
 // cluster. ICU applies it from release 74 (rule GB 9.3,
-// https://github.com/unicode-org/icu/blob/release-74-2/icu4c/source/data/brkitr/rules/char.txt#L68),
-// and Intl.Segmenter uses that ICU from Node 22 (ICU 74.2 in
-// https://github.com/nodejs/node/blob/v22.0.0/tools/icu/current_ver.dep, ICU 77.1 in
-// https://github.com/nodejs/node/blob/v24.0.0/tools/icu/current_ver.dep). Ruby has no such rule, so it breaks there.
+// https://github.com/unicode-org/icu/blob/release-74-2/icu4c/source/data/brkitr/rules/char.txt#L68).
+// Ruby has no such rule, so the runtime count splits those clusters again.
 
 // Indic_Conjunct_Break=Consonant, the consonants GB9c joins, from Unicode 17.0.0
 // https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt (lines 13106 to 13181).
@@ -32,11 +39,11 @@ const PREPEND = /[\u0600-\u0605\u06DD\u070F\u0890-\u0891\u08E2\u0D4E\u{110BD}\u{
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /**
- * The number of Unicode 15.0 grapheme clusters in the text. Each cluster from Intl.Segmenter is
- * split again before every conjunct consonant inside it. Under Unicode 15.0 a consonant has
- * Grapheme_Cluster_Break=Other, so only a Prepend character before it keeps it in the cluster.
+ * The runtime's grapheme clusters, each split again before every conjunct consonant inside it.
+ * Under Unicode 15.0 a consonant has Grapheme_Cluster_Break=Other, so only a Prepend character
+ * before it keeps it in the cluster.
  */
-export function graphemeClusters(text: string): number {
+function runtimeClusters(text: string): number {
   let count = 0;
   for (const { segment } of segmenter.segment(text)) {
     count++;
@@ -46,4 +53,9 @@ export function graphemeClusters(text: string): number {
     }
   }
   return count;
+}
+
+/** The larger of the Unicode 15.0 count and the runtime count. */
+export function graphemeClusters(text: string): number {
+  return Math.max(graphemeClusters15(text), runtimeClusters(text));
 }

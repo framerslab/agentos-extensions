@@ -35,7 +35,9 @@ export interface MastodonSendOptions {
 
 /**
  * No status was created: verification, validation or an upload failed before the create
- * request, or the instance answered the create with a documented rejection (401 or 422).
+ * request, or the instance answered the create with 401 or with a 422 Mastodon gives only
+ * before it saves a status. Any other 422 is unknown. The message is the package's own wording,
+ * never text from the server.
  */
 export interface MastodonRefusal {
   outcome: 'refused';
@@ -108,7 +110,8 @@ function validatedText(text: string, spoilerText = ''): { text: string; spoilerT
  * Count a status the way Mastodon does: Unicode 15.0 grapheme clusters of the content warning
  * followed by the text, both stripped, with each link Mastodon extracts at the instance's URL
  * weight and each remote mention as its local part. A content warning on a blank status counts
- * as the text.
+ * as the text. Where the count could differ from Mastodon's (the runtime's Unicode version, or a
+ * domain IDNA 2003 and UTS 46 judge differently), the larger count is returned.
  */
 export function countMastodonCharacters(
   text: string,
@@ -116,7 +119,7 @@ export function countMastodonCharacters(
   spoilerText = '',
 ): number {
   const validated = validatedText(text, spoilerText);
-  const countable = countableText(validated.text);
+  const countable = countableText(validated.text, limits.charactersReservedPerUrl);
   // Each link is one placeholder character in the text, so add the rest of its weight.
   return graphemeClusters(validated.spoilerText + countable.text) + countable.links * (limits.charactersReservedPerUrl - 1);
 }
@@ -178,7 +181,9 @@ export async function validatePost(
     return refuse('too_many_pictures', 'The instance allows fewer attachments per status.');
   }
   for (const { file, altText } of pictures) {
-    if (!(file instanceof File) || !file.type.startsWith('image/') || !limits.supportedMimeTypes.includes(file.type)) {
+    // Media type names are case-insensitive (https://www.rfc-editor.org/rfc/rfc6838#section-4.2).
+    const type = file instanceof File ? file.type.toLowerCase() : '';
+    if (!type.startsWith('image/') || !limits.supportedMimeTypes.some(supported => supported.toLowerCase() === type)) {
       return refuse('unsupported_type', 'Supply a picture with a MIME type accepted by the instance.');
     }
     // https://github.com/mastodon/mastodon/blob/v4.5.0/app/models/media_attachment.rb#L176-L204
@@ -192,11 +197,12 @@ export async function validatePost(
     }
     // Read the format from the bytes. The declared type is only a claim.
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (pictureType(bytes) !== file.type) {
+    if (pictureType(bytes) !== type) {
       return refuse('type_mismatch', 'The picture bytes do not match its declared type.');
     }
     const size = readSize(bytes);
-    if (!size?.type || !sizedAs(size.type, file.type)) {
+    // A PNG header can declare zero width or height. Mastodon cannot use such a picture.
+    if (!size?.type || !sizedAs(size.type, type) || !(size.width! > 0) || !(size.height! > 0)) {
       return refuse('unreadable_picture', 'Could not read the picture dimensions.');
     }
     if (limits.imageMatrixLimit !== undefined && size.width * size.height > limits.imageMatrixLimit) {
