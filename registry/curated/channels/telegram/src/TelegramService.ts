@@ -1,10 +1,32 @@
-// @ts-nocheck
 /**
  * @fileoverview Telegram SDK wrapper using grammY.
  * Handles bot lifecycle, message sending, and rate limiting.
  */
 
-import { API_CONSTANTS, Bot, type Api, type Context } from 'grammy';
+import { STATUS_CODES } from 'node:http';
+import { inspect } from 'node:util';
+import { API_CONSTANTS, Bot, GrammyError, HttpError, type Api, type Context } from 'grammy';
+import { perCallClient, transportDiagnosticsEnabled, TransportDiagnosticsError } from './sendOnlyClient';
+import {
+  checkPostingRights,
+  hasTokenFragment,
+  isBotApiReply,
+  refused,
+  safeGrammyError,
+  safeHttpError,
+  telegramError,
+  telegramFailure,
+  validatePost,
+  validateTarget,
+  validUsername,
+  verifyChannel,
+  type TelegramChannelAccess,
+  type TelegramChannelCheck,
+  type TelegramChannelPost,
+  type TelegramChannelPostResult,
+  type TelegramChannelRefusal,
+  type TelegramChannelTarget,
+} from './channelPost';
 
 /**
  * The Telegram Business update kinds. A bot that a Telegram Business account
@@ -33,8 +55,12 @@ export function allowedUpdatesWithoutBusiness(): string[] {
 
 /** How long a polling loop has to start before the attempt is given up. */
 const POLLING_START_TIMEOUT_MS = 15_000;
+/** Marks the clients that checkChannel and sendChannelPost create. Not exported. */
+const PER_CALL_CLIENT: unique symbol = Symbol('per-call client');
 /** How long to wait before retrying after a 409, while the other session closes. */
 const CONFLICT_RETRY_DELAY_MS = 5_000;
+
+const DEFAULT_RATE_LIMIT = { maxRequests: 30, windowMs: 1000 } as const;
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -112,6 +138,9 @@ export class TelegramService {
   private running = false;
   private messageHandlers: Array<(ctx: Context) => void> = [];
   private rateMap = new Map<string, RateState>();
+  /** Windows for checkChannel and sendChannelPost, one per bot and channel. */
+  private channelRateMap = new Map<string, RateState>();
+  private readonly channelRateLimit: { maxRequests: number; windowMs: number };
   private businessDropped = 0;
   private businessDroppedKinds = new Set<string>();
   private businessLogAt: number | null = null;
@@ -121,11 +150,22 @@ export class TelegramService {
     Pick<TelegramChannelConfig, 'defaultParseMode' | 'rateLimit'>
   > & TelegramChannelConfig;
 
-  constructor(config: TelegramChannelConfig) {
+  /** Set only on the clients that checkChannel and sendChannelPost create for one call. */
+  private readonly perCall: boolean;
+
+  /** Omit the configuration when using only checkChannel and sendChannelPost. */
+  constructor(config: TelegramChannelConfig = { botToken: '' }, scope?: typeof PER_CALL_CLIENT) {
+    this.perCall = scope === PER_CALL_CLIENT;
     this.config = {
       ...config,
       defaultParseMode: config.defaultParseMode ?? 'HTML',
-      rateLimit: config.rateLimit ?? { maxRequests: 30, windowMs: 1000 },
+      rateLimit: config.rateLimit ?? { ...DEFAULT_RATE_LIMIT },
+    };
+    // A count or window that is not a positive number would never free a slot.
+    const { maxRequests, windowMs } = this.config.rateLimit;
+    this.channelRateLimit = {
+      maxRequests: positiveNumber(maxRequests) ? maxRequests : DEFAULT_RATE_LIMIT.maxRequests,
+      windowMs: positiveNumber(windowMs) ? windowMs : DEFAULT_RATE_LIMIT.windowMs,
     };
   }
 
@@ -133,10 +173,12 @@ export class TelegramService {
     if (this.running) return;
     this.tokenRejectedThisStart = false;
 
-    this.bot = new Bot(
-      this.config.botToken,
-      this.config.apiRoot ? { client: { apiRoot: this.config.apiRoot } } : undefined,
-    );
+    this.bot = new Bot(this.config.botToken, {
+      client: {
+        ...(this.config.apiRoot ? { apiRoot: this.config.apiRoot } : {}),
+        ...(this.perCall ? perCallClient : {}),
+      },
+    });
     const bot = this.bot;
 
     // Every Bot API call this bot makes passes through here. A 401 on a call made
@@ -144,15 +186,44 @@ export class TelegramService {
     // on getUpdates is left to the polling loop, which grammY ends on a 401, and a
     // 401 while the service starts makes the start reject.
     bot.api.config.use(async (prev, method, payload, signal) => {
-      const answer = await prev(method, payload, signal);
+      const token = this.config.botToken;
+      let answer;
+      try {
+        answer = await prev(method, payload, signal);
+      } catch (error) {
+        if (this.perCall) {
+          if (error instanceof HttpError && error.error instanceof TransportDiagnosticsError) throw error.error;
+          // Keep grammY's error classes. Drop the cause, which can carry the request URL.
+          if (error instanceof GrammyError) throw safeGrammyError(method, error, token);
+          throw safeHttpError(method);
+        }
+        // grammY's default transport puts the request URL in the cause's message.
+        if (this.config.sendOnly && error instanceof HttpError && carriesToken(error.error, token)) {
+          throw safeHttpError(method);
+        }
+        throw error;
+      }
+      // A reply without Telegram's Boolean envelope says nothing about whether the call took effect.
+      if (this.perCall && !isBotApiReply(answer)) throw safeHttpError(method);
       if (!answer.ok && isTelegramTokenRejected(answer) && method !== 'getUpdates' && this.running && this.bot === bot) {
         this.stopAfterTokenRejected(bot);
+      }
+      // grammY otherwise builds an exception with the raw description and the payload.
+      if (this.perCall && !answer.ok) throw safeGrammyError(method, answer, token);
+      if (this.config.sendOnly && !answer.ok && typeof answer.description === 'string'
+        && hasTokenFragment(answer.description, token)) {
+        // Keep Telegram's description unless a proxy echoed part of this service's token.
+        return { ...answer, description: STATUS_CODES[answer.error_code] ?? 'Telegram returned an error.' };
       }
       return answer;
     });
 
     // Handle runtime errors gracefully (especially 409 Conflict during polling).
     this.bot.catch((err: any) => {
+      if (this.perCall) {
+        this.warn('[Telegram] Send-only client error.');
+        return;
+      }
       const msg = err?.message ?? err?.description ?? String(err);
       if (msg.includes('409') || msg.includes('Conflict')) {
         // 409 is transient — Telegram thinks another session exists. grammY auto-reconnects.
@@ -187,8 +258,14 @@ export class TelegramService {
       // This avoids 409 Conflict errors when another process is already polling
       // the same bot token (e.g., Rabbithole, another wunderland instance).
       try {
-        await this.bot.api.getMe();
+        const me = await bot.api.getMe();
+        if (this.perCall) bot.botInfo = me;
       } catch (err: any) {
+        if (this.perCall) {
+          this.bot = null;
+          if (err instanceof TransportDiagnosticsError) throw err;
+          throw telegramError(err, this.config.botToken, 'Telegram bot token validation failed');
+        }
         if (isTelegramTokenRejected(err)) {
           this.bot = null;
           this.reportTokenRejected();
@@ -412,6 +489,82 @@ export class TelegramService {
     if (idx >= 0) this.messageHandlers.splice(idx, 1);
   }
 
+  /** Verify the supplied bot's identity and channel posting rights without sending anything. */
+  async checkChannel(target: TelegramChannelTarget): Promise<TelegramChannelCheck> {
+    return this.withChannel(target, async (_api, access) => access);
+  }
+
+  /** Verify the destination and send one plain message or captioned photo, without retries. */
+  async sendChannelPost(post: TelegramChannelPost): Promise<TelegramChannelPostResult> {
+    // Snapshot before any await so the content checked is the content sent.
+    const input = { ...post };
+    const invalid = validatePost(input);
+    if (invalid) return invalid;
+    return this.withChannel<TelegramChannelPostResult>(input, async (api, access) => {
+      const key = `${access.botId}:${access.channelId}`;
+      // Claim a slot only when the post can leave at once, so a slow check or a refusal cannot hold one.
+      for (;;) {
+        if (transportDiagnosticsEnabled()) return diagnosticsRefusal();
+        if (this.claimChannelSlot(key)) break;
+        await this.waitForChannelWindow(key);
+        // Permission can change in the queue. Keep the channel pinned to the verified ID.
+        const denied = await checkPostingRights(api, access.channelId, access.botId);
+        if (denied) return denied;
+      }
+      try {
+        // The existing send helpers supply a default parse mode. Omit it for literal posts.
+        const message = input.photo === undefined
+          ? await api.sendMessage(access.channelId, input.text)
+          : await api.sendPhoto(access.channelId, input.photo, { caption: input.caption });
+        if (message?.chat?.type !== 'channel' || message.chat.id !== access.channelId
+          || !Number.isSafeInteger(message.message_id) || message.message_id <= 0) {
+          return { status: 'unknown', code: 'invalid_receipt', description: 'Telegram did not confirm the channel and message ID.' };
+        }
+        // The channel can be renamed while a post waits. Report the name the receipt carries.
+        const { channelUsername: _checked, ...confirmed } = access;
+        const username = (message.chat as { username?: unknown }).username;
+        return {
+          ...confirmed,
+          ...(validUsername(username, input.botToken) ? { channelUsername: username } : {}),
+          messageId: message.message_id,
+        };
+      } catch (error) {
+        // The guard runs before fetch opens a connection, so nothing was sent.
+        if (error instanceof TransportDiagnosticsError) return diagnosticsRefusal();
+        const failure = telegramFailure(error, input.botToken);
+        // A server or transport failure after dispatch cannot rule out acceptance.
+        return typeof failure.code === 'number' && failure.code < 500 && failure.code !== 408
+          ? failure
+          : { ...failure, status: 'unknown' };
+      }
+    });
+  }
+
+  private async withChannel<T>(
+    { botToken, channel }: TelegramChannelTarget,
+    run: (api: Api, access: TelegramChannelAccess) => Promise<T>,
+  ): Promise<T | TelegramChannelRefusal> {
+    const invalid = validateTarget({ botToken, channel });
+    if (invalid) return invalid;
+    if (transportDiagnosticsEnabled()) return diagnosticsRefusal();
+    const client = new TelegramService({
+      botToken, sendOnly: true, apiRoot: this.config.apiRoot,
+      // The caller gets the rejection directly. This bot has no running adapter to notify.
+      logger: { warn() {} },
+    }, PER_CALL_CLIENT);
+    try {
+      await client.initialize();
+      const access = await verifyChannel(client.api, client.bot!.botInfo, channel, botToken);
+      if (access.status === 'refused') return access;
+      return await run(client.api, access);
+    } catch (error) {
+      if (error instanceof TransportDiagnosticsError) return diagnosticsRefusal();
+      return telegramFailure(error, botToken);
+    } finally {
+      await client.shutdown();
+    }
+  }
+
   async sendMessage(
     chatId: string | number,
     text: string,
@@ -509,4 +662,39 @@ export class TelegramService {
     }
     state.count++;
   }
+
+  /** Takes a channel post slot in the current window, or returns false when the window is full. */
+  private claimChannelSlot(key: string): boolean {
+    const now = Date.now();
+    const state = this.channelRateMap.get(key);
+    if (!state || now >= state.resetAt) {
+      this.channelRateMap.set(key, { count: 1, resetAt: now + this.channelRateLimit.windowMs });
+      return true;
+    }
+    if (state.count < this.channelRateLimit.maxRequests) {
+      state.count++;
+      return true;
+    }
+    return false;
+  }
+
+  /** Sleeps until the key's current channel post window ends. */
+  private async waitForChannelWindow(key: string): Promise<void> {
+    const state = this.channelRateMap.get(key);
+    const delay = state ? state.resetAt - Date.now() : 0;
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+}
+
+function positiveNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+/** Whether an error, with its nested causes and stack, holds part of the token. */
+function carriesToken(error: unknown, token: string): boolean {
+  return hasTokenFragment(inspect(error, { depth: null, showHidden: true }), token);
+}
+
+function diagnosticsRefusal(): TelegramChannelRefusal {
+  return refused('diagnostics_enabled', 'Turn off Node HTTP, fetch and undici diagnostics before calling Telegram.');
 }

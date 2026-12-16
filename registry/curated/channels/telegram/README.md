@@ -18,6 +18,44 @@ Bidirectional Telegram messaging for AgentOS via `grammY`.
 
 - `telegram.botToken`
 
+## Post to one channel
+
+Use `TelegramService` directly from server code. Supply the bot token on each call, along with a negative channel ID or a public `@username`. Both methods ignore any token configured on the service or in the environment. Each call uses its own send-only client and closes it afterwards. No polling, webhook or tool invocation is needed.
+
+```ts
+import { TelegramService } from '@framers/agentos-ext-channel-telegram';
+
+const telegram = new TelegramService();
+
+async function publishPhoto(botToken: string) {
+  const check = await telegram.checkChannel({ botToken, channel: '@example_news' });
+  if (check.status === 'refused') return check;
+
+  return telegram.sendChannelPost({
+    botToken,
+    channel: check.channelId,
+    photo: 'https://example.com/photo.jpg',
+    caption: 'The tide at sunset',
+  });
+}
+```
+
+`checkChannel(target: TelegramChannelTarget): Promise<TelegramChannelCheck>` checks the bot identity, channel type and the bot's own administrator permission to post. A confirmed check returns `botId`, `botUsername`, `channelId` and, for a public channel, `channelUsername`. It sends nothing. Use the numeric ID to keep targeting that channel if its username changes.
+
+`sendChannelPost(post: TelegramChannelPost): Promise<TelegramChannelPostResult>` performs the same checks even if you skip the separate check. For a text post, supply `text` instead of `photo` and `caption`. A photo URL or Telegram file ID and its optional caption go in one request. Text is literal, including markup. The method refuses oversized inputs without truncating them. The exported limits are `TELEGRAM_MESSAGE_LIMIT` (4,096 Unicode code points) and `TELEGRAM_CAPTION_LIMIT` (1,024).
+
+Use the result's `status` to decide what to do next.
+
+- `confirmed` includes the verified channel details and a positive `messageId`. Its `channelUsername` is the one in Telegram's receipt, so a channel renamed while the post waited reports its new name. For a public channel the address is `https://t.me/<channelUsername>/<messageId>`.
+- `refused` means a check failed before sending or Telegram declined the post. Inspect `code` and `description`. The client returns known Telegram explanations and uses a standard error message for unrecognized text so a server cannot echo credentials.
+- `unknown` means the post may exist. Check the channel before sending again. A timeout (including HTTP 408), connection reset, HTTP 5xx, a reply without Telegram's Boolean `ok` envelope or an inconsistent receipt after sending never triggers an automatic retry.
+
+Reuse the same service to share its rate limit across calls. The service's `rateLimit` sets the count and window for each bot and channel pair, so two bots posting to one channel do not wait for each other. These windows are separate from the per-chat windows of the configured bot's `sendMessage`, `sendPhoto` and `sendDocument`. Active usernames for the same channel share the limit with its numeric ID. A `maxRequests` or `windowMs` that is not a positive finite number falls back to its default for these methods: 30 posts, or a 1,000 ms window. A post takes its place in the window only when it is sent, so a post refused for diagnostics uses no slot. After a rate limit wait the client checks the bot's posting permission again, then sends at once or waits for the next window.
+
+The per-call clients use Node's built-in fetch. Node diagnostics can log the bot token in the request path, so both methods return `refused` with the code `diagnostics_enabled` when `NODE_DEBUG` names `http`, `https`, `http2`, `net`, `tls`, `fetch`, `undici`, `websocket` or `*` (in any case), or when a `diagnostics_channel` subscriber listens to an undici request channel. They check before the first request, before each request and again just before the send, and a refusal at any of these points sends nothing further. HTTP instrumentation that wraps fetch, such as an APM agent, records request paths and therefore the bot token, so a host excludes the Bot API host from that instrumentation or does not load it in the process that calls these methods.
+
+A service you configure with `sendOnly: true` keeps grammY's own transport and its usual errors. Telegram's error description reaches the caller in full unless it contains part of the service's own token, in which case the standard text for the status code replaces it. A network error whose cause contains part of the token is replaced by an `HttpError` with the same message and a generic cause.
+
 ## Telegram Business updates
 
 A Telegram Business account can connect a bot to its private chats, and Telegram then sends that bot `business_connection`, `business_message`, `edited_business_message` and `deleted_business_messages` updates. To keep a bot out of those chats, turn business updates off:

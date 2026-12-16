@@ -14,6 +14,7 @@ import type { AddressInfo } from 'node:net';
 
 export interface FakeTelegramCall {
   method: string;
+  botId?: number;
   payload: Record<string, unknown>;
 }
 
@@ -22,6 +23,19 @@ export interface FakeTelegram {
   apiRoot: string;
   /** Every call the server received, in order. */
   calls: FakeTelegramCall[];
+  /** Echo the request path in a rejection, as a proxy might. */
+  rejectWithPath(method: string): void;
+  failVerification(code: number, description: string): void;
+  /** Fail a send or redirect it to the message endpoint. */
+  failSend(code: number, description: string, parameters?: Record<string, unknown>): void;
+  /** Accept a channel post, then answer HTTP 200 with the body built from its receipt. */
+  malformReceipt(body: (receipt: Record<string, unknown>) => unknown): void;
+  /** Accept a channel post, then close the socket before returning its id. */
+  loseReceipt(proxyStatus?: number): void;
+  /** Run a callback when a call arrives, after it is recorded and before it is answered. */
+  onRequest(hook: (method: string) => void): void;
+  /** Number of accepted channel posts, including ones with a lost response. */
+  accepted(): number;
   /** How many long polls (getUpdates with a timeout) the server received. */
   polls(): number;
   /** How many long polls are open now, waiting for updates. */
@@ -56,10 +70,22 @@ function unauthorized(res: ServerResponse): void {
   answer(res, 401, { ok: false, error_code: 401, description: 'Unauthorized' });
 }
 
-export async function startFakeTelegram(): Promise<FakeTelegram> {
+/** Start a loopback Bot API, optionally with a distinct channel for each bot. */
+export async function startFakeTelegram(options?: {
+  bots: Record<string, number>;
+  channels: Array<{ id: number; username?: string; author: number; admins?: number[] }>;
+}): Promise<FakeTelegram> {
   const calls: FakeTelegramCall[] = [];
   const open = new Set<ServerResponse>();
   let tokenAccepted = true;
+  let rejectMethod: string | undefined;
+  let verificationFailure: { code: number; description: string } | undefined;
+  let sendFailure: { code: number; description: string; parameters?: Record<string, unknown> } | undefined;
+  let malformed: ((receipt: Record<string, unknown>) => unknown) | undefined;
+  let loseReceipt = false;
+  let proxyStatus: number | undefined;
+  let accepted = 0;
+  let requestHook: ((method: string) => void) | undefined;
 
   const server = createServer((req, res) => {
     let body = '';
@@ -69,16 +95,61 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
     });
     req.on('end', () => {
       // grammY calls `${apiRoot}/bot<token>/<method>`.
-      const method = /\/bot[^/]+\/(\w+)$/.exec(req.url ?? '')?.[1] ?? '';
+      const [, token, method] = /^\/bot([^/]+)\/(\w+)$/.exec(req.url ?? '') ?? [];
       let payload: Record<string, unknown> = {};
       try {
         payload = body ? JSON.parse(body) : {};
       } catch {
         payload = {};
       }
-      calls.push({ method, payload });
+      const botId = options?.bots[token];
+      calls.push({ method, payload, botId });
+      requestHook?.(method);
 
       if (!tokenAccepted) return unauthorized(res);
+      if (method === 'getMe' && verificationFailure) {
+        const { code, description } = verificationFailure;
+        return answer(res, code, { ok: false, error_code: code, description });
+      }
+      if (method === rejectMethod) {
+        return answer(res, 401, {
+          ok: false, error_code: 401,
+          description: `Unauthorized: ${req.url} /bot${encodeURIComponent(token)}/${method}`,
+        });
+      }
+      if (options) {
+        if (!botId) return unauthorized(res);
+        const user = { ...BOT_INFO, id: botId, username: `fixture_${botId}_bot` };
+        if (method === 'getMe') return answer(res, 200, { ok: true, result: user });
+        const channel = options.channels.find((item) => item.id === payload.chat_id
+          || (item.username && `@${item.username}` === payload.chat_id));
+        if (!channel) return answer(res, 400, { ok: false, error_code: 400, description: 'Bad Request: chat not found' });
+        const chat = { type: 'channel', id: channel.id, username: channel.username };
+        if (method === 'getChat') return answer(res, 200, { ok: true, result: chat });
+        if (method === 'getChatMember' && payload.user_id === botId) {
+          return answer(res, 200, {
+            ok: true, result: { status: 'administrator', user, can_post_messages: botId === channel.author || (channel.admins ?? []).includes(botId) },
+          });
+        }
+        if (method === 'sendMessage' || method === 'sendPhoto') {
+          if (sendFailure) {
+            const { code, description, parameters } = sendFailure;
+            if (code === 307) res.setHeader('location', './sendMessage');
+            return answer(res, code, { ok: false, error_code: code, description, ...(parameters ? { parameters } : {}) });
+          }
+          accepted++;
+          if (proxyStatus) {
+            return answer(res, proxyStatus, {
+              ok: false, error_code: proxyStatus, description: proxyStatus === 408 ? 'Request Timeout' : 'Bad Gateway',
+            });
+          }
+          if (loseReceipt) return res.socket?.destroy();
+          const receipt = { chat, message_id: 17, date: 1 };
+          if (malformed) return answer(res, 200, malformed(receipt));
+          return answer(res, 200, { ok: true, result: receipt });
+        }
+        return answer(res, 400, { ok: false, error_code: 400, description: 'Bad Request' });
+      }
       if (method === 'getMe') return answer(res, 200, { ok: true, result: BOT_INFO });
       if (method === 'getUpdates') {
         // The call grammY makes on stop() to confirm the offset carries no timeout.
@@ -108,6 +179,13 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
   return {
     apiRoot: `http://127.0.0.1:${port}`,
     calls,
+    rejectWithPath(method) { rejectMethod = method; },
+    failVerification(code, description) { verificationFailure = { code, description }; },
+    failSend(code, description, parameters) { sendFailure = { code, description, parameters }; },
+    malformReceipt(body) { malformed = body; },
+    loseReceipt(status) { loseReceipt = true; proxyStatus = status; },
+    onRequest(hook) { requestHook = hook; },
+    accepted: () => accepted,
     polls: () => calls.filter((c) => c.method === 'getUpdates' && c.payload.timeout !== undefined).length,
     openPolls: () => open.size,
     revoke({ answerOpenPolls = true } = {}) {
