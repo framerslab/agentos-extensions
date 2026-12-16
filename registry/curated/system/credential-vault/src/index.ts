@@ -6,6 +6,10 @@
  * list, rotate, and import credentials, sealed with AES-256-GCM through
  * `sealSecret` of `@framers/agentos/auth`.
  *
+ * Also exports `SealedCredentialStore`, which keeps an account's standalone
+ * secrets as sealed text in storage the caller supplies. No tool reaches it:
+ * a server calls it with its own keys.
+ *
  * @module @framers/agentos-ext-credential-vault
  */
 
@@ -170,6 +174,13 @@ export { CredentialVaultService } from './CredentialVaultService.js';
 export type { CredentialEntry, CredentialInfo, ImportResult } from './CredentialVaultService.js';
 export { CredentialSealError } from './sealing.js';
 export type { CredentialSealReason } from './sealing.js';
+export { ACCESS_GRANT_SECRET_TYPE, SealedCredentialStore } from './SealedCredentialStore.js';
+export type {
+  AccessOnlyGrant,
+  SealedCredentialName,
+  SealedCredentialRotation,
+  SealedCredentialScope,
+} from './SealedCredentialStore.js';
 export { CredentialsSetTool } from './tools/set.js';
 export { CredentialsGetTool } from './tools/get.js';
 export { CredentialsListTool } from './tools/list.js';
