@@ -171,8 +171,10 @@ export async function uploadAttachment(
   const deadline = performance.now() + 60_000;
   for (;;) {
     await delay(1000);
-    // Start each poll before the deadline, and let none run past it.
-    const remaining = deadline - performance.now();
+    // Start each poll before the deadline, and let none run past it. AbortSignal.timeout takes whole
+    // milliseconds and throws on a fraction
+    // (https://github.com/nodejs/node/blob/v22.0.0/lib/internal/abort_controller.js#L214-L215).
+    const remaining = Math.floor(deadline - performance.now());
     if (remaining <= 0) return;
     const media = await call(origin, token, 'GET', '/api/v1/media/' + id, undefined, Math.min(30_000, remaining));
     if (media.httpStatus === 200) {
