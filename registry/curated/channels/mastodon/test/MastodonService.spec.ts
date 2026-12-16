@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRestAPIClient } from 'masto';
+import { readFile } from 'node:fs/promises';
 
 // ---------------------------------------------------------------------------
 // Mock the masto SDK before importing the service
@@ -149,19 +150,6 @@ describe('MastodonService', () => {
   // ── Posting ──
 
   describe('postStatus', () => {
-    it('passes picture alt text through the configured tool without exposing credentials as inputs', async () => {
-      await service.initialize();
-      const tool = new MastodonPostTool(service);
-      expect(tool.inputSchema.properties).not.toHaveProperty('accessToken');
-      expect(tool.inputSchema.properties).not.toHaveProperty('instanceUrl');
-      mockClient.v2.media.create.mockResolvedValueOnce({ id: 'photo' });
-      mockClient.v1.statuses.create.mockResolvedValueOnce({ id: 'post' });
-      const result = await tool.execute({ text: 'Lake', mediaPath: 'lake.png', altText: 'Still water' });
-      expect(result.success).toBe(true);
-      expect(mockClient.v2.media.create).toHaveBeenCalledWith(expect.objectContaining({ description: 'Still water' }));
-      expect(mockClient.v1.statuses.create).toHaveBeenCalledWith(expect.objectContaining({ mediaIds: ['photo'] }));
-    });
-
     it('should create a status and return a StatusResult', async () => {
       mockClient.v1.statuses.create.mockResolvedValue({
         id: 'status-123',
@@ -241,7 +229,9 @@ describe('MastodonService', () => {
           case '/api/v2/instance':
             return Response.json({ configuration });
           case '/api/v1/statuses':
-            return Response.json({ id: '18', url: 'https://example.com/@sky/18' });
+            return Response.json({ id: '18', url: 'https://example.com/@sky/18', account: { id: '25' } });
+          case '/api/v2/media':
+            return Response.json({ id: 'photo', url: 'https://files.example.com/photo.png' });
           default:
             return Response.json({ error: 'Unexpected request' }, { status: 400 });
         }
@@ -318,28 +308,48 @@ describe('MastodonService', () => {
       expect(await send('👩‍🔬'.repeat(3))).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
       expect(await send('A blue sky')).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
       expect(await send('Blue sky')).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
+      // Mastodon limits descriptions in code points. Eight of these fit a limit of eight; in UTF-16 they are sixteen.
+      expect(await send('🌅'.repeat(8))).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
       expect(request.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
+    });
+
+    it('sends a picture and its alt text through the configured tool after checking limits', async () => {
+      const configured = new MastodonService(credentials);
+      await configured.initialize();
+      const tool = new MastodonPostTool(configured);
+      expect(tool.inputSchema.properties).not.toHaveProperty('accessToken');
+      expect(tool.inputSchema.properties).not.toHaveProperty('instanceUrl');
+      expect(tool.inputSchema.properties.visibility.enum).not.toContain('direct');
+      // A PNG header for a one-by-one picture, within the advertised pixel limit.
+      vi.mocked(readFile).mockResolvedValueOnce(
+        Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex'),
+      );
+      const result = await tool.execute({ text: 'Lake', mediaPath: 'lake.png', altText: 'Calm' });
+      expect(result).toEqual({
+        success: true, data: { outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18' },
+      });
+      const calls = request.mock.calls.map(([req]) => req.method + ' ' + new URL(req.url).pathname);
+      expect(calls).toEqual([
+        'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance', 'POST /api/v2/media', 'POST /api/v1/statuses',
+      ]);
+      expect((await request.mock.calls[2][0].formData()).get('description')).toBe('Calm');
+      expect(await request.mock.calls[3][0].json()).toMatchObject({ media_ids: ['photo'] });
+    });
+
+    it('uploads configured media and waits for an ID without the bearer', async () => {
+      const configured = new MastodonService(credentials);
+      await configured.initialize();
+      expect(await configured.uploadMedia('/path/to/image.png', 'Alt text')).toBe('photo');
+      const upload = request.mock.calls[0][0];
+      expect(upload.method + ' ' + new URL(upload.url).pathname).toBe('POST /api/v2/media');
+      expect((await upload.formData()).get('description')).toBe('Alt text');
+      request.mockImplementationOnce(async () => Response.json({ id: credentials.accessToken, url: null }, { status: 202 }));
+      await expect(configured.uploadMedia('/path/to/image.png')).rejects.toThrow();
+      expect(request).toHaveBeenCalledTimes(2);
     });
   });
 
   // ── Media ──
-
-  describe('uploadMedia', () => {
-    it('should upload a file and return the media id', async () => {
-      mockClient.v2.media.create.mockResolvedValue({ id: 'media-abc' });
-      await service.initialize();
-      const id = await service.uploadMedia('/path/to/image.png', 'Alt text');
-      expect(id).toBe('media-abc');
-      expect(mockClient.v2.media.create).toHaveBeenCalledOnce();
-    });
-
-    it('should work without description', async () => {
-      mockClient.v2.media.create.mockResolvedValue({ id: 'media-def' });
-      await service.initialize();
-      const id = await service.uploadMedia('/path/to/video.mp4');
-      expect(id).toBe('media-def');
-    });
-  });
 
   // ── Reply ──
 

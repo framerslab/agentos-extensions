@@ -105,25 +105,33 @@ function requests() {
   return seen.map(({ method, path, query }) => ({ method, path, query }));
 }
 
+/** The first 24 bytes of a one-by-one PNG, enough to read its format and size, then a marker. */
+function png(marker = '') {
+  const header = Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex');
+  return new Uint8Array(Buffer.concat([header, Buffer.from(marker)]));
+}
+
 /** A separate origin for each caller, with mutable limits and a record of accepted requests. */
 async function instance(cleanup, name: string, maximum = 500, reserved = 23) {
   const credentials = { instanceUrl: '', accessToken: 'fixture-' + name };
   const statuses = { max_characters: maximum, characters_reserved_per_url: reserved, max_media_attachments: 1 };
   const media = { supported_mime_types: ['image/png'], image_size_limit: 32, video_size_limit: 128 };
-  const requests: { path: string; authenticated: boolean; body: string }[] = [];
+  // Attachment IDs differ from account IDs, so substituting one for the other fails.
+  const mediaId = 'pic-' + name;
+  const requests: { method: string; path: string; authenticated: boolean; body: string }[] = [];
   const answers = {
     'GET /api/v1/accounts/verify_credentials': { id: name, username: name, acct: name },
     'GET /api/v2/instance': { configuration: { statuses, media_attachments: media } },
-    'POST /api/v2/media': { id: name, url: null },
-    ['GET /api/v1/media/' + name]: { id: name, url: 'https://example.com/sky.png' },
-    'POST /api/v1/statuses': { id: '42', url: '' },
+    'POST /api/v2/media': { id: mediaId, url: null },
+    ['GET /api/v1/media/' + mediaId]: { id: mediaId, url: 'https://example.com/sky.png' },
+    'POST /api/v1/statuses': { id: '42', url: '', account: { id: name } },
   };
   const overrides = new Map();
   const origin = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const authenticated = req.headers.authorization === 'Bearer ' + credentials.accessToken;
-    requests.push({ path: req.url, authenticated, body: Buffer.concat(chunks).toString() });
+    requests.push({ method: req.method, path: req.url, authenticated, body: Buffer.concat(chunks).toString() });
     const route = req.method + ' ' + req.url;
     if (overrides.has(route)) return overrides.get(route)(res, req);
     res.setHeader('Content-Type', 'application/json');
@@ -135,7 +143,25 @@ async function instance(cleanup, name: string, maximum = 500, reserved = 23) {
   cleanup(() => new Promise<void>(resolve => origin.close(() => resolve())));
   credentials.instanceUrl = 'http://127.0.0.1:' + origin.address().port;
   answers['POST /api/v1/statuses'].url = credentials.instanceUrl + '/@' + name + '/42';
-  return { name, credentials, statuses, media, requests, overrides };
+  return { name, mediaId, credentials, statuses, media, requests, overrides };
+}
+
+/** Status create requests by method and path. A GET to the same path is not a create. */
+function creates(site) {
+  return site.requests.filter(r => r.method === 'POST' && r.path === '/api/v1/statuses');
+}
+
+/** The value and every percent, form and case decoding of it, for credential checks. */
+function decoded(value: string): string {
+  let text = value;
+  for (let round = 0; round < 3; round++) {
+    try {
+      text = decodeURIComponent(text.replaceAll('+', ' '));
+    } catch {
+      break;
+    }
+  }
+  return (value + ' ' + text).toLowerCase();
 }
 
 describe('MastodonService on masto', () => {
@@ -158,7 +184,7 @@ describe('MastodonService on masto', () => {
     expect(countMastodonCharacters(text, previews[1].limits)).toBe(11);
     const post = (name: string) => ({
       text, pictures: [{
-        file: new File([name], 'sky.png', { type: 'image/png' }),
+        file: new File([png('bytes-' + name)], 'sky.png', { type: 'image/png' }),
         altText: 'Sunrise in the ' + name,
       }],
     });
@@ -171,15 +197,15 @@ describe('MastodonService on masto', () => {
       expect(results[index]).toMatchObject({
         outcome: 'confirmed', id: '42', accountId: name, url: site.credentials.instanceUrl + '/@' + name + '/42',
       });
-      expect(site.requests.map(r => r.path)).toEqual([
-        '/api/v1/accounts/verify_credentials', '/api/v2/instance',
-        '/api/v1/accounts/verify_credentials', '/api/v2/instance',
-        '/api/v2/media', '/api/v1/media/' + name, '/api/v1/statuses',
+      expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
+        'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
+        'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
+        'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId, 'POST /api/v1/statuses',
       ]);
       expect(site.requests.every(r => r.authenticated)).toBe(true);
       expect(site.requests[4].body).toContain('Sunrise in the ' + name);
-      expect(site.requests[4].body).toContain('\r\n\r\n' + name + '\r\n');
-      expect(JSON.parse(site.requests[6].body)).toMatchObject({ status: text, media_ids: [name] });
+      expect(site.requests[4].body).toContain('bytes-' + name + '\r\n');
+      expect(JSON.parse(site.requests[6].body)).toMatchObject({ status: text, media_ids: [site.mediaId] });
     }
 
     first.statuses.max_characters = 6;
@@ -198,7 +224,7 @@ describe('MastodonService on masto', () => {
     const results = await Promise.all(sites.map(site => service.sendStatus(site.credentials, { text: '12345678' })));
     expect(results[0]).toMatchObject({ outcome: 'refused', code: 'text_too_long' });
     expect(results[1]).toMatchObject({ outcome: 'confirmed', accountId: 'south' });
-    expect(sites.map(site => site.requests.filter(r => r.path === '/api/v1/statuses').length)).toEqual([0, 1]);
+    expect(sites.map(site => creates(site).length)).toEqual([0, 1]);
   });
 
   it('never returns an array containing an echoed bearer as a status URL', async ({ onTestFinished }) => {
@@ -225,11 +251,56 @@ describe('MastodonService on masto', () => {
     const site = await instance(onTestFinished, 'sky');
     site.overrides.set('POST /api/v1/statuses', res => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
-      const receipt = fields.id === 'job-7' ? fields : { url: site.credentials.instanceUrl + '/@sky/42', ...fields };
+      const receipt = fields.id === 'job-7' ? fields
+        : { url: site.credentials.instanceUrl + '/@sky/42', account: { id: 'sky' }, ...fields };
       res.end(JSON.stringify(receipt));
     });
     expect((await service.sendStatus(site.credentials, { text: 'Hello' })).outcome).toBe('unknown');
-    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+    expect(creates(site)).toHaveLength(1);
+  });
+
+  it('confirms only a receipt for the created status by the verified account', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const origin = site.credentials.instanceUrl;
+    const receipts = [
+      { id: '42', url: origin + '/@other/99', status: 'failed' },
+      { id: '42', url: origin + '/@sky/42' },
+      { id: '42', url: origin + '/@sky/42', account: { id: 'other' } },
+      { id: '42', url: origin + '/@sky/99', account: { id: 'sky' } },
+      { id: '42', url: origin + '/@sky/42', account: { id: 'sky' }, status: 'failed' },
+      { id: '42', url: origin + '/@sky/42', account: { id: 'sky' }, error: 'Failed' },
+      { id: '42', url: origin + '/@sky/42', account: { id: 'sky' }, scheduled_at: '2030-01-01T00:00:00Z' },
+    ];
+    let next = 0;
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(receipts[next++]));
+    });
+    for (const receipt of receipts) {
+      const result = await service.sendStatus(site.credentials, { text: 'Hello' });
+      expect(result, JSON.stringify(receipt)).toMatchObject({ outcome: 'unknown' });
+      expect(result).not.toHaveProperty('url');
+    }
+    expect(creates(site)).toHaveLength(receipts.length);
+  });
+
+  it.for([
+    ['a percent-encoded hyphen', (origin, token) => origin + '/@sky/42?access_token=' + token.replace('-', '%2D')],
+    ['a twice-encoded hyphen', (origin, token) => origin + '/@sky/42?access_token=' + token.replace('-', '%252D')],
+    ['a form-encoded query', (origin, token) => origin + '/@sky/42?q=' + token.replace('-', '%2d') + '+x'],
+    ['an upper-case path segment', (origin, token) => origin + '/' + token.toUpperCase() + '/42'],
+    ['an encoded fragment', (origin, token) => origin + '/@sky/42#' + token.replace('-', '%2D')],
+  ])('never confirms a status URL holding the bearer as %s', async ([, url], { onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const { instanceUrl, accessToken } = site.credentials;
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: '42', url: url(instanceUrl, accessToken), account: { id: 'sky' } }));
+    });
+    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
+    expect(result.outcome).toBe('unknown');
+    expect(decoded(JSON.stringify(result))).not.toContain(accessToken.toLowerCase());
+    expect(creates(site)).toHaveLength(1);
   });
 
   it('does not replay a create after a 421 response', async ({ onTestFinished }) => {
@@ -257,7 +328,40 @@ describe('MastodonService on masto', () => {
     const result = await service.sendStatus(site.credentials, post);
     expect(countMastodonCharacters(post.text, preview.limits)).toBe(15);
     expect(result).toMatchObject({ outcome: 'refused', code: 'text_too_long' });
-    expect(site.requests.some(r => r.path === '/api/v1/statuses')).toBe(false);
+    expect(creates(site)).toHaveLength(0);
+  });
+
+  it('rechecks a link that ends before a trailing asterisk after a limit change', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky', 24, 23);
+    const post = { text: 'https://example.com/a*' };
+    const preview = await service.verifyAccount(site.credentials);
+    expect(countMastodonCharacters(post.text, preview.limits)).toBe(24);
+    site.statuses.max_characters = 23;
+    expect(await service.sendStatus(site.credentials, post)).toMatchObject({ outcome: 'refused', code: 'text_too_long' });
+    expect(creates(site)).toHaveLength(0);
+  });
+
+  it('counts links with the schemes, domains and endings Mastodon extracts', () => {
+    const limits = { charactersReservedPerUrl: 23 };
+    const count = (text: string) => countMastodonCharacters(text, limits);
+    // Mastodon leaves these trailing characters outside the link.
+    for (const end of ['*', '~', '=', '.', ',', '!', ';', ':', "'", '"', '$', '%', '&', '|', '[', ']']) {
+      expect(count('https://example.com/a' + end), end).toBe(24);
+    }
+    for (const scheme of ['gemini', 'gopher', 'dat', 'dweb', 'ipfs', 'ipns', 'ssb', 'HTTPS']) {
+      expect(count(scheme + '://example.com'), scheme).toBe(23);
+    }
+    expect(count('ftp://example.com')).toBe(17);
+    expect(count('https://example.test/a')).toBe(22);
+    expect(count('#https://example.com')).toBe(20);
+    expect(count('x https://example.com/a?b.')).toBe(2 + 23 + 1);
+    expect(count('https://example.com/a?b=1&')).toBe(23);
+    expect(count('https://example.com/(a)')).toBe(23);
+    expect(count('https://example.com/(\u65e5)')).toBe(23 + 3);
+    expect(count('https://\u4f8b\u3048.jp/')).toBe(23);
+    expect(count('https://t.co/' + 'a'.repeat(41))).toBe(13 + 41);
+    expect(count('https://example.com/@a@example.com')).toBe(23);
+    expect(count('   ')).toBe(0);
   });
 
   it('counts remote mentions with the instance username and domain rules', () => {
@@ -291,14 +395,48 @@ describe('MastodonService on masto', () => {
 
   it('refuses a processed picture with a different ID', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, '7');
-    site.overrides.set('GET /api/v1/media/7', res => {
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ id: '8', url: 'https://example.com/8.png' }));
     });
-    const file = new File(['sky'], 'sky.png', { type: 'image/png' });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
     const result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
     expect(result).toMatchObject({ outcome: 'refused', code: 'media_failed' });
-    expect(site.requests.slice(2).map(r => r.path)).toEqual(['/api/v2/media', '/api/v1/media/7']);
+    expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual([
+      'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId,
+    ]);
+  });
+
+  it('waits while the instance reports the picture unprocessed', { timeout: 20_000 }, async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    // 202 and 206 mean processing continues. Only an https address for the same attachment is ready.
+    const answers = [[206, ' '], [200, ' '], [200, 'http://example.com/sky.png'], [200, 'https://example.com/sky.png']];
+    let polls = 0;
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
+      const [status, url] = answers[polls++];
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: site.mediaId, url }));
+    });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    const result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
+    expect(result).toMatchObject({ outcome: 'confirmed', id: '42' });
+    const poll = 'GET /api/v1/media/' + site.mediaId;
+    expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual([
+      'POST /api/v2/media', poll, poll, poll, poll, 'POST /api/v1/statuses',
+    ]);
+    expect(JSON.parse(creates(site)[0].body)).toMatchObject({ media_ids: [site.mediaId] });
+  });
+
+  it('refuses picture bytes in a format other than the declared type', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    site.media.image_matrix_limit = 100;
+    // A valid one-by-one GIF header declared as PNG to a PNG-only instance.
+    const gif = new File([Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1')], 'sky.png', { type: 'image/png' });
+    const result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file: gif, altText: 'Sky' }] });
+    expect(result).toMatchObject({ outcome: 'refused', code: 'type_mismatch' });
+    expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
+      'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
+    ]);
   });
 
   it.for(['POST /api/v2/media', 'POST /api/v1/statuses'])('hides configured tool errors from %s', async (route, { onTestFinished }) => {
@@ -311,17 +449,59 @@ describe('MastodonService on masto', () => {
       res.end(JSON.stringify({ error: 'Rejected ' + site.credentials.accessToken }));
     });
     const mediaPath = route.endsWith('media') ? join(dir, 'sky.png') : undefined;
-    if (mediaPath) await writeFile(mediaPath, 'sky');
-    const result = await new MastodonPostTool(configured).execute({ text: 'Sky', mediaPath });
-    expect(site.requests.map(r => 'POST ' + r.path)).toEqual([route]);
+    if (mediaPath) await writeFile(mediaPath, png());
+    const result = await new MastodonPostTool(configured).execute({ text: 'Sky', mediaPath, altText: 'Sky' });
+    expect(site.requests.filter(r => r.method === 'POST').map(r => r.method + ' ' + r.path)).toEqual([route]);
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
     expect(JSON.stringify(result).includes(site.credentials.accessToken)).toBe(false);
   });
 
+  it('sends through the configured tool with fresh limits and returns only checked fields', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const configured = new MastodonService(site.credentials);
+    await configured.initialize();
+    onTestFinished(() => configured.shutdown());
+    const { instanceUrl, accessToken } = site.credentials;
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        id: '42', url: instanceUrl + '/@sky/42', account: { id: 'sky' }, content: '<p>Echo ' + accessToken + '</p>',
+      }));
+    });
+    const mediaPath = join(dir, 'tool.png');
+    await writeFile(mediaPath, png());
+    const result = await new MastodonPostTool(configured).execute({ text: 'Sky', mediaPath, altText: 'Clear sky' });
+    expect(result).toMatchObject({ success: true, data: { id: '42', url: instanceUrl + '/@sky/42' } });
+    expect(decoded(JSON.stringify(result))).not.toContain(accessToken.toLowerCase());
+    expect(site.requests.map(r => r.method + ' ' + r.path)).toEqual([
+      'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance',
+      'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId, 'POST /api/v1/statuses',
+    ]);
+    expect(site.requests[2].body).toContain('Clear sky');
+  });
+
+  it('never polls or posts an attachment ID holding the bearer from the configured tool', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const configured = new MastodonService(site.credentials);
+    await configured.initialize();
+    onTestFinished(() => configured.shutdown());
+    site.overrides.set('POST /api/v2/media', res => {
+      res.writeHead(202, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: site.credentials.accessToken, url: null }));
+    });
+    const mediaPath = join(dir, 'echo.png');
+    await writeFile(mediaPath, png());
+    const result = await new MastodonPostTool(configured).execute({ text: 'Sky', mediaPath, altText: 'Sky' });
+    expect(result.success).toBe(false);
+    expect(site.requests.some(r => decoded(r.path).includes(site.credentials.accessToken))).toBe(false);
+    expect(creates(site)).toHaveLength(0);
+    expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
+  });
+
   it('requires picture bytes strictly below the advertised limit', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
-    const file = new File([new Uint8Array(32)], 'sky.png', { type: 'image/png' });
+    const file = new File([png('12345678')], 'sky.png', { type: 'image/png' });
     const result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
     expect(result).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
     expect(site.requests).toHaveLength(2);
@@ -357,22 +537,30 @@ describe('MastodonService on masto', () => {
     site.overrides.set('POST /api/v1/statuses', res => res.destroy());
     const result = await service.sendStatus(site.credentials, { text: 'Hello' });
     expect(result).toMatchObject({ outcome: 'unknown' });
-    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+    expect(creates(site)).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
   });
 
-  it('keeps safe error details without confirming a failed create', async ({ onTestFinished }) => {
+  it('reports a validation answer as a refusal with its safe details', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'east');
+    const { accessToken } = site.credentials;
+    const errors = [
+      { error: 'Invalid language. Bearer ' + accessToken, code: 'invalid_language' },
+      { error: 'Validation failed: ' + accessToken.replace('-', '%2D') },
+    ];
+    let next = 0;
     site.overrides.set('POST /api/v1/statuses', res => {
       res.writeHead(422, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Invalid language. Bearer ' + site.credentials.accessToken, code: 'invalid_language' }));
+      res.end(JSON.stringify(errors[next++]));
     });
     const result = await service.sendStatus(site.credentials, { text: 'Hello' });
     expect(result).toMatchObject({
-      outcome: 'unknown', httpStatus: 422, code: 'invalid_language', message: expect.stringContaining('Invalid language'),
+      outcome: 'refused', httpStatus: 422, code: 'invalid_language', message: expect.stringContaining('Invalid language'),
     });
-    expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
-    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+    const encoded = await service.sendStatus(site.credentials, { text: 'Hello' });
+    expect(encoded).toMatchObject({ outcome: 'refused', httpStatus: 422 });
+    for (const answer of [result, encoded]) expect(decoded(JSON.stringify(answer))).not.toContain(accessToken.toLowerCase());
+    expect(creates(site)).toHaveLength(2);
   });
 
   it('does not follow redirects to another instance', async ({ onTestFinished }) => {
@@ -384,14 +572,14 @@ describe('MastodonService on masto', () => {
     });
     expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'unknown' });
     expect(other.requests).toHaveLength(0);
-    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+    expect(creates(site)).toHaveLength(1);
   });
 
   it('waits on unreadable instance data and never creates a status after failed processing', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'west');
     const post = {
       text: 'Hello',
-      pictures: [{ file: new File(['sky'], 'sky.png', { type: 'image/png' }), altText: 'Blue sky' }],
+      pictures: [{ file: new File([png()], 'sky.png', { type: 'image/png' }), altText: 'Blue sky' }],
     };
     site.overrides.set('GET /api/v2/instance', res => {
       res.writeHead(503, { 'Content-Type': 'application/json' });
@@ -402,15 +590,15 @@ describe('MastodonService on masto', () => {
     });
     expect(site.requests).toHaveLength(2);
     site.overrides.clear();
-    site.overrides.set('GET /api/v1/media/west', res => {
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
       res.writeHead(422, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Processing failed' }));
     });
     expect(await service.sendStatus(site.credentials, post)).toMatchObject({
       outcome: 'refused', httpStatus: 422, message: expect.stringContaining('Processing failed'),
     });
-    expect(site.requests.slice(2).map(r => r.path)).toEqual([
-      '/api/v1/accounts/verify_credentials', '/api/v2/instance', '/api/v2/media', '/api/v1/media/west',
+    expect(site.requests.slice(2).map(r => r.method + ' ' + r.path)).toEqual([
+      'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance', 'POST /api/v2/media', 'GET /api/v1/media/' + site.mediaId,
     ]);
   });
 
@@ -421,7 +609,7 @@ describe('MastodonService on masto', () => {
       res.end(JSON.stringify({ error: 'Missing receipt' }));
     });
     expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'unknown' });
-    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+    expect(creates(site)).toHaveLength(1);
   });
 
   it('reads the profile from verify_credentials', async () => {
