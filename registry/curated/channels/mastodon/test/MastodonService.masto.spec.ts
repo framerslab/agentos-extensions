@@ -508,6 +508,33 @@ describe('MastodonService on masto', () => {
     expect(creates(site)).toHaveLength(0);
   });
 
+  it('keeps polling when less than 30 s and a fraction of a millisecond are left', { timeout: 20_000 }, async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'sky');
+    const monotonic = performance.now.bind(performance);
+    // Whole milliseconds until the first poll, then 30.0005 s later, so under 30 s with a fraction is left.
+    // AbortSignal.timeout refuses a delay that is not an integer
+    // (https://github.com/nodejs/node/blob/v22.0.0/lib/internal/abort_controller.js#L214-L215).
+    let elapsed = 0;
+    let polls = 0;
+    site.overrides.set('GET /api/v1/media/' + site.mediaId, res => {
+      polls++;
+      elapsed = 30_000.5;
+      res.writeHead(polls === 1 ? 206 : 200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ id: site.mediaId, url: 'https://example.com/sky.png' }));
+    });
+    const file = new File([png()], 'sky.png', { type: 'image/png' });
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => Math.floor(monotonic()) + elapsed);
+    let result;
+    try {
+      result = await service.sendStatus(site.credentials, { text: 'Sky', pictures: [{ file, altText: 'Sky' }] });
+    } finally {
+      now.mockRestore();
+    }
+    expect(result).toMatchObject({ outcome: 'confirmed', id: '42' });
+    expect(polls).toBe(2);
+    expect(creates(site)).toHaveLength(1);
+  });
+
   it('refuses picture bytes in a format other than the declared type', async ({ onTestFinished }) => {
     const site = await instance(onTestFinished, 'sky');
     site.media.image_matrix_limit = 100;
