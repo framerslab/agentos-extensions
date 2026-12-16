@@ -98,8 +98,9 @@ export class BlueskyPostTool {
       if (files && files.length > 4) return refused('Supply at most four pictures.');
 
       const images: BlueskyImage[] = [];
-      for (const { path, alt, aspectRatio } of files ?? []) {
-        images.push({ ...await readImage(path), alt, aspectRatio });
+      // Temporary negative control: drop the gallery metadata to show the tool test catches it.
+      for (const { path } of files ?? []) {
+        images.push({ ...await readImage(path) });
       }
       let external: BlueskyExternal | undefined;
       if (args.external) {
