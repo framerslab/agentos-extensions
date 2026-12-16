@@ -90,11 +90,20 @@ To verify the identity without posting, call `await BlueskyService.checkSignIn(c
 | `refused` | The server rejected the post or the service never submitted it. Correct the input or sign-in problem before trying again. This includes a sign-in to another account (`IdentityMismatch`), blank session tokens and a token error on an upload. |
 | `unknown` | Check delivery before trying again. This includes a lost response, token expiry reported after submission and HTTP 421. It also includes any create answer other than HTTP 200 with a well-formed body, and a post identifier that is not a TID record key in the signed-in repository with a dag-cbor record CID (`Unconfirmed`). |
 
-Existing callers can still use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above. It returns `PostResult` on success and throws a `BlueskyPostError` with the same failure fields on error. `initialize()` refuses a sign-in whose account does not match the configured handle (or DID) and keeps that account's DID. Every post checks the session against both before any upload.
+Existing callers can use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above. It returns `PostResult` on success and throws a `BlueskyPostError` with the same failure fields on error. The configured `handle` must be a handle or a DID, not an email address. `initialize()` refuses a sign-in whose account does not match it and keeps that account's DID. Every post checks the session against both before any upload.
 
 Both methods copy media and metadata at call time. An expiring session is refreshed only before the first upload or write, and the identity is checked again after it. Facet lookups, uploads and the create then use that one token. A token error after that point ends the call: refused before the create, unknown after it. Each call sends at most one create request and never replays it.
 
-The service refuses to sign in or send, with code `DiagnosticsEnabled`, while Node network diagnostics could print request targets or headers: `NODE_DEBUG` naming http, https, http2, net, tls, fetch, undici or websocket in any case, or a subscriber on an undici diagnostics channel. It refuses, with code `UnsafeServer`, a server whose host name carries the app password or a session token. Results, errors and URLs never include the app password or any token a session held.
+`checkSignIn`, `createPostWithCredentials`, `createPost` and `reply` refuse, with code `DiagnosticsEnabled`, while Node network diagnostics could print or record request targets or headers: `NODE_DEBUG` naming http, https, http2, net, tls, fetch, undici or websocket in any case, or a subscriber on an undici diagnostics channel. A subscriber counts even when it only records, so a process with OpenTelemetry's undici instrumentation loaded cannot post through this package. `initialize()` and the read and engagement methods do not check diagnostics.
+
+Every method refuses, with code `UnsafeServer`, a server address that is plain HTTP on a host other than `localhost`, `[::1]` or `127.0.0.0/8`, that carries a user name or password, or whose host name carries the app password or a session token. The sign-in and post methods above never include the app password or any token a session held in their results, errors or URLs.
+
+### Breaking changes
+
+- `createPost` and `reply` throw `BlueskyPostError` instead of the SDK's `XRPCError`. Its `status` is the delivery state (`refused` or `unknown`). The HTTP code is in `httpStatus`, and response headers are dropped. On HTTP 429 `rateLimitReset` carries the server's `ratelimit-reset` time in UNIX seconds when it sent one. Code that checked `error.status === 429` or read `error.headers` needs to read `httpStatus` and `rateLimitReset`.
+- `createPost` and `reply` refuse while request diagnostics are active, including OpenTelemetry's undici instrumentation.
+- `handle` must be a handle or a DID. A server may accept an email address as the sign-in identifier, but `initialize()` refuses it with `IdentityMismatch` because the session cannot be matched against it.
+- A plain HTTP `service` must be a loopback address.
 
 ## Configuration
 
@@ -104,7 +113,7 @@ Options take precedence over secrets, then environment variables. `options.secre
 | --- | --- | --- | --- | --- |
 | `handle` | `bluesky.handle` | `BLUESKY_HANDLE`, `BSKY_HANDLE` | Yes | `''` |
 | `appPassword` | `bluesky.appPassword` | `BLUESKY_APP_PASSWORD`, `BSKY_APP_PASSWORD` | Yes | `''` |
-| `service` | `bluesky.service` | `BLUESKY_SERVICE`, `BSKY_SERVICE` | No | `https://bsky.social` |
+| `service` | `bluesky.service` | `BLUESKY_SERVICE`, `BSKY_SERVICE` | No | `https://bsky.social`. Plain HTTP only on `localhost`, `[::1]` or `127.0.0.0/8`. |
 | `secrets` | None | None | No | `context.secrets`, then `{}` |
 
 ## Tools

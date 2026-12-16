@@ -16,7 +16,10 @@ export interface BlueskyPostArgs {
 /** Existing success, data and error fields plus delivery status. */
 export type BlueskyPostToolResult =
   | { success: true; status: 'confirmed'; data: PostResult; error?: never }
-  | { success: false; status: 'refused' | 'unknown'; code: string; httpStatus?: number; error: string; data?: never };
+  | {
+    success: false; status: 'refused' | 'unknown'; code: string; httpStatus?: number; rateLimitReset?: number;
+    error: string; data?: never;
+  };
 
 function refused(error: string): BlueskyPostToolResult {
   return { success: false, status: 'refused', code: 'InvalidPost', error };
