@@ -55,7 +55,7 @@ export interface SealedCredentialBinding {
   provider: string;
   /** What kind of secret it is, such as `app-password`. */
   secretType: string;
-  /** The key of the row, in the caller's storage, the sealed text is kept under. */
+  /** The caller's key for the record the secret belongs to. */
   rowKey: string;
 }
 
@@ -65,8 +65,11 @@ export interface SealedCredentialBinding {
  * between two names where it was written, so no two sets of names give one text, and the label keeps the text apart
  * from the context of every other sealed value. A sealed text opens only under the five names it was sealed for.
  *
+ * The store also keeps the sealed text under this text as its storage key, so two secrets that differ in any of the
+ * five names never share a row.
+ *
  * @param binding The five names.
- * @returns The context `sealSecret` and `openSecret` bind.
+ * @returns The context `sealSecret` and `openSecret` bind, and the storage key.
  */
 export function sealedCredentialContext(binding: SealedCredentialBinding): string {
   return JSON.stringify([SEALED_CREDENTIAL_LABEL, binding.tenant, binding.account, binding.provider, binding.secretType, binding.rowKey]);

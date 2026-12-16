@@ -128,7 +128,7 @@ It is built from the `SealedBytesStore` and `SealingKeys` types and the `sealSec
 import type { SealedBytesStore, SealingKeys } from '@framers/agentos/auth';
 import { SealedCredentialStore } from '@framers/agentos-ext-credential-vault';
 
-// Where the sealed texts live: one text per row key. A Map here; a column of a table in a server.
+// Where the sealed texts live: one text per storage key. A Map here; a table keyed by text in a server.
 const rows = new Map<string, string>();
 const values: SealedBytesStore = {
   get: async (key) => rows.get(key) ?? null,
@@ -140,7 +140,8 @@ const values: SealedBytesStore = {
   },
 };
 
-// The keys come from the server's own configuration, never from the storage above. Each is 32 bytes.
+// The keys come from the server's own configuration, never from the storage above. Each is 32 bytes, and the store
+// keeps its own copy of the bytes.
 declare function readKey(id: string): Uint8Array;
 const keys: SealingKeys = { current: { id: 'key-2026-01', key: readKey('key-2026-01') } };
 
@@ -148,6 +149,7 @@ const keys: SealingKeys = { current: { id: 'key-2026-01', key: readKey('key-2026
 const scope = { tenant: 'tenant-north', account: 'alice.example.com', provider: 'example-social' };
 const store = new SealedCredentialStore(values, keys, scope);
 
+// The row key is your key for the account's record, such as its primary key.
 declare const appPassword: string;
 await store.save({ secretType: 'app-password', rowKey: 'account-1' }, appPassword);
 
@@ -159,24 +161,24 @@ const opened = await store.open({ secretType: 'app-password', rowKey: 'account-1
 
 `new SealedCredentialStore(values, keys, scope)` takes the storage, the keys and the account: `scope` is `{ tenant, account, provider }`. A `name` below is `{ secretType, rowKey }`. Every name is a nonempty string that you choose and keep the same for as long as the value is kept.
 
-A row key is the address of one row in your storage, and the store passes it to your `get`, `set` and `delete` as it is. Give each secret a row key of its own, such as the primary key of the account's row. Two stores given the same storage and the same row key share that row, and so do two secret types under one row key: the later `save` replaces the earlier text, and `clear` removes the row for both. The one whose text was replaced is refused as `tampered`; it is never answered with the other's secret.
+The row key is your key for the record the secret belongs to, such as the primary key of the account's row. The store does not pass it to your storage on its own: each secret is kept under a storage key made of all five names, the JSON text of `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`. So one row key can carry an app password and an access-only grant, or the secrets of two accounts, and each is a row of its own that opens as itself. Your storage's keys are text of any length; a column for them is a text column, not a short fixed one.
 
 | Method | What it does | Answers |
 | --- | --- | --- |
-| `save(name, value)` | Seals `value`, a nonempty string, under the current key and writes the sealed text to `name.rowKey`, replacing what was there. Storage is written only after the sealed text has opened again to the same bytes. | Nothing |
-| `open(name)` | Opens what is kept under `name.rowKey`. Reading writes nothing. | The value, or `null` when nothing is kept |
+| `save(name, value)` | Seals `value`, a nonempty string, under the current key and writes the sealed text under the storage key of `name`, replacing what was there. Storage is written only after the sealed text has opened again to the same bytes. | Nothing |
+| `open(name)` | Opens what is kept under the storage key of `name`. Reading writes nothing. | The value, or `null` when nothing is kept |
 | `rotate(name)` | Seals the kept value under the current key, with the same binding. | `'rotated'`, `'current'` when the row was under the current key and stayed as it was, or `'absent'` |
-| `clear(rowKey)` | Deletes the row from storage, whether or not it opens. Clearing a row that is not there is no error. | Nothing |
-| `saveAccessGrant(rowKey, grant)` | Keeps an OAuth grant that has no refresh token: its `accessToken`, `expiresAt` and `metadata`. | Nothing |
+| `clear(name)` | Deletes the secret `name` names from storage, whether or not it opens. Every other secret stays. Clearing a secret that is not there is no error. | Nothing |
+| `saveAccessGrant(rowKey, grant)` | Keeps an OAuth grant that has no refresh token: its `accessToken`, `expiresAt` and `metadata`, as the secret type `oauth-access-grant`. | Nothing |
 | `openAccessGrant(rowKey)` | Opens such a grant. | `{ accessToken, expiresAt, metadata }`, or `null` |
 
 ### What a sealed text is bound to
 
-Each value is sealed with AES-256-GCM and a random 96-bit nonce, and bound to five names as additional authenticated data: the JSON text of `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`. The sealed text opens only when all five match. Asked for under another tenant, account, provider or secret type, copied into another row, swapped with another row's text or changed in place, it does not open, and the call throws `CredentialSealError` with the reason `tampered`.
+Each value is sealed with AES-256-GCM and a random 96-bit nonce, and bound to five names as additional authenticated data: the JSON text of `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`, the same text as its storage key. The sealed text opens only when all five match. Copied into the row of another tenant, account, provider, secret type or row key, swapped with another row's text or changed in place, it does not open, and the call throws `CredentialSealError` with the reason `tampered`.
 
 ### Keys stay outside storage
 
-The constructor takes the keys: `current` seals, and every key in `previous` only opens. The store hands your storage a row key and a sealed text and nothing else. A sealed text names its key by id, `v1.<keyId>.<base64url(nonce | ciphertext | tag)>`, so keep the keys somewhere other than the storage, such as the server's secret configuration. The store has no default key, reads no environment variable and derives no key from a passphrase. Its fields are private to the class, so printing or serializing a store shows no key.
+The constructor takes the keys: `current` seals, and every key in `previous` only opens. The store keeps its own copy of each key's bytes, so zeroing or reusing your buffer afterwards changes nothing it seals or opens. A store given no current key (`undefined`, `{}` or `{ current: undefined }`) is refused with a `TypeError` that says it needs a current sealing key and has no default. The store hands your storage a storage key and a sealed text and nothing else. A sealed text names its key by id, `v1.<keyId>.<base64url(nonce | ciphertext | tag)>`, so keep the keys somewhere other than the storage, such as the server's secret configuration. The store has no default key, reads no environment variable and derives no key from a passphrase. Its fields are private to the class, so printing or serializing a store shows no key.
 
 A key is 32 bytes under an id of 1 to 32 letters, digits, `-` or `_`. No two keys share an id.
 
@@ -204,11 +206,11 @@ A row an earlier key sealed opens for as long as that key is among `previous`. W
 ### Deleting a secret
 
 ```ts
-await store.clear('account-1');
+await store.clear({ secretType: 'app-password', rowKey: 'account-1' });
 await store.open({ secretType: 'app-password', rowKey: 'account-1' }); // null
 ```
 
-`clear` calls your storage's `delete` for that row key and nothing else. It removes a row that does not open as well, so an account whose key is lost can be removed all the same. It makes no request to the provider: revoking the secret there is a separate step of your own.
+`clear` calls your storage's `delete` for the storage key of that one secret and nothing else. It removes a row that does not open as well, so an account whose key is lost can be removed all the same. It makes no request to the provider: revoking the secret there is a separate step of your own. Other secrets under the same row key stay; to remove every secret of an account, clear each secret type you saved for it.
 
 ### A grant without a refresh token
 
@@ -218,10 +220,12 @@ The core's `SealedTokenStore` keeps a grant's refresh token and never its access
 import { ACCESS_GRANT_SECRET_TYPE } from '@framers/agentos-ext-credential-vault';
 
 declare const accessToken: string;
-await store.saveAccessGrant('account-2', { accessToken, expiresAt: Date.now() + 3_600_000, metadata: { scope: 'write:posts' } });
+// The row key the app password was saved under: the grant is a row of its own and replaces nothing.
+await store.saveAccessGrant('account-1', { accessToken, expiresAt: Date.now() + 3_600_000, metadata: { scope: 'write:posts' } });
 
-const grant = await store.openAccessGrant('account-2'); // { accessToken, expiresAt, metadata }, or null
-await store.rotate({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-2' });
+const grant = await store.openAccessGrant('account-1'); // { accessToken, expiresAt, metadata }, or null
+await store.rotate({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-1' });
+await store.clear({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-1' });
 ```
 
 `expiresAt` is in Unix epoch milliseconds. An id token is not kept. A grant with a refresh token is refused with a `TypeError` that names `SealedTokenStore`, and nothing is written.
@@ -230,7 +234,7 @@ await store.rotate({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-2' }
 
 | What is wrong | What is thrown |
 | --- | --- |
-| The storage, a key or a name is missing or malformed; a value is not a nonempty string of well-formed Unicode; a grant has a refresh token, lacks its access token or a finite `expiresAt`, or has metadata that is not a plain object of strings (a date, a map or a class instance is refused) | `TypeError`, saying which |
+| The storage, the current key, a key or a name is missing or malformed; a value is not a nonempty string of well-formed Unicode; a grant has a refresh token, lacks its access token or a finite `expiresAt`, or has metadata that is not a plain object of strings (a date, a map or a class instance is refused) | `TypeError`, saying which |
 | The kept text was sealed for other names, or its bytes changed | `CredentialSealError` with the reason `tampered` |
 | The kept text names a key the store was not given | `CredentialSealError` with the reason `key` |
 | What is kept is not a sealed text, or what opened under `oauth-access-grant` is not a grant | `CredentialSealError` with the reason `format` |

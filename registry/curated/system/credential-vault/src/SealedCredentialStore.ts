@@ -2,10 +2,10 @@
  * @fileoverview A durable store for an account's standalone secrets: an app password, a bot token, a webhook URL, an
  * instance token, or an OAuth grant its provider issued without a refresh token. Each value is sealed with
  * `sealSecret` of `@framers/agentos/auth` and kept as sealed text in storage the caller supplies, so it is there
- * after a restart. The caller holds the keys; storage is handed a row key and a sealed text and nothing else.
+ * after a restart. The caller holds the keys; storage is handed a storage key and a sealed text and nothing else.
  *
- * A sealed text is bound to its tenant, account, provider, secret type and row key, so one moved to another record
- * does not open. OAuth grants that have a refresh token stay with `SealedTokenStore` of `@framers/agentos/auth`.
+ * A sealed text is bound to its tenant, account, provider, secret type and row key, and kept under a storage key made
+ * of those five names, so two secrets never share a row and one moved to another record does not open. OAuth grants that have a refresh token stay with `SealedTokenStore` of `@framers/agentos/auth`.
  *
  * @module @framers/agentos-ext-credential-vault/SealedCredentialStore
  */
@@ -29,8 +29,9 @@ export interface SealedCredentialName {
   /** What kind of secret it is, such as `app-password`, `bot-token`, `webhook-url` or `instance-token`. */
   secretType: string;
   /**
-   * The key of the row, in the caller's storage, the sealed text is kept under. It names one row of that storage
-   * whichever store writes it, so each secret has a row key of its own.
+   * The caller's key for the record the secret belongs to, such as the primary key of the account's row. The store
+   * keeps the sealed text under a storage key made of this row key, the secret type and the store's tenant, account
+   * and provider, so one row key can carry several secret types, and several accounts, without any sharing a row.
    */
   rowKey: string;
 }
@@ -78,7 +79,8 @@ function checkedKey(key: unknown, which: string): SealingKey {
     throw new TypeError(`credential-vault: ${which} needs an id of 1 to 32 letters, digits, - or _`);
   }
   if (!types.isUint8Array(candidate.key) || candidate.key.length !== 32) throw new TypeError(`credential-vault: ${which} must be 32 bytes`);
-  return { id: candidate.id, key: candidate.key };
+  // A copy: a caller that zeroes or reuses its buffer afterwards changes nothing the store seals or opens.
+  return { id: candidate.id, key: Uint8Array.from(candidate.key) };
 }
 
 /**
@@ -138,17 +140,17 @@ function grantOf(text: string): AccessOnlyGrant {
  *
  * Each value is sealed with AES-256-GCM under the current key and bound to five names: the store's tenant, account
  * and provider, and the call's secret type and row key. A sealed text asked for under any other name, copied to
- * another row or changed in place does not open. The keys are given to the constructor and are never written to
- * storage, which receives a row key and a sealed text alone; a sealed text names its key by id.
+ * another row or changed in place does not open. The keys are given to the constructor, copied, and never written to
+ * storage, which receives a storage key and a sealed text alone; a sealed text names its key by id.
  *
  * A value that does not open throws {@link CredentialSealError} with its reason. No error the store throws carries a
  * value, a key or a name it was given, and the store writes to no log. Its fields are private to the class, so
  * printing or serializing a store shows no key.
  *
- * A row key is the address of one row in the storage, and the store passes it on as it is. Two stores given the same
- * storage and the same row key share that row: the later `save` replaces the earlier text, either `clear` removes
- * it, and the store whose text was replaced is refused as `tampered`, never answered with the other's secret. So
- * each secret has a row key of its own, such as the primary key of the account's row.
+ * The storage key of a secret is the same JSON text its value is bound to,
+ * `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`. So an app password and an
+ * access-only grant saved under one row key are two rows, as are the secrets of two accounts given one row key, and
+ * `clear` removes the one secret it names.
  *
  * `rotate` reads a row and then writes it. A caller that may write the same row at the same time (another `save`,
  * another process) runs both inside whatever serializes writes to that row, such as a transaction that locks it.
@@ -164,17 +166,21 @@ export class SealedCredentialStore {
   /**
    * @param values Where the sealed texts live, by row key: a column of the caller's database, for example.
    * @param keys The current key, which seals, and any previous ones, which only open. Each is 32 bytes under an id
-   * of 1 to 32 letters, digits, `-` or `_`, and no two share an id. The caller keeps them apart from `values`.
+   * of 1 to 32 letters, digits, `-` or `_`, and no two share an id. The caller keeps them apart from `values`. The
+   * store keeps a copy of each key's bytes. There is no default key: without a current key the store is refused.
    * @param scope The tenant, account and provider every value of this store is bound to. They are bound as given, so
    * they stay the same for as long as the values are kept.
-   * @throws TypeError when the storage, a key or a name is missing or malformed. The message says which, and repeats
-   * nothing it was given.
+   * @throws TypeError when the storage, the current key, a key or a name is missing or malformed. The message says
+   * which, and repeats nothing it was given.
    */
   constructor(values: SealedBytesStore, keys: SealingKeys, scope: SealedCredentialScope) {
     if (typeof values?.get !== 'function' || typeof values.set !== 'function' || typeof values.delete !== 'function') {
       throw new TypeError('credential-vault: a sealed credential store needs storage with get, set and delete');
     }
-    if (keys === null || typeof keys !== 'object') throw new TypeError('credential-vault: the sealing keys are the current key and any previous ones');
+    // No key comes from anywhere else: not the environment, not a passphrase, not a default.
+    if (keys === null || typeof keys !== 'object' || keys.current === undefined || keys.current === null) {
+      throw new TypeError('credential-vault: a sealed credential store needs a current sealing key; it has no default');
+    }
     const current = checkedKey(keys.current, 'the current sealing key');
     const previous: readonly unknown[] = keys.previous ?? [];
     if (!Array.isArray(previous)) throw new TypeError('credential-vault: the previous sealing keys are a list');
@@ -194,7 +200,7 @@ export class SealedCredentialStore {
 
   /**
    * Seals `value` under the current key, bound to this store's tenant, account and provider and to `name`, and keeps
-   * the sealed text under `name.rowKey`, replacing what was there. Storage is written only after the sealed text has
+   * the sealed text under the storage key of `name`, replacing what was there. Storage is written only after the sealed text has
    * opened again to the same bytes.
    *
    * @param name The secret type and the row key.
@@ -202,12 +208,12 @@ export class SealedCredentialStore {
    * @throws TypeError when a name is missing or the value is not a nonempty string of well-formed Unicode.
    */
   async save(name: SealedCredentialName, value: string): Promise<void> {
-    const { rowKey, context } = this.#bound(name);
-    await this.#values.set(rowKey, this.#seal(plainOf(value), context));
+    const { context } = this.#bound(name);
+    await this.#values.set(context, this.#seal(plainOf(value), context));
   }
 
   /**
-   * The value kept under `name.rowKey`, opened as this store's tenant, account and provider and as `name`; null when
+   * The value kept under the storage key of `name`, opened as this store's tenant, account and provider and as `name`; null when
    * nothing is kept there. Reading writes nothing: a value an earlier key sealed stays under that key until `rotate`
    * or the next `save`.
    *
@@ -217,13 +223,13 @@ export class SealedCredentialStore {
    * `key` when it names a key the store was not given, `format` when what is kept is not a sealed text.
    */
   async open(name: SealedCredentialName): Promise<string | null> {
-    const { rowKey, context } = this.#bound(name);
-    const sealed = await this.#kept(rowKey);
+    const { context } = this.#bound(name);
+    const sealed = await this.#kept(context);
     return sealed === null ? null : Buffer.from(this.#opened(sealed, context)).toString('utf8');
   }
 
   /**
-   * Seals the value kept under `name.rowKey` under the current key, with the same binding. A row that is under the
+   * Seals the value kept under the storage key of `name` under the current key, with the same binding. A row that is under the
    * current key, or that is not there, is left as it is. Once every row has been rotated, the earlier key can be left
    * out of the keys the store is given.
    *
@@ -232,30 +238,32 @@ export class SealedCredentialStore {
    * @throws CredentialSealError when the kept value does not open, as `open` does; the row then stays as it was.
    */
   async rotate(name: SealedCredentialName): Promise<SealedCredentialRotation> {
-    const { rowKey, context } = this.#bound(name);
-    const sealed = await this.#kept(rowKey);
+    const { context } = this.#bound(name);
+    const sealed = await this.#kept(context);
     if (sealed === null) return 'absent';
     const plain = this.#opened(sealed, context);
     // It opened under the key it names, so a text that names the current key is sealed under the current key.
     if (sealed.startsWith(`${SEALED_PREFIX}${this.#current.id}.`)) return 'current';
-    await this.#values.set(rowKey, this.#seal(plain, context));
+    await this.#values.set(context, this.#seal(plain, context));
     return 'rotated';
   }
 
   /**
-   * Removes what is kept under `rowKey` from storage, whether or not it opens. Clearing a row that is not there is no
-   * error.
+   * Removes the secret `name` names from storage, whether or not it opens. Every other secret, of this account or of
+   * another, under the same row key or not, stays. Clearing a secret that is not there is no error. To clear an
+   * access-only grant, name it with the secret type {@link ACCESS_GRANT_SECRET_TYPE}.
    *
-   * @param rowKey The row key.
-   * @throws TypeError when the row key is missing.
+   * @param name The secret type and the row key.
+   * @throws TypeError when a name is missing.
    */
-  async clear(rowKey: string): Promise<void> {
-    await this.#values.delete(nonempty(rowKey, 'row key'));
+  async clear(name: SealedCredentialName): Promise<void> {
+    await this.#values.delete(this.#bound(name).context);
   }
 
   /**
    * Keeps an OAuth grant whose provider issued no refresh token: its access token, its expiry and its metadata,
-   * sealed as one value of the type {@link ACCESS_GRANT_SECRET_TYPE} under `rowKey`. An id token is not kept.
+   * sealed as one value of the type {@link ACCESS_GRANT_SECRET_TYPE} for `rowKey`. It has a row of its own, so a secret
+   * of another type saved for the same row key stays as it is. An id token is not kept.
    *
    * A grant with a refresh token is refused: `SealedTokenStore` of `@framers/agentos/auth` keeps those, and a flow
    * refreshes them. That store keeps no access token, so a grant without a refresh token would not outlast the
@@ -279,33 +287,36 @@ export class SealedCredentialStore {
     const metadata = metadataOf(grant.metadata);
     if (metadata === null) throw new TypeError('credential-vault: the metadata of an access-only grant is a plain object of strings');
     const kept: AccessOnlyGrant = { accessToken: grant.accessToken, expiresAt: grant.expiresAt, ...(metadata === undefined ? {} : { metadata }) };
-    await this.#values.set(bound.rowKey, this.#seal(plainOf(JSON.stringify(kept)), bound.context));
+    await this.#values.set(bound.context, this.#seal(plainOf(JSON.stringify(kept)), bound.context));
   }
 
   /**
-   * The access-only grant kept under `rowKey`; null when nothing is kept there.
+   * The access-only grant kept for `rowKey`; null when nothing is kept there.
    *
    * @param rowKey The row key.
    * @returns The access token, its expiry and its metadata, or null.
    * @throws CredentialSealError as `open` does, and `format` when what opened is not a grant.
    */
   async openAccessGrant(rowKey: string): Promise<AccessOnlyGrant | null> {
-    const { rowKey: row, context } = this.#bound({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey });
-    const sealed = await this.#kept(row);
+    const { context } = this.#bound({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey });
+    const sealed = await this.#kept(context);
     return sealed === null ? null : grantOf(Buffer.from(this.#opened(sealed, context)).toString('utf8'));
   }
 
-  /** The row key of `name` and the context its value is bound to, each name read once and checked. */
-  #bound(name: SealedCredentialName): { rowKey: string; context: string } {
+  /**
+   * The context the value of `name` is bound to, each name read once and checked. It is also the storage key the
+   * value is kept under, so no two secrets of different names share a row.
+   */
+  #bound(name: SealedCredentialName): { context: string } {
     if (name === null || typeof name !== 'object') throw new TypeError('credential-vault: a sealed credential is named by its secret type and row key');
     const secretType = nonempty(name.secretType, 'secret type');
     const rowKey = nonempty(name.rowKey, 'row key');
-    return { rowKey, context: sealedCredentialContext({ ...this.#scope, secretType, rowKey }) };
+    return { context: sealedCredentialContext({ ...this.#scope, secretType, rowKey }) };
   }
 
-  /** The sealed text storage holds under `rowKey`, or null when it holds none. */
-  async #kept(rowKey: string): Promise<string | null> {
-    const sealed: unknown = await this.#values.get(rowKey);
+  /** The sealed text storage holds under `storageKey`, or null when it holds none. */
+  async #kept(storageKey: string): Promise<string | null> {
+    const sealed: unknown = await this.#values.get(storageKey);
     if (sealed === null || sealed === undefined) return null;
     if (typeof sealed !== 'string') throw new CredentialSealError('format');
     return sealed;
