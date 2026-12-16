@@ -25,6 +25,13 @@ const MESSAGE_TEXT = 'words the event must never carry';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Undici channels whose messages carry the request, and so its path.
+const REQUEST_CHANNELS = [
+  'undici:request:create', 'undici:request:bodySent', 'undici:request:bodyChunkSent',
+  'undici:request:headers', 'undici:request:bodyChunkReceived', 'undici:request:trailers',
+  'undici:request:error', 'undici:client:sendHeaders',
+];
+
 describe('channel posts over the Bot API', () => {
   const first = { botToken: '71:fixture-alpha', channel: '@example_news' };
   const second = { botToken: '82:fixture-beta', channel: -10082 };
@@ -206,8 +213,54 @@ describe('channel posts over the Bot API', () => {
     const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true });
     const error = await client.initialize().catch((err) => err);
     expect(error).toBeInstanceOf(Error);
-    expect(error.error_code).toBe(403);
+    expect(error.message).toContain('403');
     expect(inspect(error, { depth: null }).includes(first.botToken.slice(-8))).toBe(false);
+  });
+
+  it('a configured send-only service sends as before while request diagnostics are on', async () => {
+    vi.stubEnv('NODE_DEBUG', 'net');
+    const listener = () => {};
+    diagnosticsChannel.subscribe('undici:request:create', listener);
+    const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true, logger: { warn } });
+    try {
+      await client.initialize();
+      expect(client.isRunning).toBe(true);
+      await expect(client.sendMessage(-10071, '<b>hello</b>'))
+        .resolves.toMatchObject({ message_id: 17, chat: { id: -10071 } });
+      // The per-call methods refuse in the same process.
+      await expect(service.checkChannel(first))
+        .resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+      await expect(service.sendChannelPost({ ...first, text: 'example' }))
+        .resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+    } finally {
+      diagnosticsChannel.unsubscribe('undici:request:create', listener);
+      await client.shutdown();
+    }
+    expect(fake.calls).toEqual([
+      { method: 'getMe', botId: 71, payload: {} },
+      { method: 'sendMessage', botId: 71, payload: { chat_id: -10071, text: '<b>hello</b>', parse_mode: 'HTML' } },
+    ]);
+  });
+
+  it('a configured send-only service keeps a Telegram description that holds no part of its token', async () => {
+    const client = new TelegramService({ botToken: first.botToken, apiRoot: fake.apiRoot, sendOnly: true, logger: { warn } });
+    await client.initialize();
+    fake.failSend(400, 'Bad Request: message thread not found');
+    try {
+      const error = await client.sendMessage(-10071, 'example').catch((err) => err);
+      expect(error).toBeInstanceOf(GrammyError);
+      expect(error).toMatchObject({ error_code: 400, description: 'Bad Request: message thread not found' });
+      expect(error.message).toBe("Call to 'sendMessage' failed! (400: Bad Request: message thread not found)");
+    } finally {
+      await client.shutdown();
+    }
+  });
+
+  it('channel posts reduce a description outside the known list to the status text', async () => {
+    fake.failSend(400, 'Bad Request: message thread not found');
+    await expect(service.sendChannelPost({ ...first, text: 'example' }))
+      .resolves.toEqual({ status: 'refused', code: 400, description: 'Bad Request' });
+    expect(creates()).toHaveLength(1);
   });
 
   it.each([
@@ -257,6 +310,44 @@ describe('channel posts over the Bot API', () => {
     expect(stderr.includes(first.botToken)).toBe(false);
   }, 10_000);
 
+  it('refuses when Node enabled a debug section at startup, after NODE_DEBUG is removed', async () => {
+    // Node reads NODE_DEBUG once at startup. Only that startup state remains here:
+    // the variable is gone and undici, which subscribes its own debug listeners, is not loaded.
+    const script = `
+      delete process.env.NODE_DEBUG;
+      const { debuglog } = require('node:util');
+      const { hasSubscribers } = require('node:diagnostics_channel');
+      const { TelegramService } = require('./dist/TelegramService.js');
+      const channels = ${JSON.stringify(REQUEST_CHANNELS)};
+      const state = [debuglog('fetch').enabled, channels.some((name) => hasSubscribers(name))].join(',');
+      const service = new TelegramService({ botToken: '', apiRoot: process.argv[1] });
+      service.checkChannel({ botToken: '${first.botToken}', channel: -10071 })
+        .then(result => process.stdout.write(result.status + ':' + result.code + ':' + state));
+    `;
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, ['-e', script, fake.apiRoot],
+      { env: { NODE_DEBUG: 'fetch' }, timeout: 5000 });
+    expect(stdout).toBe('refused:diagnostics_enabled:true,false');
+    expect(fake.calls).toHaveLength(0);
+    expect(stderr.includes('/bot')).toBe(false);
+  }, 10_000);
+
+  it('refuses a channel check when a request subscriber appears after its first request', async () => {
+    const seen = [];
+    const listener = (message) => seen.push(message);
+    // Subscribe while the server holds getMe, after the check before the client was built.
+    fake.onRequest((method) => {
+      if (method === 'getMe') diagnosticsChannel.subscribe('undici:request:create', listener);
+    });
+    try {
+      await expect(service.checkChannel(first))
+        .resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+    } finally {
+      diagnosticsChannel.unsubscribe('undici:request:create', listener);
+    }
+    expect(fake.calls.map(({ method }) => method)).toEqual(['getMe']);
+    expect(seen).toHaveLength(0);
+  });
+
   it.each(['http', 'HTTPS', 'Net', 'tls', 'FETCH', 'undici', 'WebSocket', '*'])(
     'refuses both methods before any request when NODE_DEBUG is %s',
     async (sections) => {
@@ -268,10 +359,7 @@ describe('channel posts over the Bot API', () => {
     },
   );
 
-  it.each([
-    'undici:request:create', 'undici:request:bodySent', 'undici:request:headers',
-    'undici:request:trailers', 'undici:request:error', 'undici:client:sendHeaders',
-  ])('refuses before any request while %s has a subscriber', async (name) => {
+  it.each(REQUEST_CHANNELS)('refuses before any request while %s has a subscriber', async (name) => {
     const seen = [];
     const listener = (message) => seen.push(message);
     diagnosticsChannel.subscribe(name, listener);

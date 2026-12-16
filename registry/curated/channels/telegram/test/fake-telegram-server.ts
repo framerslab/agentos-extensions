@@ -32,6 +32,8 @@ export interface FakeTelegram {
   malformReceipt(body: (receipt: Record<string, unknown>) => unknown): void;
   /** Accept a channel post, then close the socket before returning its id. */
   loseReceipt(proxyStatus?: number): void;
+  /** Run a callback when a call arrives, after it is recorded and before it is answered. */
+  onRequest(hook: (method: string) => void): void;
   /** Number of accepted channel posts, including ones with a lost response. */
   accepted(): number;
   /** How many long polls (getUpdates with a timeout) the server received. */
@@ -83,6 +85,7 @@ export async function startFakeTelegram(options?: {
   let loseReceipt = false;
   let proxyStatus: number | undefined;
   let accepted = 0;
+  let requestHook: ((method: string) => void) | undefined;
 
   const server = createServer((req, res) => {
     let body = '';
@@ -101,6 +104,7 @@ export async function startFakeTelegram(options?: {
       }
       const botId = options?.bots[token];
       calls.push({ method, payload, botId });
+      requestHook?.(method);
 
       if (!tokenAccepted) return unauthorized(res);
       if (method === 'getMe' && verificationFailure) {
@@ -180,6 +184,7 @@ export async function startFakeTelegram(options?: {
     failSend(code, description, parameters) { sendFailure = { code, description, parameters }; },
     malformReceipt(body) { malformed = body; },
     loseReceipt(status) { loseReceipt = true; proxyStatus = status; },
+    onRequest(hook) { requestHook = hook; },
     accepted: () => accepted,
     polls: () => calls.filter((c) => c.method === 'getUpdates' && c.payload.timeout !== undefined).length,
     openPolls: () => open.size,

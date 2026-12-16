@@ -8,6 +8,7 @@
  * dispatch are grammY's own.
  */
 
+import diagnosticsChannel from 'node:diagnostics_channel';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { API_CONSTANTS } from 'grammy';
 import {
@@ -348,6 +349,26 @@ describe('TelegramService', () => {
       await expect(waiting).resolves.toMatchObject({ status: 'refused', code: 'cannot_post' });
       expect(calls.slice(beforeWake)).toEqual(['getChatMember']);
       expect(calls.filter((method) => method === 'sendMessage')).toHaveLength(1);
+    });
+
+    it('refuses a queued post when a request subscriber appears during its wait', async () => {
+      vi.useFakeTimers();
+      const limited = new TelegramService({ rateLimit: { maxRequests: 1, windowMs: 1000 }, botToken: '' });
+      await expect(limited.sendChannelPost({ ...target, text: 'one' })).resolves.toMatchObject({ status: 'confirmed' });
+      const waiting = limited.sendChannelPost({ ...target, text: 'two' });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(calls.filter((method) => method === 'getChatMember')).toHaveLength(2);
+      const listener = () => {};
+      diagnosticsChannel.subscribe('undici:request:create', listener);
+      try {
+        await vi.advanceTimersByTimeAsync(500);
+        await expect(waiting).resolves.toMatchObject({ status: 'refused', code: 'diagnostics_enabled' });
+      } finally {
+        diagnosticsChannel.unsubscribe('undici:request:create', listener);
+      }
+      // The stand-in transformer answers without fetch, so only the check before the send can refuse.
+      expect(calls.slice(-1)).toEqual(['getChatMember']);
+      expect(sentPayloads).toEqual([{ chat_id: channel.id, text: 'one' }]);
     });
 
     it('claims a rate slot only when sending, after a slow permission recheck', async () => {
