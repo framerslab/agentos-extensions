@@ -12,11 +12,21 @@ const DEBUG_PATTERN = /http|net|tls|fetch|undici|websocket|\*/i;
 const REQUEST_CHANNELS = [
   'undici:request:create',
   'undici:request:bodySent',
+  'undici:request:bodyChunkSent',
   'undici:request:headers',
+  'undici:request:bodyChunkReceived',
   'undici:request:trailers',
   'undici:request:error',
   'undici:client:sendHeaders',
 ];
+
+/** Raised before any connection when diagnostics could record the request path. */
+export class TransportDiagnosticsError extends Error {
+  constructor() {
+    super('Telegram requests require Node HTTP diagnostics to be off.');
+    this.name = 'TransportDiagnosticsError';
+  }
+}
 
 /** Whether Node could write a request path, and so the bot token, to a log or a subscriber. */
 export function transportDiagnosticsEnabled(): boolean {
@@ -26,9 +36,7 @@ export function transportDiagnosticsEnabled(): boolean {
 }
 
 async function request(url: string, options: RequestInit): Promise<Response> {
-  if (transportDiagnosticsEnabled()) {
-    throw new Error('Telegram requests require Node HTTP diagnostics to be off.');
-  }
+  if (transportDiagnosticsEnabled()) throw new TransportDiagnosticsError();
 
   // grammY supplies a polyfilled signal. Bridge it to a native AbortSignal.
   const controller = new AbortController();
@@ -62,6 +70,7 @@ async function request(url: string, options: RequestInit): Promise<Response> {
 // Earlier releases send through node-fetch, whose errors carry the request URL.
 // https://github.com/grammyjs/grammY/blob/v1.31.1/src/core/client.ts
 // The hook is typed as node-fetch. grammY passes a URL and POST options and reads response.json().
-export const sendOnlyClient: ApiClientOptions = {
+// Only the clients that checkChannel and sendChannelPost create use it.
+export const perCallClient: ApiClientOptions = {
   fetch: request as unknown as ApiClientOptions['fetch'],
 };

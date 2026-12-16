@@ -69,7 +69,8 @@ const explanations = [
   'Forbidden: bot is not a member of the channel chat',
 ];
 
-function hasTokenFragment(value: string, token: string): boolean {
+/** Whether the text holds any eight consecutive characters of the token. */
+export function hasTokenFragment(value: string, token: string): boolean {
   for (let i = 0; i + 8 <= value.length; i++) {
     if (token.includes(value.slice(i, i + 8))) return true;
   }

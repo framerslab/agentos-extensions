@@ -3,10 +3,13 @@
  * Handles bot lifecycle, message sending, and rate limiting.
  */
 
-import { API_CONSTANTS, Bot, GrammyError, type Api, type Context } from 'grammy';
-import { sendOnlyClient, transportDiagnosticsEnabled } from './sendOnlyClient';
+import { STATUS_CODES } from 'node:http';
+import { inspect } from 'node:util';
+import { API_CONSTANTS, Bot, GrammyError, HttpError, type Api, type Context } from 'grammy';
+import { perCallClient, transportDiagnosticsEnabled, TransportDiagnosticsError } from './sendOnlyClient';
 import {
   checkPostingRights,
+  hasTokenFragment,
   isBotApiReply,
   refused,
   safeGrammyError,
@@ -52,6 +55,8 @@ export function allowedUpdatesWithoutBusiness(): string[] {
 
 /** How long a polling loop has to start before the attempt is given up. */
 const POLLING_START_TIMEOUT_MS = 15_000;
+/** Marks the clients that checkChannel and sendChannelPost create. Not exported. */
+const PER_CALL_CLIENT: unique symbol = Symbol('per-call client');
 /** How long to wait before retrying after a 409, while the other session closes. */
 const CONFLICT_RETRY_DELAY_MS = 5_000;
 
@@ -140,8 +145,12 @@ export class TelegramService {
     Pick<TelegramChannelConfig, 'defaultParseMode' | 'rateLimit'>
   > & TelegramChannelConfig;
 
+  /** Set only on the clients that checkChannel and sendChannelPost create for one call. */
+  private readonly perCall: boolean;
+
   /** Omit the configuration when using only checkChannel and sendChannelPost. */
-  constructor(config: TelegramChannelConfig = { botToken: '' }) {
+  constructor(config: TelegramChannelConfig = { botToken: '' }, scope?: typeof PER_CALL_CLIENT) {
+    this.perCall = scope === PER_CALL_CLIENT;
     this.config = {
       ...config,
       defaultParseMode: config.defaultParseMode ?? 'HTML',
@@ -156,7 +165,7 @@ export class TelegramService {
     this.bot = new Bot(this.config.botToken, {
       client: {
         ...(this.config.apiRoot ? { apiRoot: this.config.apiRoot } : {}),
-        ...(this.config.sendOnly ? sendOnlyClient : {}),
+        ...(this.perCall ? perCallClient : {}),
       },
     });
     const bot = this.bot;
@@ -166,28 +175,41 @@ export class TelegramService {
     // on getUpdates is left to the polling loop, which grammY ends on a 401, and a
     // 401 while the service starts makes the start reject.
     bot.api.config.use(async (prev, method, payload, signal) => {
+      const token = this.config.botToken;
       let answer;
       try {
         answer = await prev(method, payload, signal);
       } catch (error) {
-        if (!this.config.sendOnly) throw error;
-        // Keep grammY's error classes. Drop the cause, which can carry the request URL.
-        if (error instanceof GrammyError) throw safeGrammyError(method, error, this.config.botToken);
-        throw safeHttpError(method);
+        if (this.perCall) {
+          if (error instanceof HttpError && error.error instanceof TransportDiagnosticsError) throw error.error;
+          // Keep grammY's error classes. Drop the cause, which can carry the request URL.
+          if (error instanceof GrammyError) throw safeGrammyError(method, error, token);
+          throw safeHttpError(method);
+        }
+        // grammY's default transport puts the request URL in the cause's message.
+        if (this.config.sendOnly && error instanceof HttpError && carriesToken(error.error, token)) {
+          throw safeHttpError(method);
+        }
+        throw error;
       }
       // A reply without Telegram's Boolean envelope says nothing about whether the call took effect.
-      if (this.config.sendOnly && !isBotApiReply(answer)) throw safeHttpError(method);
+      if (this.perCall && !isBotApiReply(answer)) throw safeHttpError(method);
       if (!answer.ok && isTelegramTokenRejected(answer) && method !== 'getUpdates' && this.running && this.bot === bot) {
         this.stopAfterTokenRejected(bot);
       }
       // grammY otherwise builds an exception with the raw description and the payload.
-      if (this.config.sendOnly && !answer.ok) throw safeGrammyError(method, answer, this.config.botToken);
+      if (this.perCall && !answer.ok) throw safeGrammyError(method, answer, token);
+      if (this.config.sendOnly && !answer.ok && typeof answer.description === 'string'
+        && hasTokenFragment(answer.description, token)) {
+        // Keep Telegram's description unless a proxy echoed part of this service's token.
+        return { ...answer, description: STATUS_CODES[answer.error_code] ?? 'Telegram returned an error.' };
+      }
       return answer;
     });
 
     // Handle runtime errors gracefully (especially 409 Conflict during polling).
     this.bot.catch((err: any) => {
-      if (this.config.sendOnly) {
+      if (this.perCall) {
         this.warn('[Telegram] Send-only client error.');
         return;
       }
@@ -225,11 +247,19 @@ export class TelegramService {
       // This avoids 409 Conflict errors when another process is already polling
       // the same bot token (e.g., Rabbithole, another wunderland instance).
       try {
-        bot.botInfo = await bot.api.getMe();
+        const me = await bot.api.getMe();
+        if (this.perCall) bot.botInfo = me;
       } catch (err: any) {
-        this.bot = null;
-        if (isTelegramTokenRejected(err)) this.reportTokenRejected();
-        throw telegramError(err, this.config.botToken, 'Telegram bot token validation failed');
+        if (this.perCall) {
+          this.bot = null;
+          if (err instanceof TransportDiagnosticsError) throw err;
+          throw telegramError(err, this.config.botToken, 'Telegram bot token validation failed');
+        }
+        if (isTelegramTokenRejected(err)) {
+          this.bot = null;
+          this.reportTokenRejected();
+        }
+        throw new Error(`Telegram bot token validation failed: ${err?.message ?? err}`);
       }
       this.running = true;
     } else if (this.config.webhookUrl) {
@@ -389,8 +419,8 @@ export class TelegramService {
     for (const handler of [...this.tokenRejectedHandlers]) {
       try {
         handler();
-      } catch {
-        this.warn('[Telegram] A token-rejected handler threw.');
+      } catch (err) {
+        this.warn(`[Telegram] A token-rejected handler threw: ${errorText(err)}`);
       }
     }
   }
@@ -487,6 +517,8 @@ export class TelegramService {
           messageId: message.message_id,
         };
       } catch (error) {
+        // The guard runs before fetch opens a connection, so nothing was sent.
+        if (error instanceof TransportDiagnosticsError) return diagnosticsRefusal();
         const failure = telegramFailure(error, input.botToken);
         // A server or transport failure after dispatch cannot rule out acceptance.
         return typeof failure.code === 'number' && failure.code < 500 && failure.code !== 408
@@ -507,13 +539,14 @@ export class TelegramService {
       botToken, sendOnly: true, apiRoot: this.config.apiRoot,
       // The caller gets the rejection directly. This bot has no running adapter to notify.
       logger: { warn() {} },
-    });
+    }, PER_CALL_CLIENT);
     try {
       await client.initialize();
       const access = await verifyChannel(client.api, client.bot!.botInfo, channel, botToken);
       if (access.status === 'refused') return access;
       return await run(client.api, access);
     } catch (error) {
+      if (error instanceof TransportDiagnosticsError) return diagnosticsRefusal();
       return telegramFailure(error, botToken);
     } finally {
       await client.shutdown();
@@ -628,6 +661,11 @@ export class TelegramService {
     const delay = state ? state.resetAt - Date.now() : 0;
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
   }
+}
+
+/** Whether an error, with its nested causes and stack, holds part of the token. */
+function carriesToken(error: unknown, token: string): boolean {
+  return hasTokenFragment(inspect(error, { depth: null, showHidden: true }), token);
 }
 
 function diagnosticsRefusal(): TelegramChannelRefusal {
