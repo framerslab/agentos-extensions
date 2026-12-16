@@ -3,7 +3,9 @@
  * @fileoverview Unit tests for MastodonService.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createRestAPIClient } from 'masto';
+import { readFile } from 'node:fs/promises';
 
 // ---------------------------------------------------------------------------
 // Mock the masto SDK before importing the service
@@ -43,7 +45,8 @@ const { mockSelectStatus, mockSelectAccount, mockClient } = vi.hoisted(() => {
   return { mockSelectStatus, mockSelectAccount, mockClient };
 });
 
-vi.mock('masto', () => ({
+vi.mock('masto', async importOriginal => ({
+  ...await importOriginal(),
   createRestAPIClient: vi.fn().mockReturnValue(mockClient),
 }));
 
@@ -60,6 +63,7 @@ vi.mock('node:dns/promises', () => ({
 }));
 
 import { MastodonService } from '../src/MastodonService.js';
+import { MastodonPostTool } from '../src/tools/post.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -156,10 +160,11 @@ describe('MastodonService', () => {
       await service.initialize();
       const result = await service.postStatus({ text: 'Hello world' });
 
+      // The content is the text sent, never the HTML the server rendered.
       expect(result).toEqual({
         id: 'status-123',
         url: 'https://mastodon.social/@user/status-123',
-        content: '<p>Hello world</p>',
+        content: 'Hello world',
       });
       expect(mockClient.v1.statuses.create).toHaveBeenCalledWith({
         status: 'Hello world',
@@ -203,24 +208,167 @@ describe('MastodonService', () => {
         scheduledAt: '2026-04-01T00:00:00Z',
       });
     });
+
+    it('returns the text it sent when the caller changes its object during the request', async () => {
+      await service.initialize();
+      for (const scheduledAt of [undefined, '2030-01-01T00:00:00Z']) {
+        const options = { text: 'First', scheduledAt };
+        mockClient.v1.statuses.create.mockImplementationOnce(async () => {
+          options.text = 'Second';
+          return { id: 'status-7', url: null };
+        });
+        expect(await service.postStatus(options), String(scheduledAt)).toMatchObject({ id: 'status-7', content: 'First' });
+      }
+      expect(mockClient.v1.statuses.create.mock.calls.map(([params]) => params.status)).toEqual(['First', 'First']);
+    });
   });
 
-  // ── Media ──
-
-  describe('uploadMedia', () => {
-    it('should upload a file and return the media id', async () => {
-      mockClient.v2.media.create.mockResolvedValue({ id: 'media-abc' });
-      await service.initialize();
-      const id = await service.uploadMedia('/path/to/image.png', 'Alt text');
-      expect(id).toBe('media-abc');
-      expect(mockClient.v2.media.create).toHaveBeenCalledOnce();
+  describe('per-call posting with the installed client', () => {
+    const credentials = { instanceUrl: 'https://example.com', accessToken: 'fixture-token' };
+    const configuration = {
+      statuses: { max_characters: 12, characters_reserved_per_url: 4, max_media_attachments: 2 },
+      media_attachments: {
+        image_size_limit: 128, video_size_limit: 512, supported_mime_types: ['image/png'],
+        description_limit: 8, image_matrix_limit: 1,
+      },
+    };
+    // The receipt for a created status, which the read by its ID returns again.
+    const receipt = { id: '18', url: 'https://example.com/@sky/18', account: { id: '25' } };
+    let request;
+    /** The last status create request sent. */
+    const created = () => request.mock.calls.map(([req]) => req)
+      .findLast(req => req.method === 'POST' && new URL(req.url).pathname === '/api/v1/statuses');
+    beforeEach(async () => {
+      const sdk = await vi.importActual('masto');
+      vi.mocked(createRestAPIClient).mockImplementation(sdk.createRestAPIClient);
+      request = vi.spyOn(globalThis, 'fetch').mockImplementation(async req => {
+        switch (new URL(req.url).pathname) {
+          case '/api/v1/accounts/verify_credentials':
+            return Response.json({ id: '25', username: 'sky', acct: 'sky' });
+          case '/api/v2/instance':
+            return Response.json({ configuration });
+          case '/api/v1/statuses':
+          case '/api/v1/statuses/18':
+            return Response.json(receipt);
+          case '/api/v2/media':
+            return Response.json({ id: 'photo', url: 'https://files.example.com/photo.png' });
+          default:
+            return Response.json({ error: 'Unexpected request' }, { status: 400 });
+        }
+      });
     });
 
-    it('should work without description', async () => {
-      mockClient.v2.media.create.mockResolvedValue({ id: 'media-def' });
-      await service.initialize();
-      const id = await service.uploadMedia('/path/to/video.mp4');
-      expect(id).toBe('media-def');
+    afterEach(() => {
+      request.mockRestore();
+      vi.mocked(createRestAPIClient).mockReturnValue(mockClient);
+    });
+
+    it('counts full graphemes, URL weights, punctuation and warnings without changing the payload', async () => {
+      const text = '👩‍🔬 https://example.com/a, https://example.com/b';
+      expect(await service.sendStatus(credentials, { text, spoilerText: '!' })).toMatchObject({
+        outcome: 'refused', code: 'text_too_long',
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls[1][0].headers.get('cache-control')).toContain('no-cache');
+      expect(await service.sendStatus(credentials, { text })).toMatchObject({
+        outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18',
+      });
+      expect(await created().json()).toMatchObject({ status: text });
+    });
+
+    it('sends the original warning and visibility with a valid post', async () => {
+      const post = { text: 'Sky', spoilerText: 'Clouds', visibility: 'unlisted', sensitive: true, language: 'en' };
+      expect(await service.sendStatus(credentials, post)).toMatchObject({ outcome: 'confirmed' });
+      expect(await created().json()).toEqual({
+        status: 'Sky', spoiler_text: 'Clouds', visibility: 'unlisted', sensitive: true, language: 'en',
+      });
+    });
+
+    it('does not invent a URL for a missing receipt field', async () => {
+      const respond = request.getMockImplementation();
+      // The normal receipt with only its address missing, so the account check passes and the URL check decides.
+      request.mockImplementation(async req => new URL(req.url).pathname === '/api/v1/statuses'
+        ? Response.json({ ...receipt, url: null }) : respond(req));
+      expect(await service.sendStatus(credentials, { text: 'Sky' })).toMatchObject({ outcome: 'unknown', code: 'invalid_receipt' });
+    });
+
+    it('refuses malformed verification or a rejected token without disclosing credentials', async () => {
+      request.mockResolvedValueOnce(Response.json({}));
+      expect(await service.sendStatus(credentials, { text: 'Hello' })).toMatchObject({ outcome: 'refused' });
+      request.mockResolvedValueOnce(Response.json({
+        error: 'invalid_token', error_description: 'Expired ' + credentials.accessToken,
+      }, { status: 401 }));
+      const result = await service.verifyAccount(credentials);
+      expect(result).toEqual({
+        outcome: 'refused', httpStatus: 401, code: 'unauthorized',
+        message: 'Could not verify the account. The instance did not accept the access token.',
+      });
+      expect(JSON.stringify(result)).not.toContain(credentials.accessToken);
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it('disallows direct sends and insecure origins before sending a bearer', async () => {
+      for (const instanceUrl of ['http://example.com', 'https://user@example.com', 'https://example.com/extra']) {
+        expect(await service.verifyAccount({ ...credentials, instanceUrl })).toMatchObject({ outcome: 'refused' });
+      }
+      expect(await service.sendStatus(credentials, { text: 'Hello', visibility: 'direct' })).toMatchObject({
+        outcome: 'refused',
+      });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('checks advertised pixel and description limits for every picture before upload', async () => {
+      // A PNG header advertising a two-pixel-wide, one-pixel-high image.
+      const header = Buffer.from('89504e470d0a1a0a0000000d4948445200000002000000010806000000', 'hex');
+      const file = new File([header], 'sky.png', { type: 'image/png' });
+      const small = Buffer.from(header);
+      small.writeUInt32BE(1, 16);
+      const first = { file: new File([small], 'small.png', { type: 'image/png' }), altText: 'Sky' };
+      const send = (altText: string) => service.sendStatus(credentials, {
+        text: 'Sky', pictures: [first, { file, altText }],
+      });
+      expect(await send('👩‍🔬'.repeat(3))).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
+      expect(await send('A blue sky')).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
+      expect(await send('Blue sky')).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
+      // Mastodon limits descriptions in code points. Eight of these fit a limit of eight; in UTF-16 they are sixteen.
+      expect(await send('🌅'.repeat(8))).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
+      expect(request.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
+    });
+
+    it('sends a picture and its alt text through the configured tool after checking limits', async () => {
+      const configured = new MastodonService(credentials);
+      await configured.initialize();
+      const tool = new MastodonPostTool(configured);
+      expect(tool.inputSchema.properties).not.toHaveProperty('accessToken');
+      expect(tool.inputSchema.properties).not.toHaveProperty('instanceUrl');
+      expect(tool.inputSchema.properties.visibility.enum).not.toContain('direct');
+      // A PNG header for a one-by-one picture, within the advertised pixel limit.
+      vi.mocked(readFile).mockResolvedValueOnce(
+        Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex'),
+      );
+      const result = await tool.execute({ text: 'Lake', mediaPath: 'lake.png', altText: 'Calm' });
+      expect(result).toEqual({
+        success: true, data: { outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18' },
+      });
+      const calls = request.mock.calls.map(([req]) => req.method + ' ' + new URL(req.url).pathname);
+      expect(calls).toEqual([
+        'GET /api/v1/accounts/verify_credentials', 'GET /api/v2/instance', 'POST /api/v2/media', 'POST /api/v1/statuses',
+        'GET /api/v1/statuses/18',
+      ]);
+      expect((await request.mock.calls[2][0].formData()).get('description')).toBe('Calm');
+      expect(await request.mock.calls[3][0].json()).toMatchObject({ media_ids: ['photo'] });
+    });
+
+    it('uploads configured media and waits for an ID without the bearer', async () => {
+      const configured = new MastodonService(credentials);
+      await configured.initialize();
+      expect(await configured.uploadMedia('/path/to/image.png', 'Alt text')).toBe('photo');
+      const upload = request.mock.calls[0][0];
+      expect(upload.method + ' ' + new URL(upload.url).pathname).toBe('POST /api/v2/media');
+      expect((await upload.formData()).get('description')).toBe('Alt text');
+      request.mockImplementationOnce(async () => Response.json({ id: credentials.accessToken, url: null }, { status: 202 }));
+      await expect(configured.uploadMedia('/path/to/image.png')).rejects.toThrow();
+      expect(request).toHaveBeenCalledTimes(2);
     });
   });
 

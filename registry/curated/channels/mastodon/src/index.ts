@@ -127,6 +127,9 @@ export function createExtensionPack(context: ExtensionContext): ExtensionPack {
 
 export { MastodonService } from './MastodonService.js';
 export type { MastodonConfig, StatusOptions, StatusResult } from './MastodonService.js';
+export type { MastodonAccount, MastodonAccountResult, MastodonSendResult } from './posting.js';
+export type { MastodonInstanceLimits, MastodonPicture, MastodonRefusal, MastodonSendOptions } from './limits.js';
+export { countMastodonCharacters } from './limits.js';
 export { MastodonChannelAdapter } from './MastodonChannelAdapter.js';
 export { MastodonPostTool } from './tools/post.js';
 export { MastodonReplyTool } from './tools/reply.js';

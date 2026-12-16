@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { toolError } from '../failures.js';
 import type { MastodonService } from '../MastodonService.js';
 
 export class MastodonTrendingTool {
@@ -31,8 +32,9 @@ export class MastodonTrendingTool {
     try {
       const trending = await this.service.getTrending(args.type, args.limit);
       return { success: true, data: trending };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      // Only the package's wording: the server's text can echo the bearer.
+      return { success: false, error: toolError(err, 'Could not read the trends.') };
     }
   }
 }
