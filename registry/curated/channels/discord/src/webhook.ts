@@ -136,7 +136,10 @@ export function createWebhookSender(options: WebhookSenderOptions): { post(post:
 
 /** The webhook one call posts through. Its URL carries the webhook's token: it appears in no answer, no error and no log line. */
 export interface WebhookCredentials {
-  /** `https://discord.com/api/webhooks/<id>/<token>`, with no query and no fragment. */
+  /**
+   * `https://discord.com/api/webhooks/<id>/<token>`, with no query and no fragment. A URL on canary.discord.com, ptb.discord.com or
+   * discordapp.com is taken too, and its requests go to discord.com.
+   */
   readonly url: string;
 }
 
@@ -180,8 +183,9 @@ export interface WebhookDestination {
 }
 
 /**
- * Why nothing was posted. Before any request: `missing_url`, `invalid_url` (not a webhook URL under the API's base address, or one with
- * a query, fragment or user part), `invalid_content`. From Discord: `rejected` (a 4xx other than 429),
+ * Why nothing was posted. Before any request: `missing_url`, `invalid_url` (not a webhook URL under the API's base address, one with
+ * a query, fragment or user part, or one whose token is under 16 characters, a URL cut short), `invalid_content`.
+ * From Discord: `rejected` (a 4xx other than 429),
  * `rate_limited` (a 429), `redirected` (a 3xx, never followed). From the check: `not_a_webhook` (the answer is not this incoming webhook),
  * `destination_changed` (it posts to another channel than `expectChannelId`), `unverified` (the check had no answer, or a 5xx).
  */
@@ -212,32 +216,44 @@ export interface WebhookRefusal {
   readonly retryAfterMs: number | null;
 }
 
-/** What {@link verifyWebhook} comes to. `unknown`: the check had no answer, or a 5xx, so whether the webhook works is not known. */
+/**
+ * What {@link verifyWebhook} comes to. `unknown`: whether the webhook works is not known. `no_answer`: no status came back.
+ * `unconfirmed`: a 2xx came back without a whole body (cut by the deadline or the caller's signal, or over 64 KiB). `server_error`: a 5xx.
+ */
 export type WebhookCheckResult =
   | { readonly outcome: 'confirmed'; readonly destination: WebhookDestination }
   | WebhookRefusal
-  | { readonly outcome: 'unknown'; readonly reason: 'no_answer' | 'server_error'; readonly status: number | null };
+  | { readonly outcome: 'unknown'; readonly reason: 'no_answer' | 'unconfirmed' | 'server_error'; readonly status: number | null };
 
 /**
  * What {@link sendWebhookText} comes to. `sent`: Discord answered with the created message. `unknown`: the post went out and no message
  * came back, so the message may exist; `destination` says where it would be. `no_answer`: no status came back (the connection dropped,
  * or the deadline or the caller's signal ended the request first). `unconfirmed`: a 2xx came back without a whole message (a 204, a body
- * with no `id`, or a body the deadline or the caller's signal cut, or over 64 KiB). `server_error`: a 5xx.
+ * with no `id`, or a body the deadline or the caller's signal cut, or over 64 KiB). `server_error`: a 5xx. `misdirected`: a 421, which
+ * is not sent again.
  */
 export type WebhookSendResult =
   | { readonly outcome: 'sent'; readonly messageId: string; readonly destination: WebhookDestination }
   | WebhookRefusal
   | {
       readonly outcome: 'unknown';
-      readonly reason: 'no_answer' | 'unconfirmed' | 'server_error';
+      readonly reason: 'no_answer' | 'unconfirmed' | 'server_error' | 'misdirected';
       readonly status: number | null;
       readonly destination: WebhookDestination;
     };
 
 /** The Discord API's base address ([API Reference](https://docs.discord.com/developers/reference)). */
 const DEFAULT_API_BASE = 'https://discord.com/api';
+const DISCORD_ORIGIN = 'https://discord.com';
+/** Other Discord hosts a webhook URL may carry. Under Discord's own base address such a URL is taken, and requested at discord.com alone. */
+const DISCORD_HOST_ALIASES = new Set(['canary.discord.com', 'ptb.discord.com', 'discordapp.com']);
 /** A webhook's execute path under the API's base address: `/webhooks/<id>/<token>`, with or without an API version. */
-const WEBHOOK_PATH = /^(?:\/v\d+)?\/webhooks\/([^/]+)\/([A-Za-z0-9_-]+)$/; // loosened in this commit only
+const WEBHOOK_PATH = /^(?:\/v\d+)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/;
+/**
+ * The fewest characters a token may have. A shorter one is a URL cut short, refused before any request: taking a token of a few
+ * characters out of Discord's explanation would garble it ('Unknown W[redacted]bhook' for the token 'e').
+ */
+const TOKEN_MIN = 16;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 /** The most of a body read; a longer body reads as not arrived. Discord's message and error bodies are far smaller. */
 const BODY_LIMIT_BYTES = 64 * 1_024;
@@ -254,6 +270,7 @@ type Reply = { readonly answered: false } | { readonly answered: true; readonly 
 /**
  * The webhook's URL taken apart, or why it is refused. The URL comes from `credentials` alone, never from an option, secret map or
  * environment variable, and must sit under the API's base address, so a URL a caller passes on cannot send a request anywhere else.
+ * Under Discord's own base address, a URL on canary.discord.com, ptb.discord.com or discordapp.com is taken and requested at discord.com.
  */
 function parseWebhook(credentials: unknown, apiBase: string | undefined): ParsedWebhook | 'missing_url' | 'invalid_url' {
   const raw = credentials !== null && typeof credentials === 'object' ? (credentials as { url?: unknown }).url : undefined;
@@ -269,12 +286,17 @@ function parseWebhook(credentials: unknown, apiBase: string | undefined): Parsed
   // The URL carries the token, so plain http goes nowhere but this machine. A query is refused: `thread_id` would post into a thread
   // and `wait=false` would drop the created message from the answer.
   const secure = base.protocol === 'https:' || (base.protocol === 'http:' && LOOPBACK_HOSTS.has(base.hostname));
+  // Under Discord's base address, a URL on another Discord host is the same webhook: its requests go to discord.com, so the token
+  // goes nowhere else.
+  if (base.origin === DISCORD_ORIGIN && target.protocol === 'https:' && target.port === '' && DISCORD_HOST_ALIASES.has(target.hostname)) {
+    target.hostname = 'discord.com';
+  }
   if (!secure || target.origin !== base.origin) return 'invalid_url';
-  // Taken out in this commit only: the input test must reach it and fail.
+  if (target.username !== '' || target.password !== '' || target.search !== '' || target.hash !== '') return 'invalid_url';
   const prefix = base.pathname.replace(/\/+$/, '');
   if (!target.pathname.startsWith(`${prefix}/`)) return 'invalid_url';
   const path = WEBHOOK_PATH.exec(target.pathname.slice(prefix.length));
-  if (!path) return 'invalid_url';
+  if (!path || path[2].length < TOKEN_MIN) return 'invalid_url';
   return { target, webhookId: path[1], token: path[2] };
 }
 
@@ -300,8 +322,29 @@ async function readBody(response: Response): Promise<string | null> {
 }
 
 /**
- * One request, made once and ended with the call: its own controller and deadline, no redirect followed, no retry. A 3xx's body is not
- * read. The controller is aborted once the answer is read, so a body left unread holds no connection.
+ * A POST's init whose body can be sent once only. Node's fetch (undici) sends a request again on a new connection after a 421 when the
+ * body's source is not null: lib/web/fetch/index.js, lines 1644 to 1673 in undici v6.29.2, which Node 22 bundles, and lines 1732 to
+ * 1761 in v7.30.4, which Node 24 bundles (https://github.com/nodejs/undici/blob/v6.29.2/lib/web/fetch/index.js#L1644-L1673). A string
+ * body is its own source (lib/web/fetch/body.js, lines 84 and 96 in v6.29.2), so one call could make two messages. A stream leaves the
+ * source null (lines 206 to 221 there), so the 421 comes back to the caller. The length goes as `content-length`, which undici takes
+ * for a stream body (lib/core/request.js, lines 453 to 460, and lib/dispatcher/client-h1.js, lines 1045 to 1049, in v6.29.2), so the
+ * body is sent whole and not in chunks.
+ */
+function oneShotPost(json: string): RequestInit & { duplex: 'half' } {
+  const bytes = new TextEncoder().encode(json);
+  const body = new ReadableStream<Uint8Array>({
+    start(stream) {
+      stream.enqueue(bytes);
+      stream.close();
+    },
+  });
+  return { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': String(bytes.byteLength) }, body, duplex: 'half' };
+}
+
+/**
+ * One request, made once and ended with the call: its own controller and deadline, no redirect followed, no retry. A POST's body is a
+ * stream, sent once. A 3xx's body is not read. The controller is aborted once the answer is read, so a body left unread holds no
+ * connection.
  */
 async function exchange(target: URL, body: string | null, options: WebhookCallOptions): Promise<Reply> {
   const doFetch = options.fetch ?? globalThis.fetch;
@@ -314,8 +357,7 @@ async function exchange(target: URL, body: string | null, options: WebhookCallOp
     let response: Response;
     try {
       response = await doFetch(target.toString(), {
-        method: body === null ? 'GET' : 'POST',
-        ...(body === null ? {} : { headers: { 'content-type': 'application/json' }, body }),
+        ...(body === null ? { method: 'GET' } : oneShotPost(body)),
         // A followed 301 or 302 turns the POST into a GET, and a GET of the webhook's URL answers the webhook object.
         redirect: 'manual',
         signal: controller.signal,
@@ -394,7 +436,7 @@ async function checkDestination(webhook: ParsedWebhook, options: WebhookCallOpti
   const { status } = reply;
   if (status >= 500) return { result: { outcome: 'unknown', reason: 'server_error', status }, status };
   if (status < 200 || status >= 300) return { result: refusedBy('check', reply, webhook), status };
-  if (reply.text === null) return { result: { outcome: 'unknown', reason: 'no_answer', status }, status };
+  if (reply.text === null) return { result: { outcome: 'unknown', reason: 'unconfirmed', status }, status };
   const body = parseObject(reply.text);
   const channelId = nonEmptyString(body?.channel_id);
   if (body === null || body.id !== webhook.webhookId || body.type !== 1 || channelId === null) {
@@ -448,7 +490,7 @@ export async function sendWebhookText(
     return refusal('check', 'destination_changed', checked.status);
   }
 
-  const notConfirmed = (reason: 'no_answer' | 'unconfirmed' | 'server_error', status: number | null): WebhookSendResult => {
+  const notConfirmed = (reason: 'no_answer' | 'unconfirmed' | 'server_error' | 'misdirected', status: number | null): WebhookSendResult => {
     try {
       options.logger?.warn('discord_webhook', { outcome: 'unknown', reason, status });
     } catch {
@@ -461,6 +503,9 @@ export async function sendWebhookText(
   const reply = await exchange(target, JSON.stringify({ content, allowed_mentions: { parse: [] } }), options);
   if (!reply.answered) return notConfirmed('no_answer', null);
   if (reply.status >= 500) return notConfirmed('server_error', reply.status);
+  // A 421 (Misdirected Request) came from a server that took the request for another host. The request is not sent again, and the
+  // outcome is left unknown rather than called a refusal.
+  if (reply.status === 421) return notConfirmed('misdirected', reply.status);
   if (reply.status >= 200 && reply.status < 300) {
     const message = parseObject(reply.text);
     const messageId = nonEmptyString(message?.id);
