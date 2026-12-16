@@ -21,11 +21,13 @@ const bob = identity('bob.example', 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb');
 
 async function startServer() {
   const calls: string[] = [];
+  const closed: string[] = [];
   const uploads: { did: string; bytes: number[]; type?: string }[] = [];
   const creates: { did: string; repo: string; collection: string; record: any }[] = [];
   const options: {
     beforeUpload?: () => Promise<void>;
     onCreate?: (res: ServerResponse) => void;
+    onUpload?: (res: ServerResponse) => void;
     onLogin?: (res: ServerResponse) => void;
   } = {};
   const server = createServer(async (req, res) => {
@@ -48,6 +50,7 @@ async function startServer() {
     const author = [alice, bob].find(u => req.headers.authorization === 'Bearer ' + u.accessJwt);
     if (author && method === 'com.atproto.repo.uploadBlob') {
       uploads.push({ did: author.did, bytes: [...body], type: req.headers['content-type'] });
+      if (options.onUpload) return options.onUpload(res);
       await options.beforeUpload?.();
       res.end(JSON.stringify({ blob }));
       return;
@@ -60,8 +63,12 @@ async function startServer() {
       return;
     }
     if (method === 'com.atproto.server.deleteSession') {
-      res.end();
-      return;
+      const session = [alice, bob].find(u => req.headers.authorization === 'Bearer ' + u.refreshJwt);
+      if (session) {
+        closed.push(session.did);
+        res.writeHead(200, { 'content-length': 0 }).end();
+        return;
+      }
     }
     res.writeHead(401).end(JSON.stringify({ error: 'AuthenticationRequired', message: 'Sign in failed' }));
   });
@@ -70,7 +77,7 @@ async function startServer() {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Expected loopback address');
   return {
-    calls, creates, uploads, options,
+    calls, closed, creates, uploads, options,
     credentials({ handle, appPassword }: BlueskyConfig) {
       return { handle, appPassword, service: `http://127.0.0.1:${address.port}` };
     },
@@ -132,7 +139,7 @@ describe('Bluesky per-call posting', () => {
         embed: { $type: 'app.bsky.embed.external', external: { ...card, thumb: blob } },
       },
     });
-    expect(pds.calls.filter(m => m.endsWith('.deleteSession'))).toHaveLength(2);
+    expect(pds.closed).toEqual([bob.did, alice.did]);
   });
 
   it('refuses competing embeds before an upload or a write', async () => {
@@ -148,6 +155,7 @@ describe('Bluesky per-call posting', () => {
       status: 'confirmed', did: alice.did, handle: alice.handle,
     });
     expect(pds.calls).toEqual(['com.atproto.server.createSession', 'com.atproto.server.deleteSession']);
+    expect(pds.closed).toEqual([alice.did]);
   });
 
   it('rejects a different authenticated handle before sending', async () => {
@@ -196,12 +204,32 @@ describe('Bluesky per-call posting', () => {
     });
   });
 
+  it('keeps a safe upload error and closes the session without submitting a record', async () => {
+    pds.options.onUpload = res => {
+      res.writeHead(413).end(JSON.stringify({ error: 'BlobTooLarge', message: 'Image exceeds the size limit' }));
+    };
+    expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), {
+      text: 'Sky', external: { ...card, thumb },
+    })).toEqual({ status: 'refused', code: 'BlobTooLarge', message: 'Image exceeds the size limit' });
+    expect(pds.creates).toHaveLength(0);
+    expect(pds.closed).toEqual([alice.did]);
+  });
+
+  it('never follows a redirect that would repeat the create request', async () => {
+    pds.options.onCreate = res => {
+      res.writeHead(307, { location: '/xrpc/com.atproto.repo.createRecord' }).end();
+    };
+    expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
+      .toMatchObject({ status: 'unknown' });
+    expect(pds.calls.filter(m => m.endsWith('.createRecord'))).toHaveLength(1);
+  });
+
   it('reports an unknown outcome when the reply is lost after acceptance, without a retry', async () => {
     pds.options.onCreate = res => res.destroy();
     expect(await BlueskyService.createPostWithCredentials(pds.credentials(alice), { text: 'Sky' }))
       .toMatchObject({ status: 'unknown' });
     expect(pds.creates).toHaveLength(1);
-    expect(pds.calls.at(-1)).toBe('com.atproto.server.deleteSession');
+    expect(pds.closed).toEqual([alice.did]);
   });
 
   it('keeps a definite refusal and does not let the SDK refresh and retry', async () => {
