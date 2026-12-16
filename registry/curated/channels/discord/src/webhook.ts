@@ -148,6 +148,11 @@ export interface WebhookCallOptions {
   readonly timeoutMs?: number;
   /** A caller's signal: an abort ends the request in flight. */
   readonly signal?: AbortSignal;
+  /**
+   * The Discord API's base address, which the webhook URL must sit under: `https://discord.com/api` by default. A URL on any other
+   * origin or path is refused before any request. Tests point it at a stand-in; plain `http` is accepted only on the loopback address.
+   */
+  readonly apiBase?: string;
   /** Takes one line per post whose outcome is unknown, `discord_webhook` with `{ outcome, reason, status }`; a logger that throws changes no answer. */
   readonly logger?: { warn(message: string, fields?: Record<string, unknown>): void };
 }
@@ -156,7 +161,11 @@ export interface WebhookCallOptions {
 export interface WebhookTextPost {
   /** The message's text, 1 to {@link WEBHOOK_CONTENT_MAX} characters; anything else is refused before any request. */
   readonly content: string;
-  /** The channel the post is meant for. When the webhook posts to another channel, the post is refused before it is made. */
+  /**
+   * The channel the post is meant for. When the check finds the webhook posting to another channel, the post is refused before it is
+   * made. The check and the post are two requests: a webhook moved between them posts in its new channel, and the `sent` answer's
+   * `destination.channelId` names the channel the message is in.
+   */
   readonly expectChannelId?: string;
 }
 
@@ -166,13 +175,13 @@ export interface WebhookDestination {
   readonly channelId: string;
   /** The server's id, or null when Discord names none. */
   readonly guildId: string | null;
-  /** The webhook's default name, or null. */
+  /** The webhook's default name, with the webhook's token taken out should it appear there, or null. */
   readonly name: string | null;
 }
 
 /**
- * Why nothing was posted. Before any request: `missing_url`, `invalid_url` (not an `https` webhook URL with no query, fragment or user
- * part; plain `http` only on this machine's loopback address), `invalid_content`. From Discord: `rejected` (a 4xx other than 429),
+ * Why nothing was posted. Before any request: `missing_url`, `invalid_url` (not a webhook URL under the API's base address, or one with
+ * a query, fragment or user part), `invalid_content`. From Discord: `rejected` (a 4xx other than 429),
  * `rate_limited` (a 429), `redirected` (a 3xx, never followed). From the check: `not_a_webhook` (the answer is not this incoming webhook),
  * `destination_changed` (it posts to another channel than `expectChannelId`), `unverified` (the check had no answer, or a 5xx).
  */
@@ -211,8 +220,9 @@ export type WebhookCheckResult =
 
 /**
  * What {@link sendWebhookText} comes to. `sent`: Discord answered with the created message. `unknown`: the post went out and no message
- * came back (`no_answer`: no reply, or the deadline or the caller's signal cut it; `unconfirmed`: a 2xx without a message; `server_error`:
- * a 5xx), so the message may exist; `destination` says where it would be.
+ * came back, so the message may exist; `destination` says where it would be. `no_answer`: no status came back (the connection dropped,
+ * or the deadline or the caller's signal ended the request first). `unconfirmed`: a 2xx came back without a whole message (a 204, a body
+ * with no `id`, or a body the deadline or the caller's signal cut, or over 64 KiB). `server_error`: a 5xx.
  */
 export type WebhookSendResult =
   | { readonly outcome: 'sent'; readonly messageId: string; readonly destination: WebhookDestination }
@@ -224,8 +234,10 @@ export type WebhookSendResult =
       readonly destination: WebhookDestination;
     };
 
-/** A webhook's execute path: `/api/webhooks/<id>/<token>`, with or without an API version. */
-const WEBHOOK_PATH = /^\/api(?:\/v\d+)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/;
+/** The Discord API's base address ([API Reference](https://docs.discord.com/developers/reference)). */
+const DEFAULT_API_BASE = 'https://discord.com/api';
+/** A webhook's execute path under the API's base address: `/webhooks/<id>/<token>`, with or without an API version. */
+const WEBHOOK_PATH = /^(?:\/v\d+)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 /** The most of a body read; a longer body reads as not arrived. Discord's message and error bodies are far smaller. */
 const BODY_LIMIT_BYTES = 64 * 1_024;
@@ -239,21 +251,29 @@ interface ParsedWebhook {
 
 type Reply = { readonly answered: false } | { readonly answered: true; readonly status: number; readonly headers: Headers; readonly text: string | null };
 
-/** The webhook's URL taken apart, or why it is refused. Reads its argument alone: no option, secret map or environment variable. */
-function parseWebhook(credentials: unknown): ParsedWebhook | 'missing_url' | 'invalid_url' {
+/**
+ * The webhook's URL taken apart, or why it is refused. The URL comes from `credentials` alone, never from an option, secret map or
+ * environment variable, and must sit under the API's base address, so a URL a caller passes on cannot send a request anywhere else.
+ */
+function parseWebhook(credentials: unknown, apiBase: string | undefined): ParsedWebhook | 'missing_url' | 'invalid_url' {
   const raw = credentials !== null && typeof credentials === 'object' ? (credentials as { url?: unknown }).url : undefined;
   if (typeof raw !== 'string' || raw.trim() === '') return 'missing_url';
+  let base: URL;
   let target: URL;
   try {
+    base = new URL(apiBase ?? DEFAULT_API_BASE);
     target = new URL(raw);
   } catch {
     return 'invalid_url';
   }
   // The URL carries the token, so plain http goes nowhere but this machine. A query is refused: `thread_id` would post into a thread
   // and `wait=false` would drop the created message from the answer.
-  const secure = target.protocol === 'https:' || (target.protocol === 'http:' && LOOPBACK_HOSTS.has(target.hostname));
-  if (!secure || target.username !== '' || target.password !== '' || target.search !== '' || target.hash !== '') return 'invalid_url';
-  const path = WEBHOOK_PATH.exec(target.pathname);
+  const secure = base.protocol === 'https:' || (base.protocol === 'http:' && LOOPBACK_HOSTS.has(base.hostname));
+  if (!secure || target.origin !== base.origin) return 'invalid_url';
+  if (target.username !== '' || target.password !== '' || target.search !== '' || target.hash !== '') return 'invalid_url';
+  const prefix = base.pathname.replace(/\/+$/, '');
+  if (!target.pathname.startsWith(`${prefix}/`)) return 'invalid_url';
+  const path = WEBHOOK_PATH.exec(target.pathname.slice(prefix.length));
   if (!path) return 'invalid_url';
   return { target, webhookId: path[1], token: path[2] };
 }
@@ -326,11 +346,16 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
+/** The text with every copy of the webhook's token replaced by `[redacted]`. */
+function withoutToken(text: string, webhook: ParsedWebhook): string {
+  return text.split(webhook.token).join('[redacted]');
+}
+
 /** Discord's explanation with the token taken out, control characters made spaces and the length capped; null when it gives none. */
 function safeMessage(body: Record<string, unknown> | null, webhook: ParsedWebhook): string | null {
   const raw = body?.message;
   if (typeof raw !== 'string') return null;
-  const text = raw.split(webhook.token).join('[redacted]').replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  const text = withoutToken(raw, webhook).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
   if (text === '') return null;
   return text.length > MESSAGE_MAX ? `${text.slice(0, MESSAGE_MAX - 3)}...` : text;
 }
@@ -375,12 +400,14 @@ async function checkDestination(webhook: ParsedWebhook, options: WebhookCallOpti
   if (body === null || body.id !== webhook.webhookId || body.type !== 1 || channelId === null) {
     return { result: refusal('check', 'not_a_webhook', status), status };
   }
-  // Only these four fields are kept: the webhook object of an incoming webhook carries its token too.
+  // Only these four fields are kept: the webhook object of an incoming webhook carries its token too. The name is a server member's
+  // free text, so the token is taken out of it as well.
+  const name = nonEmptyString(body.name);
   const destination: WebhookDestination = {
     webhookId: webhook.webhookId,
     channelId,
     guildId: nonEmptyString(body.guild_id),
-    name: nonEmptyString(body.name),
+    name: name === null ? null : withoutToken(name, webhook),
   };
   return { result: { outcome: 'confirmed', destination }, status };
 }
@@ -391,7 +418,7 @@ async function checkDestination(webhook: ParsedWebhook, options: WebhookCallOpti
  */
 export async function verifyWebhook(credentials: WebhookCredentials, callOptions?: WebhookCallOptions): Promise<WebhookCheckResult> {
   const options = callOptions ?? {};
-  const webhook = parseWebhook(credentials);
+  const webhook = parseWebhook(credentials, options.apiBase);
   if (typeof webhook === 'string') return refusal('input', webhook);
   return (await checkDestination(webhook, options)).result;
 }
@@ -408,7 +435,7 @@ export async function sendWebhookText(
   callOptions?: WebhookCallOptions,
 ): Promise<WebhookSendResult> {
   const options = callOptions ?? {};
-  const webhook = parseWebhook(credentials);
+  const webhook = parseWebhook(credentials, options.apiBase);
   if (typeof webhook === 'string') return refusal('input', webhook);
   const content: unknown = post?.content;
   if (typeof content !== 'string' || content.length === 0 || content.length > WEBHOOK_CONTENT_MAX) return refusal('input', 'invalid_content');

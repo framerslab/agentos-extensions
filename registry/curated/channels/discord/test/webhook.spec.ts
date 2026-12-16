@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { inspect } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createWebhookSender, sendWebhookText, verifyWebhook } from '../src/webhook'; // this package imports without .js (commonjs, moduleResolution bundler)
 
 // `get` answers a GET that follows a redirect, as Discord answers a GET of a webhook's URL with the webhook object.
@@ -222,6 +222,8 @@ describe('sendWebhookText and verifyWebhook, with the webhook supplied on each c
     urlBravo = `${base}/api/webhooks/1002/bravo-s3cr3t`;
   });
   afterAll(() => new Promise<void>((r) => { discord.closeAllConnections(); discord.close(() => r()); }));
+  // Each test starts from webhooks that check and post normally, so a test that fails part way leaves no mode behind for the next.
+  beforeEach(() => { for (const hook of Object.values(hooks)) { hook.check = 'ok'; hook.post = 'created'; } });
 
   it('two webhooks on interleaved calls: a lost reply and a success without a message are both unknown, each from one POST to its own webhook', async () => {
     const from = calls.length; const fromLines = lines.length;

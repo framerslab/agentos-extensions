@@ -130,7 +130,7 @@ if (check.outcome === 'confirmed') {
 const result = await sendWebhookText(
   { url: webhookUrl },
   { content: 'New on example.com: a guide to window boxes.', expectChannelId: '223344556677889900' },
-  { timeoutMs: 5_000, logger },
+  { timeoutMs: 5_000, logger }, // apiBase: 'https://discord.com/api' by default
 );
 if (result.outcome === 'sent') {
   // result.messageId, with result.destination.channelId and result.destination.guildId.
@@ -144,10 +144,12 @@ if (result.outcome === 'sent') {
 
 `sendWebhookText` makes at most two requests and never repeats either:
 
-1. **The check**, `GET <url>`, Discord's [Get Webhook with Token](https://docs.discord.com/developers/resources/webhook#get-webhook-with-token). The answer must be an incoming webhook (type 1) with the URL's own id and a channel. Only its id, channel, server and default name are kept; the token Discord returns with the object is dropped. With `expectChannelId` set, a webhook that now posts to another channel is refused here. `verifyWebhook` makes this request alone and posts nothing.
+1. **The check**, `GET <url>`, Discord's [Get Webhook with Token](https://docs.discord.com/developers/resources/webhook#get-webhook-with-token). The answer must be an incoming webhook (type 1) with the URL's own id and a channel. Only its id, channel, server and default name are kept. The token Discord returns with the object is dropped, and taken out of the name should it appear there. With `expectChannelId` set, a webhook that now posts to another channel is refused here. `verifyWebhook` makes this request alone and posts nothing.
 2. **The post**, `POST <url>?wait=true` with `{ "content": "...", "allowed_mentions": { "parse": [] } }`, as the sender above sends it: Discord answers with the created message, and parses no user, role, `@everyone` or `@here` mention.
 
-Before either request, the call refuses a URL that is missing, that is not `https` (plain `http` only on this machine's loopback address, for tests), that carries a query, a fragment or a user name, or whose path is not `/api/webhooks/<id>/<token>`. A query such as `thread_id` would post into a thread. Content that is empty, over 2,000 characters or not text is refused too.
+Before either request, the call refuses a URL that is missing, that carries a query, a fragment or a user name, or that is not `<apiBase>/webhooks/<id>/<token>` (an API version such as `/v10` may come before `/webhooks`). `apiBase` is an option of the call, `https://discord.com/api` by default, the API's base address ([API Reference](https://docs.discord.com/developers/reference)). A URL on another host or port is refused, so a URL that reaches the call from a form cannot send a request anywhere but Discord. Tests point `apiBase` at a stand-in; plain `http` is accepted there only on this machine's loopback address. A query such as `thread_id` would post into a thread. Content that is empty, over 2,000 characters or not text is refused too.
+
+The check and the post are two requests. A webhook moved to another channel between them posts in its new channel: the message exists, so the answer is `sent`, and its `destination.channelId` names the channel the message is in. A caller that set `expectChannelId` compares the two.
 
 | Outcome | When |
 |---|---|
@@ -155,13 +157,13 @@ Before either request, the call refuses a URL that is missing, that is not `http
 | `{ outcome: 'refused', stage: 'input', reason, ... }` | `missing_url`, `invalid_url` or `invalid_content`, before any request |
 | `{ outcome: 'refused', stage: 'check', reason, ... }` | `rejected` (a 4xx; Discord's code 50027 is an invalid webhook token), `rate_limited`, `redirected`, `not_a_webhook`, `destination_changed`, or `unverified` (the check had no answer, or a 5xx); no post was made |
 | `{ outcome: 'refused', stage: 'post', reason, ... }` | `rejected` (a 4xx other than 429; code 10015 is an unknown webhook), `rate_limited` (a 429) or `redirected` (a 3xx, not followed) |
-| `{ outcome: 'unknown', reason: 'no_answer', status: null, destination }` | the post went out and no reply came: the connection dropped, the deadline passed or the caller's `signal` aborted |
-| `{ outcome: 'unknown', reason: 'unconfirmed', status, destination }` | a 2xx without a message (a 204, a body with no `id`, or a body that did not arrive whole) |
+| `{ outcome: 'unknown', reason: 'no_answer', status: null, destination }` | the post went out and no status came back: the connection dropped, or the deadline or the caller's `signal` ended the request first |
+| `{ outcome: 'unknown', reason: 'unconfirmed', status, destination }` | a 2xx came back without a whole message: a 204, a body with no `id`, or a body the deadline or the caller's `signal` cut, or over 64 KiB |
 | `{ outcome: 'unknown', reason: 'server_error', status, destination }` | a 5xx after the post: Discord may have made the message |
 
 A refusal carries `status`, Discord's JSON error `code` and its `message` ([JSON error codes](https://docs.discord.com/developers/topics/opcodes-and-status-codes)), each null when there is none. The message is cut to 300 characters, and the webhook's token is replaced with `[redacted]` should it appear in one. A rate limit's `retryAfterMs` is the body's `retry_after`, else the `Retry-After` header, else 30 seconds ([Rate Limits](https://docs.discord.com/developers/topics/rate-limits)). A refusal means nothing was posted, so the same text can be sent again. An unknown outcome means it may have been, so a caller that sends again may post it twice.
 
-`timeoutMs` (5,000 by default) bounds each of the two requests, the body's read included, and a body over 64 KiB reads as not arrived. The only line either function writes, through `logger.warn`, is `discord_webhook` with `{ outcome: 'unknown', reason, status }` for a post whose outcome is unknown. No answer, refusal or log line holds the URL or its token.
+`timeoutMs` (5,000 by default) bounds each of the two requests, the body's read included, and a body over 64 KiB counts as one that did not arrive whole. The only line either function writes, through `logger.warn`, is `discord_webhook` with `{ outcome: 'unknown', reason, status }` for a post whose outcome is unknown. No answer, refusal or log line holds the URL or its token.
 
 ## Source of Truth
 
