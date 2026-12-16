@@ -25,7 +25,7 @@ export interface FakeTelegram {
   calls: FakeTelegramCall[];
   /** Echo the request path in a rejection, as a proxy might. */
   rejectWithPath(method: string): void;
-  /** Fail a send or redirect it to the same endpoint. */
+  /** Fail a send or redirect it to the message endpoint. */
   failSend(code: number, description: string): void;
   /** Accept a channel post, then close the socket before returning its id. */
   loseReceipt(): void;
@@ -120,7 +120,7 @@ export async function startFakeTelegram(options?: {
         if (method === 'sendMessage' || method === 'sendPhoto') {
           if (sendFailure) {
             const { code, description } = sendFailure;
-            if (code === 307) res.setHeader('location', req.url);
+            if (code === 307) res.setHeader('location', './sendMessage');
             return answer(res, code, { ok: false, error_code: code, description });
           }
           accepted++;
