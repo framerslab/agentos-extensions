@@ -61,6 +61,8 @@ const PER_CALL_CLIENT: unique symbol = Symbol('per-call client');
 const CONFLICT_RETRY_DELAY_MS = 5_000;
 
 const DEFAULT_RATE_LIMIT = { maxRequests: 30, windowMs: 1000 } as const;
+/** The longest delay a Node timer takes; Node runs a longer one after 1 ms (https://nodejs.org/api/timers.html). */
+const MAX_TIMER_MS = 2_147_483_647;
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -138,7 +140,7 @@ export class TelegramService {
   private running = false;
   private messageHandlers: Array<(ctx: Context) => void> = [];
   private rateMap = new Map<string, RateState>();
-  /** Windows for checkChannel and sendChannelPost, one per bot and channel. */
+  /** The post windows of sendChannelPost, one per bot and channel. checkChannel takes no slot. */
   private channelRateMap = new Map<string, RateState>();
   private readonly channelRateLimit: { maxRequests: number; windowMs: number };
   private businessDropped = 0;
@@ -161,11 +163,12 @@ export class TelegramService {
       defaultParseMode: config.defaultParseMode ?? 'HTML',
       rateLimit: config.rateLimit ?? { ...DEFAULT_RATE_LIMIT },
     };
-    // A count or window that is not a positive number would never free a slot.
+    // A count or window that is not a positive number would never free a slot, and a window longer than a timer
+    // takes would wake the wait for it after 1 ms, again and again.
     const { maxRequests, windowMs } = this.config.rateLimit;
     this.channelRateLimit = {
       maxRequests: positiveNumber(maxRequests) ? maxRequests : DEFAULT_RATE_LIMIT.maxRequests,
-      windowMs: positiveNumber(windowMs) ? windowMs : DEFAULT_RATE_LIMIT.windowMs,
+      windowMs: positiveNumber(windowMs) && windowMs <= MAX_TIMER_MS ? windowMs : DEFAULT_RATE_LIMIT.windowMs,
     };
   }
 
@@ -678,11 +681,12 @@ export class TelegramService {
     return false;
   }
 
-  /** Sleeps until the key's current channel post window ends. */
+  /** Sleeps until the clock has passed the end of the key's current channel post window. */
   private async waitForChannelWindow(key: string): Promise<void> {
-    const state = this.channelRateMap.get(key);
-    const delay = state ? state.resetAt - Date.now() : 0;
-    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    const resetAt = this.channelRateMap.get(key)?.resetAt ?? 0;
+    for (let delay = resetAt - Date.now(); delay > 0; delay = resetAt - Date.now()) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(delay, MAX_TIMER_MS)));
+    }
   }
 }
 
