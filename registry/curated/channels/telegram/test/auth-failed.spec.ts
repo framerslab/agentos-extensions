@@ -13,13 +13,113 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createExtensionPack } from '../src/index';
+import { createExtensionPack, TelegramService } from '../src/index';
 import { startFakeTelegram, type FakeTelegram } from './fake-telegram-server';
 
 const TOKEN = '123456:token-the-tests-must-never-see-in-an-event';
 const MESSAGE_TEXT = 'words the event must never carry';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('channel posts over the Bot API', () => {
+  const first = { botToken: '71:fixture-alpha', channel: '@example_news' };
+  const second = { botToken: '82:fixture-beta', channel: -10082 };
+  const photo = 'https://example.com/photo.jpg';
+  let fake: FakeTelegram;
+  let service: TelegramService;
+  const warn = vi.fn();
+
+  beforeEach(async () => {
+    fake = await startFakeTelegram({
+      bots: { [first.botToken]: 71, [second.botToken]: 82 },
+      channels: [
+        { id: -10071, username: 'example_news', author: 71 },
+        { id: -10082, author: 82 },
+      ],
+    });
+    service = new TelegramService({ botToken: TOKEN, apiRoot: fake.apiRoot, logger: { warn } });
+    warn.mockClear();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await fake.close();
+  });
+
+  const creates = () => fake.calls.filter(({ method }) => method === 'sendMessage' || method === 'sendPhoto');
+
+  it('interleaves two bots, sends one literal message per channel and refuses swapped destinations', async () => {
+    const text = '<b>News</b> & updates';
+    const caption = '<one> & two';
+    const results = await Promise.all([
+      service.sendChannelPost({ ...first, text }),
+      service.sendChannelPost({ ...second, photo, caption }),
+    ]);
+    expect(results[0]).toMatchObject({
+      status: 'confirmed', channelId: -10071, channelUsername: 'example_news', messageId: 17,
+    });
+    expect(results[1]).toMatchObject({ status: 'confirmed', channelId: -10082, messageId: 17 });
+    expect(creates()).toHaveLength(2);
+    expect(creates()).toEqual(expect.arrayContaining([
+      { method: 'sendMessage', botId: 71, payload: { chat_id: -10071, text } },
+      { method: 'sendPhoto', botId: 82, payload: { chat_id: -10082, photo, caption } },
+    ]));
+
+    for (const [bot, destination] of [[first, second], [second, first]]) {
+      await expect(service.sendChannelPost({ ...bot, channel: destination.channel, text }))
+        .resolves.toMatchObject({ status: 'refused', code: 'cannot_post' });
+    }
+    expect(creates()).toHaveLength(2);
+    expect(service.isRunning).toBe(false);
+  });
+
+  it('checks only the bot and its own channel permissions without creating a message', async () => {
+    await expect(service.checkChannel(first)).resolves.toMatchObject({
+      status: 'confirmed', botId: 71, botUsername: 'fixture_71_bot',
+      channelId: -10071, channelUsername: 'example_news',
+    });
+    expect(fake.calls).toEqual([
+      { method: 'getMe', botId: 71, payload: {} },
+      { method: 'getChat', botId: 71, payload: { chat_id: first.channel } },
+      { method: 'getChatMember', botId: 71, payload: { chat_id: -10071, user_id: 71 } },
+    ]);
+  });
+
+  it('never falls back to a configured or environment token', async () => {
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', first.botToken);
+    vi.stubEnv('TELEGRAM_TOKEN', second.botToken);
+    for (const botToken of [undefined, '', '  ']) {
+      await expect(service.sendChannelPost({ ...first, botToken, text: 'hello' }))
+        .resolves.toMatchObject({ status: 'refused', code: 'missing_token' });
+      await expect(service.checkChannel({ ...first, botToken }))
+        .resolves.toMatchObject({ status: 'refused', code: 'missing_token' });
+    }
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each(['getMe', 'sendPhoto'])('keeps a rejected token and request path out of %s results and logs', async (method) => {
+    const output = ['log', 'warn', 'error', 'debug', 'info'].map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => {}));
+    fake.rejectWithPath(method);
+    const result = await service.sendChannelPost({ ...first, photo, caption: 'example' });
+    const visible = JSON.stringify([result, warn.mock.calls, ...output.map((spy) => spy.mock.calls)]);
+    expect(visible.includes(first.botToken)).toBe(false);
+    expect(visible.includes(encodeURIComponent(first.botToken))).toBe(false);
+    expect(visible.includes('/bot')).toBe(false);
+    expect(result).toMatchObject({ status: 'refused', code: 401, description: 'Unauthorized' });
+    expect(service.tokenRejected).toBe(false);
+    expect(creates()).toHaveLength(method === 'getMe' ? 0 : 1);
+  });
+
+  it('reports a lost response after acceptance as unknown and makes one create request', async () => {
+    fake.loseReceipt();
+    await expect(service.sendChannelPost({ ...first, photo, caption: 'example' }))
+      .resolves.toMatchObject({ status: 'unknown' });
+    expect(fake.accepted()).toBe(1);
+    expect(creates()).toHaveLength(1);
+  });
+});
 
 describe('a bot token Telegram rejects', () => {
   let fake: FakeTelegram;

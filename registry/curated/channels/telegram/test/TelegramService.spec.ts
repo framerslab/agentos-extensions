@@ -15,6 +15,7 @@ import {
   TELEGRAM_BUSINESS_UPDATE_TYPES,
   type TelegramChannelConfig,
 } from '../src/TelegramService';
+import { TELEGRAM_MESSAGE_LIMIT, TELEGRAM_CAPTION_LIMIT } from '../src/index';
 
 /** Switches the mocked `Bot` between the stand-in and the real grammY Bot. */
 const grammyMode = vi.hoisted(() => ({ real: false, transformer: null as any, startError: null as Error | null, stopErrors: [] as Error[], held: null as null | Array<{ onStart: () => void; reject: (err: Error) => void; bot: any }>, startCalls: 0, stopCalls: 0 }));
@@ -300,6 +301,89 @@ describe('TelegramService', () => {
       service.onMessage(handler);
       service.offMessage(handler);
       // No assertion beyond no-throw — actual dispatching tested in adapter
+    });
+  });
+
+  describe('channel post safeguards', () => {
+    const target = { botToken: '71:fixture-alpha', channel: '@example_news' };
+    const user = { id: 71, is_bot: true, username: 'fixture_bot' };
+    const channel = { id: -10071, type: 'channel', username: 'example_news' };
+    let chat: typeof channel;
+    let membership: { user: typeof user; status: string; can_post_messages: boolean };
+    let receipt: { chat: typeof channel; message_id: number };
+    let calls: string[];
+
+    beforeEach(() => {
+      calls = [];
+      chat = { ...channel };
+      membership = { status: 'administrator', user, can_post_messages: true };
+      receipt = { chat, message_id: 17 };
+      grammyMode.real = true;
+      grammyMode.transformer = async (_prev, method) => {
+        calls.push(method);
+        const results = { getMe: user, getChat: chat, getChatMember: membership, sendMessage: receipt, sendPhoto: receipt };
+        return { ok: true, result: results[method] };
+      };
+    });
+
+    afterEach(() => {
+      grammyMode.real = false;
+      grammyMode.transformer = null;
+      vi.useRealTimers();
+    });
+
+    it('uses separate Unicode limits for literal messages and captions, without truncation', async () => {
+      expect(TELEGRAM_MESSAGE_LIMIT).toBe(4096);
+      expect(TELEGRAM_CAPTION_LIMIT).toBe(1024);
+      const text = '🌊'.repeat(4096);
+      const caption = '🌊'.repeat(1024);
+      const photo = 'https://example.com/photo.jpg';
+      for (const content of [{ text: text + '!' }, { text: '' }, { photo, caption: caption + '!' }, { photo: '' }]) {
+        await expect(service.sendChannelPost({ ...target, ...content })).resolves.toMatchObject({ status: 'refused' });
+      }
+      expect(calls).toEqual([]);
+      await expect(service.sendChannelPost({ ...target, text })).resolves.toMatchObject({ status: 'confirmed' });
+      await expect(service.sendChannelPost({ ...target, photo, caption })).resolves.toMatchObject({ status: 'confirmed' });
+    });
+
+    it('refuses other chat types, a changed destination, a different member or a non-admin before sending', async () => {
+      for (const type of ['private', 'group', 'supergroup']) {
+        chat = { ...channel, type };
+        await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'refused' });
+      }
+      chat = { ...channel, username: 'other_channel' };
+      await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'refused' });
+      chat = channel;
+      membership.user = { ...user, id: 82 };
+      await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'refused' });
+      membership.user = user;
+      membership.status = 'member';
+      await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'refused' });
+      expect(calls).not.toContain('sendMessage');
+    });
+
+    it('requires a usable message id and the verified destination in the receipt', async () => {
+      receipt.message_id = 0;
+      await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'unknown' });
+      receipt = { chat: { ...channel, id: -10082 }, message_id: 17 };
+      await expect(service.sendChannelPost({ ...target, text: 'hello' })).resolves.toMatchObject({ status: 'unknown' });
+      expect(calls.filter((method) => method === 'sendMessage')).toHaveLength(2);
+    });
+
+    it('shares the rate window by resolved channel id across concurrent send-only clients', async () => {
+      vi.useFakeTimers();
+      const limited = new TelegramService({ ...TEST_CONFIG, rateLimit: { maxRequests: 1, windowMs: 1000 } });
+      const sent = () => calls.filter((method) => method === 'sendMessage').length;
+      await limited.sendChannelPost({ ...target, text: 'one' });
+      const pending = Promise.all(['two', 'three'].map((text) =>
+        limited.sendChannelPost({ ...target, channel: channel.id, text })));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(sent()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sent()).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(sent()).toBe(3);
     });
   });
 
