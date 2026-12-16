@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { MastodonService } from '../src/MastodonService.js';
+import { MastodonService, type MastodonInstanceLimits } from '../src/index.js';
 
 /** The answers by method and path, in the snake_case a Mastodon server sends. */
 const ANSWERS = {
@@ -105,7 +105,152 @@ function requests() {
   return seen.map(({ method, path, query }) => ({ method, path, query }));
 }
 
+/** A separate origin for each caller, with mutable limits and a record of accepted requests. */
+async function instance(cleanup, name: string, maximum = 500, reserved = 23) {
+  const credentials = { instanceUrl: '', accessToken: 'fixture-' + name };
+  const statuses = { max_characters: maximum, characters_reserved_per_url: reserved, max_media_attachments: 1 };
+  const media = { supported_mime_types: ['image/png'], image_size_limit: 32, video_size_limit: 128 };
+  const requests: { path: string; authenticated: boolean; body: string }[] = [];
+  const answers = {
+    'GET /api/v1/accounts/verify_credentials': { id: name, username: name, acct: name },
+    'GET /api/v2/instance': { configuration: { statuses, media_attachments: media } },
+    'POST /api/v2/media': { id: name, url: null },
+    ['GET /api/v1/media/' + name]: { id: name, url: 'https://example.com/sky.png' },
+    'POST /api/v1/statuses': { id: '42', url: '' },
+  };
+  const overrides = new Map();
+  const origin = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const authenticated = req.headers.authorization === 'Bearer ' + credentials.accessToken;
+    requests.push({ path: req.url, authenticated, body: Buffer.concat(chunks).toString() });
+    const route = req.method + ' ' + req.url;
+    if (overrides.has(route)) return overrides.get(route)(res);
+    res.setHeader('Content-Type', 'application/json');
+    res.statusCode = !(route in answers) ? 404 : route === 'POST /api/v2/media' ? 202 : 200;
+    res.end(JSON.stringify(answers[route] ?? { error: 'Unexpected request' }));
+  });
+  origin.listen(0, '127.0.0.1');
+  await once(origin, 'listening');
+  cleanup(() => new Promise<void>(resolve => origin.close(() => resolve())));
+  credentials.instanceUrl = 'http://127.0.0.1:' + origin.address().port;
+  answers['POST /api/v1/statuses'].url = credentials.instanceUrl + '/@' + name + '/42';
+  return { name, credentials, statuses, media, requests, overrides };
+}
+
 describe('MastodonService on masto', () => {
+  it('isolates simultaneous sends and checks the latest limits before uploading or posting', async ({ onTestFinished }) => {
+    const first = await instance(onTestFinished, 'north', 7, 5);
+    const second = await instance(onTestFinished, 'south', 11, 9);
+    const previews = await Promise.all([first, second].map(({ credentials }) => service.verifyAccount(credentials)));
+    const limits: MastodonInstanceLimits = previews[0].limits;
+    expect(limits).toEqual({
+      maxCharacters: 7, charactersReservedPerUrl: 5, maxMediaAttachments: 1,
+      supportedMimeTypes: ['image/png'], imageSizeLimit: 32, videoSizeLimit: 128,
+    });
+    expect(previews[0]).toMatchObject({ outcome: 'confirmed', accountId: 'north', username: 'north' });
+    expect(previews[1]).toMatchObject({
+      outcome: 'confirmed', accountId: 'south', limits: { maxCharacters: 11, charactersReservedPerUrl: 9 },
+    });
+
+    const text = '🌅 https://example.com/view';
+    const post = (name: string) => ({
+      text, pictures: [{
+        file: new File([name], 'sky.png', { type: 'image/png' }),
+        altText: 'Sunrise in the ' + name,
+      }],
+    });
+    const results = await Promise.all([
+      service.sendStatus(first.credentials, post('north')),
+      service.sendStatus(second.credentials, post('south')),
+    ]);
+    for (const [index, site] of [first, second].entries()) {
+      const name = site.name;
+      expect(results[index]).toMatchObject({
+        outcome: 'confirmed', id: '42', accountId: name, url: site.credentials.instanceUrl + '/@' + name + '/42',
+      });
+      expect(site.requests.map(r => r.path)).toEqual([
+        '/api/v1/accounts/verify_credentials', '/api/v2/instance',
+        '/api/v1/accounts/verify_credentials', '/api/v2/instance',
+        '/api/v2/media', '/api/v1/media/' + name, '/api/v1/statuses',
+      ]);
+      expect(site.requests.every(r => r.authenticated)).toBe(true);
+      expect(site.requests[4].body).toContain('Sunrise in the ' + name);
+      expect(site.requests[4].body).toContain('\r\n\r\n' + name + '\r\n');
+      expect(JSON.parse(site.requests[6].body)).toMatchObject({ status: text, media_ids: [name] });
+    }
+
+    first.statuses.max_characters = 6;
+    const original = post('north');
+    expect(await service.sendStatus(first.credentials, original)).toMatchObject({
+      outcome: 'refused', code: 'text_too_long', limits: { maxCharacters: 6 },
+    });
+    expect(original.text).toBe(text);
+    expect(first.requests.slice(7).map(r => r.path)).toEqual(['/api/v1/accounts/verify_credentials', '/api/v2/instance']);
+    expect(second.requests).toHaveLength(7);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses an incomplete configuration and invalid pictures before any write', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'west');
+    const picture = (type: string, size: number) => ({
+      file: new File([new Uint8Array(size)], 'sky.png', { type }), altText: 'Sky',
+    });
+    const valid = picture('image/png', 32);
+    const send = (...pictures) => service.sendStatus(site.credentials, { text: 'Sky', pictures });
+    expect(await send(valid, valid)).toMatchObject({ outcome: 'refused', code: 'too_many_pictures' });
+    expect(await send(picture('image/jpeg', 12))).toMatchObject({ outcome: 'refused', code: 'unsupported_type' });
+    expect(await send(picture('image/png', 33))).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
+    delete site.statuses.characters_reserved_per_url;
+    expect(await send()).toMatchObject({ outcome: 'refused', code: 'limits_unavailable', message: expect.any(String) });
+    expect(site.requests.every(r => ['/api/v1/accounts/verify_credentials', '/api/v2/instance'].includes(r.path))).toBe(true);
+  });
+
+  it('never uses configured credentials for an incomplete call', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'west');
+    for (const invalid of [{ instanceUrl: site.credentials.instanceUrl }, { accessToken: 'fixture' }, undefined]) {
+      expect(await service.verifyAccount(invalid)).toMatchObject({ outcome: 'refused' });
+      expect(await service.sendStatus(invalid, { text: 'Hello' })).toMatchObject({ outcome: 'refused' });
+    }
+    expect(site.requests).toHaveLength(0);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('leaves a lost acknowledgement unknown after exactly one accepted create', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'east');
+    site.overrides.set('POST /api/v1/statuses', res => res.destroy());
+    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
+    expect(result).toMatchObject({ outcome: 'unknown' });
+    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
+  });
+
+  it('retains a safe refusal and strips echoed credentials', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'east');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(422, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid language. Bearer ' + site.credentials.accessToken, code: 'invalid_language' }));
+    });
+    const result = await service.sendStatus(site.credentials, { text: 'Hello' });
+    expect(result).toMatchObject({
+      outcome: 'refused', httpStatus: 422, code: 'invalid_language', message: expect.stringContaining('Invalid language'),
+    });
+    expect(JSON.stringify(result)).not.toContain(site.credentials.accessToken);
+    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+  });
+
+  it('does not follow redirects to another instance', async ({ onTestFinished }) => {
+    const site = await instance(onTestFinished, 'east');
+    const other = await instance(onTestFinished, 'west');
+    site.overrides.set('POST /api/v1/statuses', res => {
+      res.writeHead(307, { location: other.credentials.instanceUrl + '/api/v1/statuses' });
+      res.end();
+    });
+    expect(await service.sendStatus(site.credentials, { text: 'Hello' })).toMatchObject({ outcome: 'unknown' });
+    expect(other.requests).toHaveLength(0);
+    expect(site.requests.filter(r => r.path === '/api/v1/statuses')).toHaveLength(1);
+  });
+
   it('reads the profile from verify_credentials', async () => {
     const profile = await service.getProfile();
 
