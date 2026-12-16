@@ -21,7 +21,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --passWithNoTests && tsc --noEmit -p test/tsconfig.json",
     "test:watch": "vitest watch",
     "clean": "rm -rf dist"
   },

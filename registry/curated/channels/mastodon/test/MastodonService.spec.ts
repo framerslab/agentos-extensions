@@ -241,7 +241,7 @@ describe('MastodonService', () => {
           case '/api/v2/instance':
             return Response.json({ configuration });
           case '/api/v1/statuses':
-            return Response.json({ id: '18', url: null });
+            return Response.json({ id: '18', url: 'https://example.com/@sky/18' });
           default:
             return Response.json({ error: 'Unexpected request' }, { status: 400 });
         }
@@ -264,6 +264,21 @@ describe('MastodonService', () => {
         outcome: 'confirmed', id: '18', url: 'https://example.com/@sky/18',
       });
       expect(await request.mock.calls.at(-1)[0].json()).toMatchObject({ status: text });
+    });
+
+    it('sends the original warning and visibility with a valid post', async () => {
+      const post = { text: 'Sky', spoilerText: 'Clouds', visibility: 'unlisted', sensitive: true, language: 'en' };
+      expect(await service.sendStatus(credentials, post)).toMatchObject({ outcome: 'confirmed' });
+      expect(await request.mock.calls.at(-1)[0].json()).toEqual({
+        status: 'Sky', spoiler_text: 'Clouds', visibility: 'unlisted', sensitive: true, language: 'en',
+      });
+    });
+
+    it('does not invent a URL for a missing receipt field', async () => {
+      const respond = request.getMockImplementation();
+      request.mockImplementation(async req => new URL(req.url).pathname === '/api/v1/statuses'
+        ? Response.json({ id: '18', url: null }) : respond(req));
+      expect(await service.sendStatus(credentials, { text: 'Sky' })).toMatchObject({ outcome: 'unknown' });
     });
 
     it('refuses malformed verification or a rejected token without disclosing credentials', async () => {
@@ -294,7 +309,13 @@ describe('MastodonService', () => {
       // A PNG header advertising a two-pixel-wide, one-pixel-high image.
       const header = Buffer.from('89504e470d0a1a0a0000000d4948445200000002000000010806000000', 'hex');
       const file = new File([header], 'sky.png', { type: 'image/png' });
-      const send = (altText: string) => service.sendStatus(credentials, { text: 'Sky', pictures: [{ file, altText }] });
+      const small = Buffer.from(header);
+      small.writeUInt32BE(1, 16);
+      const first = { file: new File([small], 'small.png', { type: 'image/png' }), altText: 'Sky' };
+      const send = (altText: string) => service.sendStatus(credentials, {
+        text: 'Sky', pictures: [first, { file, altText }],
+      });
+      expect(await send('👩‍🔬'.repeat(3))).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
       expect(await send('A blue sky')).toMatchObject({ outcome: 'refused', code: 'description_too_long' });
       expect(await send('Blue sky')).toMatchObject({ outcome: 'refused', code: 'picture_too_large' });
       expect(request.mock.calls.every(([req]) => req.method === 'GET')).toBe(true);
