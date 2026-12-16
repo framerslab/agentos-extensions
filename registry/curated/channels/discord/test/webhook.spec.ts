@@ -1,8 +1,8 @@
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { inspect } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createWebhookSender } from '../src/webhook'; // this package imports without .js (commonjs, moduleResolution bundler)
+import { createWebhookSender, sendWebhookText, verifyWebhook } from '../src/webhook'; // this package imports without .js (commonjs, moduleResolution bundler)
 
 // `get` answers a GET that follows a redirect, as Discord answers a GET of a webhook's URL with the webhook object.
 type Answer = { status: number; body?: string; headers?: Record<string, string>; delayMs?: number; stallBody?: boolean; get?: Answer };
@@ -143,5 +143,222 @@ describe('createWebhookSender', () => {
   it('the URL appears in no answer, no thrown error and no log line', async () => {
     const all = JSON.stringify(captured) + JSON.stringify(requests.map((r) => r.body));
     expect(all).not.toContain('s3cr3t-token');
+  });
+});
+
+// A stand-in Discord for the per-call methods: two incoming webhooks, each with its own token, channel and server, and each
+// with its own answer to the check (GET, Get Webhook with Token) and to the post (POST, Execute Webhook), so one test can give
+// two webhooks different answers in the same turn.
+type CheckMode = 'ok' | 'redirect' | 'not_incoming' | 'server_error';
+type PostMode = 'created' | 'lost' | 'no_id' | 'stall' | 'rate_limited' | 'unknown_webhook' | 'server_error' | 'echo_path';
+interface Hook { id: string; token: string; channelId: string; guildId: string; name: string; check: CheckMode; post: PostMode }
+
+describe('sendWebhookText and verifyWebhook, with the webhook supplied on each call', () => {
+  const hooks: Record<'alpha' | 'bravo', Hook> = {
+    alpha: { id: '1001', token: 'alpha-s3cr3t', channelId: '2001', guildId: '3001', name: 'Alpha alerts', check: 'ok', post: 'created' },
+    bravo: { id: '1002', token: 'bravo-s3cr3t', channelId: '2002', guildId: '3002', name: 'Bravo news', check: 'ok', post: 'created' },
+  };
+  const destAlpha = { webhookId: '1001', channelId: '2001', guildId: '3001', name: 'Alpha alerts' };
+  const destBravo = { webhookId: '1002', channelId: '2002', guildId: '3002', name: 'Bravo news' };
+  const calls: { method: string; path: string; query: string; body: string }[] = [];
+  const lines: string[] = [];
+  const seen: unknown[] = [];
+  const opts = { timeoutMs: 1_000, logger: { warn: (m: string, f?: object) => { lines.push(JSON.stringify([m, f])); } } };
+  let discord: Server; let base = ''; let nextMessageId = 5000;
+  let urlAlpha = ''; let urlBravo = '';
+
+  const json = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
+    res.writeHead(status, { 'content-type': 'application/json', ...headers });
+    res.end(body === undefined ? '' : JSON.stringify(body));
+  };
+  // Every answer and refusal the tests see, for the last test's search for a secret.
+  const send = async (...args: Parameters<typeof sendWebhookText>) => { const r = await sendWebhookText(...args); seen.push(r); return r; };
+  const check = async (...args: Parameters<typeof verifyWebhook>) => { const r = await verifyWebhook(...args); seen.push(r); return r; };
+  const refused = (stage: string, reason: string, status: number | null = null, extra: object = {}) =>
+    ({ outcome: 'refused', stage, reason, status, code: null, message: null, retryAfterMs: null, ...extra });
+  const since = (from: number, method: string) => calls.slice(from).filter((c) => c.method === method);
+
+  beforeAll(async () => {
+    discord = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const at = new URL(req.url ?? '/', 'http://x');
+        calls.push({ method: req.method ?? '', path: at.pathname, query: at.search, body });
+        const route = /^\/api\/webhooks\/([^/]+)\/([^/]+)$/.exec(at.pathname);
+        const hook = Object.values(hooks).find((h) => h.id === route?.[1]);
+        if (!route || !hook) { json(res, 404, { message: 'Unknown Webhook', code: 10015 }); return; }
+        if (route[2] !== hook.token) { json(res, 401, { message: 'Invalid Webhook Token', code: 50027 }); return; }
+        if (req.method === 'GET') {
+          if (hook.check === 'redirect') { json(res, 301, undefined, { location: '/elsewhere' }); return; }
+          if (hook.check === 'server_error') { json(res, 502); return; }
+          // Discord's webhook object for an incoming webhook carries its token; no answer of the sender may repeat it.
+          json(res, 200, { id: hook.id, type: hook.check === 'not_incoming' ? 3 : 1, guild_id: hook.guildId, channel_id: hook.channelId,
+            name: hook.name, avatar: null, application_id: null, token: hook.token });
+          return;
+        }
+        switch (hook.post) {
+          case 'created':
+            json(res, 200, { id: String(nextMessageId++), type: 0, channel_id: hook.channelId, webhook_id: hook.id, content: JSON.parse(body).content, mentions: [], mention_everyone: false });
+            return;
+          case 'lost': req.socket.destroy(); return; // Discord took the post; its answer never arrives
+          case 'no_id': res.writeHead(204); res.end(); return;
+          case 'stall': res.writeHead(200, { 'content-type': 'application/json' }); res.write('{'); return; // a body that never ends
+          case 'rate_limited': json(res, 429, { message: 'You are being rate limited.', retry_after: 1.5, global: false }, { 'retry-after': '2' }); return;
+          case 'unknown_webhook': json(res, 404, { message: 'Unknown Webhook', code: 10015 }); return;
+          case 'server_error': json(res, 500, { message: '500: Internal Server Error', code: 0 }); return;
+          case 'echo_path': json(res, 400, { message: `Invalid Form Body at ${req.url}`, code: 50035, errors: {} }); return;
+        }
+      });
+    });
+    await new Promise<void>((r) => discord.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(discord.address() as { port: number }).port}`;
+    urlAlpha = `${base}/api/webhooks/1001/alpha-s3cr3t`;
+    urlBravo = `${base}/api/webhooks/1002/bravo-s3cr3t`;
+  });
+  afterAll(() => new Promise<void>((r) => { discord.closeAllConnections(); discord.close(() => r()); }));
+
+  it('two webhooks on interleaved calls: a lost reply and a success without a message are both unknown, each from one POST to its own webhook', async () => {
+    const from = calls.length; const fromLines = lines.length;
+    hooks.alpha.post = 'lost'; hooks.bravo.post = 'no_id';
+    const [alphaLost, bravoNoId] = await Promise.all([
+      send({ url: urlAlpha }, { content: 'first for alpha' }, opts),
+      send({ url: urlBravo }, { content: 'first for bravo' }, opts),
+    ]);
+    expect(alphaLost).toEqual({ outcome: 'unknown', reason: 'no_answer', status: null, destination: destAlpha });
+    expect(bravoNoId).toEqual({ outcome: 'unknown', reason: 'unconfirmed', status: 204, destination: destBravo });
+    // The webhooks swapped: now bravo's answer is lost and alpha's success carries no message.
+    hooks.alpha.post = 'no_id'; hooks.bravo.post = 'lost';
+    const [bravoLost, alphaNoId] = await Promise.all([
+      send({ url: urlBravo }, { content: 'second for bravo' }, opts),
+      send({ url: urlAlpha }, { content: 'second for alpha' }, opts),
+    ]);
+    expect(bravoLost).toEqual({ outcome: 'unknown', reason: 'no_answer', status: null, destination: destBravo });
+    expect(alphaNoId).toEqual({ outcome: 'unknown', reason: 'unconfirmed', status: 204, destination: destAlpha });
+    // One POST per call, none repeated, each with its own text to its own webhook, after one check of that webhook.
+    expect(since(from, 'POST').map((c) => `${c.path} ${JSON.parse(c.body).content}`).sort()).toEqual([
+      '/api/webhooks/1001/alpha-s3cr3t first for alpha',
+      '/api/webhooks/1001/alpha-s3cr3t second for alpha',
+      '/api/webhooks/1002/bravo-s3cr3t first for bravo',
+      '/api/webhooks/1002/bravo-s3cr3t second for bravo',
+    ]);
+    expect(since(from, 'GET').map((c) => c.path).sort()).toEqual([
+      '/api/webhooks/1001/alpha-s3cr3t', '/api/webhooks/1001/alpha-s3cr3t', '/api/webhooks/1002/bravo-s3cr3t', '/api/webhooks/1002/bravo-s3cr3t',
+    ]);
+    // Each unknown outcome writes one line, which names no webhook.
+    expect(lines.slice(fromLines).sort()).toEqual([
+      JSON.stringify(['discord_webhook', { outcome: 'unknown', reason: 'no_answer', status: null }]),
+      JSON.stringify(['discord_webhook', { outcome: 'unknown', reason: 'no_answer', status: null }]),
+      JSON.stringify(['discord_webhook', { outcome: 'unknown', reason: 'unconfirmed', status: 204 }]),
+      JSON.stringify(['discord_webhook', { outcome: 'unknown', reason: 'unconfirmed', status: 204 }]),
+    ]);
+  });
+
+  it('a created post is sent with its message id and destination, from one check and one POST that waits for the message and suppresses every mention', async () => {
+    hooks.alpha.post = 'created';
+    const from = calls.length; const id = String(nextMessageId);
+    const content = 'Ping @everyone, @here, <@123456789012345678> and <@&234567890123456789>';
+    expect(await send({ url: urlAlpha }, { content, expectChannelId: '2001' }, opts)).toEqual({ outcome: 'sent', messageId: id, destination: destAlpha });
+    const mine = calls.slice(from);
+    expect(mine.map((c) => `${c.method} ${c.path}${c.query}`)).toEqual([
+      'GET /api/webhooks/1001/alpha-s3cr3t', 'POST /api/webhooks/1001/alpha-s3cr3t?wait=true',
+    ]);
+    expect(JSON.parse(mine[1].body)).toEqual({ content, allowed_mentions: { parse: [] } });
+  });
+
+  it("Discord's refusals are refused with its status, code and message: a wrong token at the check posts nothing, an unknown webhook at the post, and a rate limit carries its wait", async () => {
+    const from = calls.length;
+    expect(await send({ url: `${base}/api/webhooks/1001/wrong-token` }, { content: 'x' }, opts))
+      .toEqual(refused('check', 'rejected', 401, { code: 50027, message: 'Invalid Webhook Token' }));
+    expect(calls.slice(from).map((c) => c.method)).toEqual(['GET']);
+    hooks.alpha.post = 'unknown_webhook';
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts))
+      .toEqual(refused('post', 'rejected', 404, { code: 10015, message: 'Unknown Webhook' }));
+    hooks.bravo.post = 'rate_limited';
+    expect(await send({ url: urlBravo }, { content: 'x' }, opts))
+      .toEqual(refused('post', 'rate_limited', 429, { message: 'You are being rate limited.', retryAfterMs: 1_500 }));
+    expect(since(from, 'POST')).toHaveLength(2);
+  });
+
+  it('a 5xx after the POST, and a 200 whose body never ends, are unknown: Discord may have made the message', async () => {
+    const from = calls.length;
+    hooks.alpha.post = 'server_error';
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts)).toEqual({ outcome: 'unknown', reason: 'server_error', status: 500, destination: destAlpha });
+    hooks.alpha.post = 'stall';
+    const started = Date.now();
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts)).toEqual({ outcome: 'unknown', reason: 'unconfirmed', status: 200, destination: destAlpha });
+    expect(Date.now() - started).toBeLessThan(3_000); // one 1,000 ms deadline per request, with room
+    expect(since(from, 'POST')).toHaveLength(2);
+  });
+
+  it('the destination check: verifyWebhook says where a webhook posts and posts nothing; a moved webhook, a redirect, a webhook that is not incoming and an unanswered check post nothing', async () => {
+    const from = calls.length;
+    hooks.alpha.post = 'created';
+    expect(await check({ url: urlBravo }, opts)).toEqual({ outcome: 'confirmed', destination: destBravo });
+    expect(await send({ url: urlAlpha }, { content: 'x', expectChannelId: '2002' }, opts)).toEqual(refused('check', 'destination_changed', 200));
+    hooks.alpha.check = 'redirect';
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts)).toEqual(refused('check', 'redirected', 301));
+    expect(await check({ url: urlAlpha }, opts)).toEqual(refused('check', 'redirected', 301));
+    hooks.alpha.check = 'not_incoming';
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts)).toEqual(refused('check', 'not_a_webhook', 200));
+    hooks.alpha.check = 'server_error';
+    expect(await send({ url: urlAlpha }, { content: 'x' }, opts)).toEqual(refused('check', 'unverified', 502));
+    expect(await check({ url: urlAlpha }, opts)).toEqual({ outcome: 'unknown', reason: 'server_error', status: 502 });
+    hooks.alpha.check = 'ok';
+    expect(since(from, 'POST')).toHaveLength(0);
+  });
+
+  it('a call without a webhook URL is refused before any request, though the environment and an earlier sender name one', async () => {
+    const saved = { url: process.env.DISCORD_WEBHOOK_URL, token: process.env.DISCORD_BOT_TOKEN };
+    process.env.DISCORD_WEBHOOK_URL = urlAlpha;
+    process.env.DISCORD_BOT_TOKEN = 'bot-token-from-env';
+    createWebhookSender({ url: urlBravo }); // a sender built for another webhook is no default either
+    try {
+      const from = calls.length;
+      for (const credentials of [undefined, null, {}, { url: '' }, { url: '   ' }]) {
+        expect(await send(credentials as never, { content: 'x' }, opts)).toEqual(refused('input', 'missing_url'));
+        expect(await check(credentials as never, opts)).toEqual(refused('input', 'missing_url'));
+      }
+      expect(calls.length).toBe(from);
+    } finally {
+      if (saved.url === undefined) delete process.env.DISCORD_WEBHOOK_URL; else process.env.DISCORD_WEBHOOK_URL = saved.url;
+      if (saved.token === undefined) delete process.env.DISCORD_BOT_TOKEN; else process.env.DISCORD_BOT_TOKEN = saved.token;
+    }
+  });
+
+  it('input that cannot be posted is refused before any request: an address that is not an https webhook URL, and empty, over-long or non-text content', async () => {
+    let fetched = 0;
+    const counting = { ...opts, fetch: (async () => { fetched += 1; throw new Error('no request expected'); }) as typeof fetch };
+    for (const url of [
+      'not a url',
+      'http://example.com/api/webhooks/1001/alpha-s3cr3t', // plain http beyond this machine would carry the token in the clear
+      'https://example.com/api/webhooks/1001/alpha-s3cr3t?thread_id=9', // a query would post into a thread
+      'https://example.com/api/webhooks/1001/alpha-s3cr3t#top',
+      'https://someone:pw@example.com/api/webhooks/1001/alpha-s3cr3t',
+      'https://example.com/api/channels/1001/messages',
+      'https://example.com/api/webhooks/not-an-id/alpha-s3cr3t',
+    ]) {
+      expect(await send({ url }, { content: 'x' }, counting)).toEqual(refused('input', 'invalid_url'));
+      expect(await check({ url }, counting)).toEqual(refused('input', 'invalid_url'));
+    }
+    for (const content of ['', 'y'.repeat(2_001), 42]) {
+      expect(await send({ url: urlAlpha }, { content } as never, counting)).toEqual(refused('input', 'invalid_content'));
+    }
+    expect(fetched).toBe(0);
+  });
+
+  it('the package root exports both methods', async () => {
+    const root = await import('../src/index');
+    expect(root.sendWebhookText).toBe(sendWebhookText);
+    expect(root.verifyWebhook).toBe(verifyWebhook);
+  });
+
+  it("no webhook URL or token appears in any answer, refusal or log line, even where Discord's message repeats the request path", async () => {
+    hooks.bravo.post = 'echo_path';
+    const echoed = await send({ url: urlBravo }, { content: 'x' }, opts);
+    expect(echoed).toMatchObject({ outcome: 'refused', stage: 'post', reason: 'rejected', status: 400, code: 50035 });
+    expect((echoed as { message: string }).message).toContain('Invalid Form Body at /api/webhooks/1002/');
+    const all = JSON.stringify(seen) + lines.join('');
+    for (const secret of ['alpha-s3cr3t', 'bravo-s3cr3t', 'wrong-token', base]) expect(all).not.toContain(secret);
   });
 });
