@@ -1,5 +1,5 @@
 import { STATUS_CODES } from 'node:http';
-import type { Api } from 'grammy';
+import { GrammyError, HttpError, type Api } from 'grammy';
 
 /** Maximum number of Unicode code points in a plain Telegram message. */
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
@@ -44,7 +44,7 @@ export type TelegramChannelPostResult =
   | { status: 'unknown'; code: string | number; description: string };
 
 /** Build a refusal without copying input or transport errors into the result. */
-function refused(code: string | number, description: string): TelegramChannelRefusal {
+export function refused(code: string | number, description: string): TelegramChannelRefusal {
   return { status: 'refused', code, description };
 }
 
@@ -76,13 +76,58 @@ function hasTokenFragment(value: string, token: string): boolean {
   return false;
 }
 
+// Telegram's flood-control reply. Its delay is also in parameters.retry_after.
+const retryAfter = /^Too Many Requests: retry after \d{1,9}$/;
+
+/** A known Telegram explanation, or the standard text for the status code. */
+function safeDescription(code: number, description: unknown, token: string): string {
+  const known = typeof description === 'string'
+    && (explanations.includes(description) || (code === 429 && retryAfter.test(description)));
+  const reason = code === 401 ? 'Unauthorized' : known ? description as string : STATUS_CODES[code];
+  return reason && !hasTokenFragment(reason, token) ? reason : 'Telegram returned an error.';
+}
+
+/** Keep only the numeric fields Telegram documents for automatic handling. */
+function safeParameters(parameters: unknown): { retry_after?: number; migrate_to_chat_id?: number } {
+  const { retry_after: delay, migrate_to_chat_id: chatId } = (parameters ?? {}) as Record<string, unknown>;
+  return {
+    ...(Number.isSafeInteger(delay) && (delay as number) >= 0 ? { retry_after: delay as number } : {}),
+    ...(Number.isSafeInteger(chatId) ? { migrate_to_chat_id: chatId as number } : {}),
+  };
+}
+
 export function telegramFailure(error: unknown, token: string): TelegramChannelRefusal {
   const { error_code: code, description } = (error ?? {}) as { error_code?: number; description?: string };
   if (!code || !Number.isInteger(code) || code < 400 || code > 599) {
     return refused('request_failed', 'Telegram did not return a valid response.');
   }
-  const reason = code === 401 ? 'Unauthorized' : explanations.find((text) => text === description) ?? STATUS_CODES[code];
-  return refused(code, reason && !hasTokenFragment(reason, token) ? reason : 'Telegram returned an error.');
+  return refused(code, safeDescription(code, description, token));
+}
+
+/**
+ * Whether a Bot API reply has Telegram's shape: `ok` is the Boolean true with a
+ * result, or the Boolean false with an integer error code and a string description.
+ * https://core.telegram.org/bots/api#making-requests
+ */
+export function isBotApiReply(reply: unknown): boolean {
+  if (typeof reply !== 'object' || reply === null) return false;
+  const { ok, result, error_code: code, description } = reply as Record<string, unknown>;
+  if (ok === true) return result !== undefined && result !== null;
+  return ok === false && Number.isInteger(code) && typeof description === 'string';
+}
+
+/** grammY's own Bot API error, without the payload or any free-form reply text. */
+export function safeGrammyError(method: string, reply: unknown, token: string): GrammyError {
+  const { error_code: code, parameters } = reply as { error_code: number; parameters?: unknown };
+  const description = safeDescription(code, (reply as { description?: unknown }).description, token);
+  return new GrammyError(`Call to '${method}' failed!`, {
+    ok: false, error_code: code, description, parameters: safeParameters(parameters),
+  }, method, {});
+}
+
+/** grammY's own network error, without a cause that can carry the request URL. */
+export function safeHttpError(method: string): HttpError {
+  return new HttpError(`Network request for '${method}' failed!`, new Error('Telegram request failed.'));
 }
 
 /** Keep the client exception independent of the original payload, cause and response. */
@@ -165,6 +210,6 @@ export async function checkPostingRights(
   }
 }
 
-function validUsername(value: unknown, token: string): value is string {
+export function validUsername(value: unknown, token: string): value is string {
   return typeof value === 'string' && /^\w{1,32}$/.test(value) && !hasTokenFragment(value, token);
 }

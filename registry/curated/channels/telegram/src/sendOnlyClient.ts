@@ -1,16 +1,33 @@
+import { hasSubscribers } from 'node:diagnostics_channel';
 import { STATUS_CODES } from 'node:http';
 import { Readable } from 'node:stream';
 import { debuglog } from 'node:util';
 import type { ApiClientOptions } from 'grammy';
 
-// Node's native fetch keeps the bot path out of the HTTPS agent's connection options.
-// Its own wire diagnostics print paths, so fail before dispatch when those are enabled.
-const fetchDebug = debuglog('fetch');
-const undiciDebug = debuglog('undici');
+// Node debug sections whose output can include a request path or its connection options.
+// Undici's websocket section also logs every HTTP request it sends.
+const DEBUG_SECTIONS = ['http', 'https', 'http2', 'net', 'tls', 'fetch', 'undici', 'websocket'];
+const DEBUG_PATTERN = /http|net|tls|fetch|undici|websocket|\*/i;
+// Undici publishes the request, path included, on these channels.
+const REQUEST_CHANNELS = [
+  'undici:request:create',
+  'undici:request:bodySent',
+  'undici:request:headers',
+  'undici:request:trailers',
+  'undici:request:error',
+  'undici:client:sendHeaders',
+];
+
+/** Whether Node could write a request path, and so the bot token, to a log or a subscriber. */
+export function transportDiagnosticsEnabled(): boolean {
+  return DEBUG_PATTERN.test(process.env.NODE_DEBUG ?? '')
+    || DEBUG_SECTIONS.some((section) => debuglog(section).enabled)
+    || REQUEST_CHANNELS.some((name) => hasSubscribers(name));
+}
 
 async function request(url: string, options: RequestInit): Promise<Response> {
-  if (fetchDebug.enabled || undiciDebug.enabled) {
-    throw new Error('Telegram requests require fetch and undici diagnostics to be off.');
+  if (transportDiagnosticsEnabled()) {
+    throw new Error('Telegram requests require Node HTTP diagnostics to be off.');
   }
 
   // grammY supplies a polyfilled signal. Bridge it to a native AbortSignal.
@@ -40,17 +57,11 @@ async function request(url: string, options: RequestInit): Promise<Response> {
   }
 }
 
-// Older grammY releases use node-fetch without consulting the fetch hook. Keep
-// redirects off there too and stop before its agent can print connection options.
-const baseFetchConfig = {
-  redirect: 'error' as const,
-  ...(debuglog('https').enabled || debuglog('http').enabled ? {
-    agent: () => { throw new Error('Telegram requests require HTTP diagnostics to be off.'); },
-  } : {}),
-};
-
+// grammY 1.31.1 is the first release whose API client calls this option
+// (grammY commit 21ac2ed, "add customizable fetch function to ApiClientOptions").
+// Earlier releases send through node-fetch, whose errors carry the request URL.
+// https://github.com/grammyjs/grammY/blob/v1.31.1/src/core/client.ts
 // The hook is typed as node-fetch. grammY passes a URL and POST options and reads response.json().
 export const sendOnlyClient: ApiClientOptions = {
-  baseFetchConfig,
   fetch: request as unknown as ApiClientOptions['fetch'],
 };

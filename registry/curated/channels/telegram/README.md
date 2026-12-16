@@ -46,13 +46,15 @@ async function publishPhoto(botToken: string) {
 
 Use the result's `status` to decide what to do next.
 
-- `confirmed` includes the verified channel details and a positive `messageId`. For a public channel the address is `https://t.me/<channelUsername>/<messageId>`.
+- `confirmed` includes the verified channel details and a positive `messageId`. Its `channelUsername` is the one in Telegram's receipt, so a channel renamed while the post waited reports its new name. For a public channel the address is `https://t.me/<channelUsername>/<messageId>`.
 - `refused` means a check failed before sending or Telegram declined the post. Inspect `code` and `description`. The client returns known Telegram explanations and uses a standard error message for unrecognized text so a server cannot echo credentials.
-- `unknown` means the post may exist. Check the channel before sending again. A timeout (including HTTP 408), connection reset, HTTP 5xx or inconsistent receipt after sending never triggers an automatic retry.
+- `unknown` means the post may exist. Check the channel before sending again. A timeout (including HTTP 408), connection reset, HTTP 5xx, a reply without Telegram's Boolean `ok` envelope or an inconsistent receipt after sending never triggers an automatic retry.
 
-Reuse the same service to share its per-chat rate limit across calls. Active usernames for the same channel share the limit with its numeric ID. After a rate limit wait the client checks the bot's posting permission again immediately before sending.
+Reuse the same service to share its per-chat rate limit across calls. Each channel has its own window, and active usernames for the same channel share the limit with its numeric ID. A post takes its place in the window only when it is sent. After a rate limit wait the client checks the bot's posting permission again, then sends at once or waits for the next window.
 
-Send-only clients use Node's built-in fetch. They refuse to make requests when `NODE_DEBUG` enables `fetch` or `undici` diagnostics, which can log the bot token in the request path.
+Send-only clients use Node's built-in fetch. Node diagnostics can log the bot token in the request path, so both methods return `refused` with the code `diagnostics_enabled` before any request when `NODE_DEBUG` names `http`, `https`, `http2`, `net`, `tls`, `fetch`, `undici`, `websocket` or `*` (in any case), or when a `diagnostics_channel` subscriber listens to an undici request channel. A send-only service started with `sendOnly: true` fails its requests in the same conditions.
+
+A send-only service throws grammY's `GrammyError` for a Telegram error, with its `error_code` and numeric `parameters` such as `retry_after`, and `HttpError` for a network failure or a reply that is not a valid Bot API envelope. Neither carries the request payload, the request URL or free-form reply text.
 
 ## Telegram Business updates
 

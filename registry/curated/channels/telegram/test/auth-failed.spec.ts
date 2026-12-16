@@ -224,7 +224,8 @@ describe('channel posts over the Bot API', () => {
   });
 
   it('keeps the first verification path out of HTTPS connection diagnostics', async () => {
-    // Node reads NODE_DEBUG at startup. The loopback HTTP server rejects the TLS handshake.
+    // Node reads NODE_DEBUG at startup. The client refuses before any request, and the
+    // loopback HTTP server would reject the TLS handshake if one were made.
     const script = `
       const { TelegramService } = require('./dist/TelegramService.js');
       require('node:util').debuglog('https')('diagnostics enabled');
