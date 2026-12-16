@@ -159,6 +159,8 @@ const opened = await store.open({ secretType: 'app-password', rowKey: 'account-1
 
 `new SealedCredentialStore(values, keys, scope)` takes the storage, the keys and the account: `scope` is `{ tenant, account, provider }`. A `name` below is `{ secretType, rowKey }`. Every name is a nonempty string that you choose and keep the same for as long as the value is kept.
 
+A row key is the address of one row in your storage, and the store passes it to your `get`, `set` and `delete` as it is. Give each secret a row key of its own, such as the primary key of the account's row. Two stores given the same storage and the same row key share that row, and so do two secret types under one row key: the later `save` replaces the earlier text, and `clear` removes the row for both. The one whose text was replaced is refused as `tampered`; it is never answered with the other's secret.
+
 | Method | What it does | Answers |
 | --- | --- | --- |
 | `save(name, value)` | Seals `value`, a nonempty string, under the current key and writes the sealed text to `name.rowKey`, replacing what was there. Storage is written only after the sealed text has opened again to the same bytes. | Nothing |
@@ -228,7 +230,7 @@ await store.rotate({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey: 'account-2' }
 
 | What is wrong | What is thrown |
 | --- | --- |
-| The storage, a key or a name is missing or malformed; a value is not a nonempty string of well-formed Unicode; a grant has a refresh token, lacks its access token or a finite `expiresAt`, or has metadata that is not an object of strings | `TypeError`, saying which |
+| The storage, a key or a name is missing or malformed; a value is not a nonempty string of well-formed Unicode; a grant has a refresh token, lacks its access token or a finite `expiresAt`, or has metadata that is not a plain object of strings (a date, a map or a class instance is refused) | `TypeError`, saying which |
 | The kept text was sealed for other names, or its bytes changed | `CredentialSealError` with the reason `tampered` |
 | The kept text names a key the store was not given | `CredentialSealError` with the reason `key` |
 | What is kept is not a sealed text, or what opened under `oauth-access-grant` is not a grant | `CredentialSealError` with the reason `format` |

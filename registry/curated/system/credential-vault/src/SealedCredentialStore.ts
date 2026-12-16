@@ -28,7 +28,10 @@ export interface SealedCredentialScope {
 export interface SealedCredentialName {
   /** What kind of secret it is, such as `app-password`, `bot-token`, `webhook-url` or `instance-token`. */
   secretType: string;
-  /** The key of the row, in the caller's storage, the sealed text is kept under. */
+  /**
+   * The key of the row, in the caller's storage, the sealed text is kept under. It names one row of that storage
+   * whichever store writes it, so each secret has a row key of its own.
+   */
   rowKey: string;
 }
 
@@ -91,10 +94,18 @@ function plainOf(value: unknown): Buffer {
   return plain;
 }
 
-/** A grant's metadata as a record of strings: undefined when there is none, null when it is anything else. */
+/**
+ * A grant's metadata as a record of strings: undefined when there is none, null when it is anything else.
+ *
+ * Only a plain object counts: one whose prototype is `Object.prototype`, of any realm, or null. A date, a map or a
+ * class instance is refused, since its entries are not what was given (a date has none) and sealing them would keep
+ * something else.
+ */
 function metadataOf(metadata: unknown): Record<string, string> | undefined | null {
   if (metadata === undefined) return undefined;
   if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const prototype: unknown = Object.getPrototypeOf(metadata);
+  if (prototype !== null && Object.getPrototypeOf(prototype) !== null) return null;
   const entries = Object.entries(metadata as Record<string, unknown>);
   if (entries.some(([, value]) => typeof value !== 'string')) return null;
   return Object.fromEntries(entries) as Record<string, string>;
@@ -133,6 +144,11 @@ function grantOf(text: string): AccessOnlyGrant {
  * A value that does not open throws {@link CredentialSealError} with its reason. No error the store throws carries a
  * value, a key or a name it was given, and the store writes to no log. Its fields are private to the class, so
  * printing or serializing a store shows no key.
+ *
+ * A row key is the address of one row in the storage, and the store passes it on as it is. Two stores given the same
+ * storage and the same row key share that row: the later `save` replaces the earlier text, either `clear` removes
+ * it, and the store whose text was replaced is refused as `tampered`, never answered with the other's secret. So
+ * each secret has a row key of its own, such as the primary key of the account's row.
  *
  * `rotate` reads a row and then writes it. A caller that may write the same row at the same time (another `save`,
  * another process) runs both inside whatever serializes writes to that row, such as a transaction that locks it.
@@ -248,7 +264,7 @@ export class SealedCredentialStore {
    * @param rowKey The row key.
    * @param grant The grant, as a flow answered it.
    * @throws TypeError when the grant has a refresh token, lacks its access token or a finite `expiresAt`, or has
-   * metadata that is not an object of strings. The message repeats no token.
+   * metadata that is not a plain object of strings. The message repeats no token.
    */
   async saveAccessGrant(rowKey: string, grant: OAuthTokenSet): Promise<void> {
     const bound = this.#bound({ secretType: ACCESS_GRANT_SECRET_TYPE, rowKey });
@@ -261,7 +277,7 @@ export class SealedCredentialStore {
       throw new TypeError('credential-vault: an access-only grant needs expiresAt, a time in epoch milliseconds');
     }
     const metadata = metadataOf(grant.metadata);
-    if (metadata === null) throw new TypeError('credential-vault: the metadata of an access-only grant is an object of strings');
+    if (metadata === null) throw new TypeError('credential-vault: the metadata of an access-only grant is a plain object of strings');
     const kept: AccessOnlyGrant = { accessToken: grant.accessToken, expiresAt: grant.expiresAt, ...(metadata === undefined ? {} : { metadata }) };
     await this.#values.set(bound.rowKey, this.#seal(plainOf(JSON.stringify(kept)), bound.context));
   }
