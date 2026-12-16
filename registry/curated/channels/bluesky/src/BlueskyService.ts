@@ -423,8 +423,7 @@ export class BlueskyService {
     return validToken(accessJwt) && validToken(refreshJwt) && active !== false &&
       typeof handle === 'string' && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(handle) &&
       typeof did === 'string' && /^did:[a-z]+:[a-z0-9._:-]+$/i.test(did) &&
-      (handle.toLowerCase() === this.config.handle.toLowerCase() || did === this.config.handle) &&
-      !containsCredential(handle + '/' + did, this.credentials());
+      (handle.toLowerCase() === this.config.handle.toLowerCase() || did === this.config.handle);
   }
 
   /** Refuse a request that diagnostics could print or whose host carries a credential. */
@@ -438,7 +437,7 @@ export class BlueskyService {
   private checkSession(agent: BskyAgent): AtpSessionData {
     const session = agent.session;
     this.remember(session);
-    if (!this.validIdentity(session) || (this.boundDid !== undefined && session.did !== this.boundDid)) {
+    if (!this.validIdentity(session)) {
       throw identityMismatch();
     }
     for (const url of [agent.serviceUrl, agent.dispatchUrl]) {
@@ -668,8 +667,7 @@ export class BlueskyService {
     const prefix = `at://${session.did}/app.bsky.feed.post/`;
     const key = typeof uri === 'string' && uri.startsWith(prefix) ? uri.slice(prefix.length) : '';
     if (!body || typeof body !== 'object' || Array.isArray(body) || 'error' in body ||
-        typeof uri !== 'string' || !tidPattern.test(key) || !isRecordCid(cid) ||
-        containsCredential(uri + '/' + cid, this.credentials())) {
+        typeof uri !== 'string' || !tidPattern.test(key) || !isRecordCid(cid)) {
       throw new BlueskyPostError({ status: 'unknown', code: 'Unconfirmed', message: unconfirmedMessage });
     }
     return { uri, cid, url: this.buildPostUrl(session.handle, key) };
