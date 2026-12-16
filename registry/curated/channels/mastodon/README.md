@@ -30,7 +30,45 @@ const agentos = await AgentOS.create({
 });
 ```
 
-## Configuration
+## Check an instance and post with per-call credentials
+
+Use these methods from trusted application code. Each call takes an HTTPS instance origin (HTTP is accepted on loopback) and access token. It works without activating the pack or calling `initialize()`. A missing value fails even if the service, environment or token store has a default. Keep credentials out of tool arguments.
+
+```ts
+import { MastodonService, countMastodonCharacters, type MastodonInstanceLimits } from '@framers/agentos-ext-channel-mastodon';
+
+const service = new MastodonService();
+
+async function publish(accessToken: string, photo: File) {
+  const credentials = { instanceUrl: 'https://social.example.com', accessToken };
+  const preview = await service.verifyAccount(credentials);
+  if (preview.outcome === 'refused') return preview;
+
+  const limits: MastodonInstanceLimits = preview.limits;
+  const text = 'Sunrise over the lake https://example.com/lake';
+  const length = countMastodonCharacters(text, limits);
+  console.log(preview.username, length, limits.maxCharacters);
+
+  return service.sendStatus(credentials, {
+    text,
+    pictures: [{ file: photo, altText: 'A pink sky reflected in still water' }],
+  });
+}
+```
+
+`verifyAccount` reads the authenticated profile and the instance configuration. A confirmed result includes the instance URL, account ID, username and `limits`. This read makes no post and cannot prove that the token has write permission.
+
+Use `countMastodonCharacters(text, limits, spoilerText?)` to preview the length. The exported `MastodonInstanceLimits` contains `maxCharacters`, `charactersReservedPerUrl`, `maxMediaAttachments`, `supportedMimeTypes` and `imageSizeLimit` in bytes. Servers may also provide `videoSizeLimit` in bytes, `imageMatrixLimit` in pixels and `descriptionLimit` for alt text. Each picture needs a `File` with its image MIME type and an `altText` string.
+
+`sendStatus` verifies again and reads fresh limits. It counts graphemes in the text and optional `spoilerText`, charging the instance's URL allowance for each link in the status. It checks every picture before upload, keeps the supplied alt text and waits for processing. It sends the text unchanged. The method supports `public`, `unlisted` and `private` visibility, plus `sensitive` and `language`.
+
+| Outcome | Meaning |
+| --- | --- |
+| `confirmed` | The instance returned a status ID. Use `id` and `url` to locate it. |
+| `refused` | The request stopped before creation or the server rejected it. Check `code`, `message` and any `httpStatus`. If limits are unavailable, wait and verify again. |
+| `unknown` | The instance may have accepted the status. Check it before trying again. The method makes no automatic retry. |
+
+## Configuration for the adapter and tools
 
 | Option | Secret id | Environment variable | Required | Default |
 | --- | --- | --- | --- | --- |
@@ -61,6 +99,7 @@ Options take precedence over secrets, then environment variables. Option `secret
 | `spoilerText` | string | No | Content warning / spoiler text |
 | `visibility` | string, enum: `public`, `unlisted`, `private`, `direct` | No | Post visibility (default: `public`) |
 | `mediaPath` | string | No | Path to media file to attach |
+| `altText` | string | No | Accessibility description for the attachment |
 | `sensitive` | boolean | No | Mark media as sensitive |
 | `language` | string | No | Language code (e.g. `en`) |
 
@@ -122,7 +161,7 @@ The adapter registers platform `mastodon` and initializes the REST client with a
 
 Posts, replies, boosts, favourites and follows change the configured Mastodon account. Media uploads read local files; the adapter treats media block `url` values as file paths and skips failed uploads. The post tool returns an error when its media upload fails.
 
-Initialization throws if no access token is available after the token-store fallback. Client-dependent calls fail before initialization. Search and trending limits are passed to the SDK; schema descriptions mention defaults and a search maximum, but the service does not supply those numeric defaults or enforce that maximum. Visibility is passed through to the SDK rather than defaulted locally.
+Initialization throws if no access token is available after the token-store fallback. The configured client requires initialization. The per-call methods above work independently. Search and trending limits are passed to the SDK; schema descriptions mention defaults and a search maximum, but the service does not supply those numeric defaults or enforce that maximum. Visibility is passed through to the SDK rather than defaulted locally.
 
 The exported `MastodonService` also supports deleting statuses, reading timelines and server-side scheduled posting through `scheduledAt`; these are not registered tools.
 
