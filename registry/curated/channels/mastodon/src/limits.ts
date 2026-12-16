@@ -86,19 +86,22 @@ export function countMastodonCharacters(
   let links = 0;
   const body = text.replace(/(?<![\p{L}\p{N}_@])https?:\/\/[^\s<>"“”]+/giu, token => {
     // Leave sentence punctuation and unmatched closing parentheses outside the link.
-    let url = token.replace(/[.,!?:;'\]}>…。，！？]+$/u, '');
+    let end = token.length;
     let balance = 0;
-    for (const char of url) {
+    for (const char of token) {
       if (char === '(') balance++;
       if (char === ')') balance--;
     }
-    while (balance < 0 && url.endsWith(')')) {
-      url = url.slice(0, -1);
-      balance++;
+    while (end > 0) {
+      const last = token[end - 1];
+      if (last === ')' && balance < 0) balance++;
+      else if (!".,!?:;']}>…。，！？".includes(last)) break;
+      end--;
     }
+    const url = token.slice(0, end);
     if (!URL.canParse(url) || !new URL(url).hostname.includes('.')) return token;
     links++;
-    return token.slice(url.length);
+    return token.slice(end);
   });
   // Remote mentions count only their local part.
   const local = body.replace(/(?<![\w@])(@[\w]+)@[\w.-]*\.[a-z]{2,}\b/gi, '$1');

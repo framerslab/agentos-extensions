@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { MastodonService, type MastodonInstanceLimits } from '../src/index.js';
+import { countMastodonCharacters, MastodonService, type MastodonInstanceLimits } from '../src/index.js';
 
 /** The answers by method and path, in the snake_case a Mastodon server sends. */
 const ANSWERS = {
@@ -154,6 +154,8 @@ describe('MastodonService on masto', () => {
     });
 
     const text = '🌅 https://example.com/view';
+    expect(countMastodonCharacters(text, limits)).toBe(7);
+    expect(countMastodonCharacters(text, previews[1].limits)).toBe(11);
     const post = (name: string) => ({
       text, pictures: [{
         file: new File([name], 'sky.png', { type: 'image/png' }),
@@ -189,6 +191,13 @@ describe('MastodonService on masto', () => {
     expect(first.requests.slice(7).map(r => r.path)).toEqual(['/api/v1/accounts/verify_credentials', '/api/v2/instance']);
     expect(second.requests).toHaveLength(7);
     expect(seen).toHaveLength(0);
+  });
+
+  it('counts punctuation outside a URL and keeps punctuation inside its path', () => {
+    const limits = { charactersReservedPerUrl: 7 };
+    const run = '!'.repeat(10_000);
+    expect(countMastodonCharacters('https://example.com/a' + run + 'b', limits)).toBe(7);
+    expect(countMastodonCharacters('(https://example.com/a(b))' + run, limits)).toBe(9 + run.length);
   });
 
   it('refuses an incomplete configuration and invalid pictures before any write', async ({ onTestFinished }) => {
