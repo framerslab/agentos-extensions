@@ -38,7 +38,7 @@ export interface SealedCredentialName {
 
 /**
  * What `rotate` did: `rotated` when it sealed the row's value under the current key, `current` when the row was
- * under the current key and stayed as it was, `absent` when nothing is kept under the row key.
+ * under the current key and stayed as it was, `absent` when nothing is kept under the secret's storage key.
  */
 export type SealedCredentialRotation = 'rotated' | 'current' | 'absent';
 
@@ -164,7 +164,9 @@ export class SealedCredentialStore {
   readonly #scope: SealedCredentialScope;
 
   /**
-   * @param values Where the sealed texts live, by row key: a column of the caller's database, for example.
+   * @param values Where the sealed texts live, one per storage key: the JSON text of
+   * `["credential-vault.sealed-credential", tenant, account, provider, secretType, rowKey]`, not the row key alone. A
+   * table keyed by text of any length, for example.
    * @param keys The current key, which seals, and any previous ones, which only open. Each is 32 bytes under an id
    * of 1 to 32 letters, digits, `-` or `_`, and no two share an id. The caller keeps them apart from `values`. The
    * store keeps a copy of each key's bytes. There is no default key: without a current key the store is refused.

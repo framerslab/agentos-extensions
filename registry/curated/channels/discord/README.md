@@ -156,7 +156,7 @@ The check and the post are two requests. A webhook moved to another channel betw
 |---|---|
 | `{ outcome: 'sent', messageId, destination }` | the post's 2xx carries the created message; `messageId` is its `id` |
 | `{ outcome: 'refused', stage: 'input', reason, ... }` | `missing_url`, `invalid_url` or `invalid_content`, before any request |
-| `{ outcome: 'refused', stage: 'check', reason, ... }` | `rejected` (a 4xx; Discord's code 50027 is an invalid webhook token), `rate_limited`, `redirected`, `not_a_webhook`, `destination_changed`, or `unverified` (the check had no answer, or a 5xx); no post was made |
+| `{ outcome: 'refused', stage: 'check', reason, ... }` | `rejected` (a 4xx; Discord's code 50027 is an invalid webhook token), `rate_limited`, `redirected`, `not_a_webhook`, `destination_changed`, or `unverified` (the check had no answer, a 5xx, or a 2xx whose body was cut or over 64 KiB); no post was made |
 | `{ outcome: 'refused', stage: 'post', reason, ... }` | `rejected` (a 4xx other than 429; code 10015 is an unknown webhook), `rate_limited` (a 429) or `redirected` (a 3xx, not followed) |
 | `{ outcome: 'unknown', reason: 'no_answer', status: null, destination }` | the post went out and no status came back: the connection dropped, or the deadline or the caller's `signal` ended the request first |
 | `{ outcome: 'unknown', reason: 'unconfirmed', status, destination }` | a 2xx came back without a whole message: a 204, a body with no `id`, or a body the deadline or the caller's `signal` cut, or over 64 KiB |
