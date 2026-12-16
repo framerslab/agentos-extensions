@@ -31,6 +31,61 @@ const agentos = await AgentOS.create({
 });
 ```
 
+## Sign in or publish with per-call credentials
+
+Use the static methods directly from server code. Each call uses its own session and closes it before returning. Neither method reads the pack configuration or environment. Supply a handle and app password from your credential store. The optional `service` selects a trusted Bluesky server.
+
+```ts
+import { readFile } from 'node:fs/promises';
+import {
+  BlueskyService,
+  type BlueskyConfig,
+  type BlueskyPostInput,
+} from '@framers/agentos-ext-channel-bluesky';
+
+const link = 'https://example.com/skies';
+
+async function publish(appPassword: string, post: BlueskyPostInput) {
+  const credentials: BlueskyConfig = { handle: 'alice.example', appPassword };
+  const result = await BlueskyService.createPostWithCredentials(credentials, post);
+  switch (result.status) {
+    case 'confirmed':
+      return result.url;
+    case 'refused':
+      throw new Error(result.message);
+    case 'unknown':
+      // Store the outcome and check the feed before considering another send.
+      return result;
+  }
+}
+
+const card: BlueskyPostInput = {
+  text: `🌌 A guide to the night sky ${link}`,
+  external: {
+    uri: link,
+    title: 'Night skies',
+    description: 'Find the planets this month.',
+    thumb: { data: await readFile('sky.png'), mimeType: 'image/png' },
+  },
+};
+
+const gallery: BlueskyPostInput = {
+  text: 'An AI-generated map of the night sky',
+  images: [{
+    data: await readFile('map.png'),
+    mimeType: 'image/png',
+    alt: 'AI-generated map showing the planets above the western horizon',
+    aspectRatio: { width: 1200, height: 900 },
+  }],
+};
+```
+
+Call `publish(appPassword, card)` or `publish(appPassword, gallery)` once for the selected post. A card can omit its thumbnail. A gallery accepts up to four images. Combining a card with pictures fails before upload. Include any required disclosure in the text and applicable image descriptions before approval. The service counts the final text, detects its link offsets in UTF-8 bytes and sends it unchanged.
+
+To verify the identity without posting, call `await BlueskyService.checkSignIn(credentials)`. A confirmed sign-in returns the authenticated `handle` and `did`. A confirmed post also returns `uri`, `cid` and `url`. Other outcomes include a `code` and a safe `message`. A refused post was rejected or never submitted. An unknown outcome can mean the server accepted the write but its reply was lost. The method issues at most one create request.
+
+Existing callers can still use `service.createPost(text, options)` after initialization. Its options also accept `external` or `images` as shown above.
+
 ## Configuration
 
 Options take precedence over secrets, then environment variables. `options.secrets` takes precedence over `context.secrets`.
@@ -50,7 +105,7 @@ Options take precedence over secrets, then environment variables. `options.secre
 | `blueskyFeed` | Retrieves the authenticated user's timeline or an author's feed. |
 | `blueskyFollow` | Follows or unfollows a Bluesky user. |
 | `blueskyLike` | Likes or unlikes a Bluesky post. |
-| `blueskyPost` | Creates a Bluesky post with text, images and language tags. |
+| `blueskyPost` | Creates a Bluesky post with text, a link card or pictures, and language tags. |
 | `blueskyReply` | Replies to a post with parent and root thread references. |
 | `blueskyRepost` | Reposts a post or removes a repost. |
 | `blueskySearch` | Searches Bluesky posts or people. |
@@ -89,8 +144,12 @@ Options take precedence over secrets, then environment variables. `options.secre
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `text` | string | Yes | Post text (max 300 graphemes). Mentions (@handle), links, and #hashtags are auto-detected. |
-| `imagePaths` | array of string | No | File paths to images to attach (max 4) |
+| `imagePaths` | array of string | No | Up to four image file paths without metadata |
+| `images` | array of objects | No | Up to four pictures with `path`, `alt` and optional `aspectRatio` containing positive integer `width` and `height` |
+| `external` | object | No | A link card with `uri`, `title`, `description` and optional local `thumbPath` |
 | `langs` | array of string | No | Language tags (e.g. ["en", "ja"]) |
+
+Choose at most one of `external`, `images` and `imagePaths`. The tool uses the initialized service. Keep credentials out of tool arguments.
 
 ### `blueskyReply`
 

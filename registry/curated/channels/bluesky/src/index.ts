@@ -142,8 +142,12 @@ export function createExtensionPack(context: ExtensionContext): ExtensionPack {
 // ---------------------------------------------------------------------------
 
 export { BlueskyService } from './BlueskyService.js';
-export type { BlueskyConfig, PostOptions, PostResult, PostView } from './BlueskyService.js';
+export type {
+  BlueskyBlob, BlueskyConfig, BlueskyExternal, BlueskyFailure, BlueskyIdentity, BlueskyImage,
+  BlueskyPostInput, BlueskyPostOutcome, BlueskySignInResult, PostOptions, PostResult, PostView,
+} from './BlueskyService.js';
 export { BlueskyChannelAdapter } from './BlueskyChannelAdapter.js';
+export type { BlueskyPostArgs } from './tools/post.js';
 export { BlueskyPostTool } from './tools/post.js';
 export { BlueskyReplyTool } from './tools/reply.js';
 export { BlueskyLikeTool } from './tools/like.js';
