@@ -371,7 +371,11 @@ export class MultiChannelPostTool {
     const fit = fitText({ ...parts, omission: '...' }, destination, this.suppliedCounts);
     const omitted = fit.omitted.text || fit.omitted.tags.length ? fit.omitted : undefined;
     const adapted: AdaptedText = { text: fit.text, count: fit.count, limit: fit.limit, unit: fit.unit, omitted };
-    if (sent && !fit.text.trim() && typeof content === 'string' && content.trim()) {
+    if (sent && !fit.fits) {
+      adapted.error =
+        `The ${platform} post counts ${fit.count} ${UNIT_WORDS[fit.unit]} with none of the content, over the limit of ` +
+        `${fit.limit}${destination.spoilerText ? ', as its content warning counts with the text' : ''}.`;
+    } else if (sent && !fit.text.trim() && typeof content === 'string' && content.trim()) {
       const limit = `the ${platform} limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}`;
       adapted.error = fitText(parts, destination, this.suppliedCounts).text.trim()
         ? `The first word of the content fits ${limit} only without the "..." put after it when words are left ` +
@@ -461,7 +465,7 @@ export class MultiChannelPostTool {
    */
   private titleFromContent(platform: string, parts: FitInput, setting: string): string {
     const lemmy = platform === 'lemmy';
-    const oneLine = (text?: string) => text?.replace(/\r?\n/g, ' ');
+    const oneLine = (text?: string) => text?.replace(/\r\n|\r|\n/g, ' ');
     const titleParts = lemmy ? { ...parts, required: oneLine(parts.required), optional: oneLine(parts.optional) } : parts;
     const fit = fitText(titleParts, { network: platform, field: 'title' }, this.suppliedCounts);
     if (!fit.text.trim() && (parts.optional ?? '').trim()) {
