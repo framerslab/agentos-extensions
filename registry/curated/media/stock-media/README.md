@@ -19,7 +19,7 @@ export STOCK_API_KEY=your-key
 
 | Setting | Secret | Option | Notes |
 |---|---|---|---|
-| `STOCK_API_URL` | `stock.apiUrl` | `apiUrl` | The API's base address. It has no default. It is `https`, or `http` on this machine, with no name, password or query in it |
+| `STOCK_API_URL` | `stock.apiUrl` | `apiUrl` | The API's base address. It has no default. It is `https`, or `http` on this machine, with no name, password, query or fragment in it, not even an empty `?` or `#` |
 | `STOCK_API_KEY` | `stock.apiKey` | `apiKey` | Sent in the `X-API-Key` header, from the server alone. Never put it in a browser |
 
 An option wins over a secret, and a secret over the environment. Options go in the pack's manifest entry, and secrets in the manager's `secrets`. Without both settings the tools are there and answer that they are not configured, naming the one that is missing.
@@ -128,9 +128,9 @@ A failure is `{ success: false, error, details }`, and never an empty list. `det
 | `code` | Meaning | What waits |
 |---|---|---|
 | `NOT_CONFIGURED` | A setting is missing, or the address is not one to send a key to | Nothing is sent |
-| `INCOMPLETE` | A source gave no answer and the others had nothing. The error names it with its reason, such as `limited`, `budget` or `timeout` | That question, until `retryAt`, when every source that failed gave a time. Else nothing |
+| `INCOMPLETE` | A source gave no answer and the others had nothing. The error names it with its reason, such as `limited`, `budget` or `timeout` | That question, until `retryAt`, when every source that failed gave a time. Else nothing, unless another read's wait holds the question, whose time `retryAt` then names |
 | `SOURCES_UNAVAILABLE` | No source answered | That question, until `retryAt` |
-| `TOO_MANY_REQUESTS` | The key has asked too often | Every read, until `retryAt` |
+| `TOO_MANY_REQUESTS` | The key has asked too often | Every read, until `retryAt`. A `Retry-After` of 0 holds nothing |
 | `KEY_REQUIRED` | The API refused the key | Every read, for a minute |
 | `NO_ANSWER` | No connection, no answer in ten seconds, or an answer that is not the API's | Every read, until its `Retry-After`, else for a minute |
 | `INVALID_REQUEST` | The API refused an argument. The error names it | Nothing |
@@ -169,7 +169,7 @@ try {
 }
 ```
 
-A caller that shows every item with its credit beside it passes `besideOnly: true`: items whose credit goes in the credits of a programme are then left out and counted in the `note`, and a partial page left with nothing fails as `INCOMPLETE`. `@framers/agentos-ext-image-search` uses the client this way for its `stock` provider.
+A caller that shows every item with its credit beside it passes `besideOnly: true`: items whose credit goes in the credits of a programme are then left out and counted in the `note`, and a partial page left with nothing fails as `INCOMPLETE`. The wait that failure starts holds only the searches that pass `besideOnly`, since one that keeps those items has something to show. `@framers/agentos-ext-image-search` uses the client this way for its `stock` provider.
 
 ## License
 

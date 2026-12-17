@@ -2,6 +2,7 @@
  * The pack's two tools as a host runs them: built by `createExtensionPack`, calling a real HTTP server that replays
  * answers in the API's shape. Only the clock is faked, to step past a wait.
  */
+import { existsSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ExtensionManager, type ITool } from '@framers/agentos';
@@ -53,9 +54,14 @@ function tools(url?: string, key: string | undefined = `key-${++keys}`) {
   };
 }
 
-/** The built pack's tools, loaded by an extension manager that holds these secrets. CI builds before it tests. */
+/**
+ * The built pack's tools, loaded by an extension manager that holds these secrets. CI builds every pack before it tests,
+ * and CONTRIBUTING.md builds a pack before its tests.
+ */
 async function managed(secrets: Record<string, string>) {
-  const module = new URL('../dist/index.js', import.meta.url).href;
+  const built = new URL('../dist/index.js', import.meta.url);
+  if (!existsSync(built)) throw new Error('dist/index.js is missing: build the pack (pnpm run build) before this test');
+  const module = built.href;
   const extensions = new ExtensionManager({ secrets, manifest: { packs: [{ module }] } });
   await extensions.loadManifest();
   return async (name: string, args: Record<string, unknown>) =>

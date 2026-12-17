@@ -120,7 +120,8 @@ function baseOf(address: string): string | undefined {
   if (!URL.canParse(address)) return undefined;
   const url = new URL(address);
   const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.search || url.hash) return undefined;
+  // An empty query or fragment is no `search` or `hash`, but its mark stays in the address, and a route would follow it.
+  if ((url.protocol !== 'https:' && !local) || url.username || url.password || /[?#]/.test(url.href)) return undefined;
   return url.href.replace(/\/+$/, '');
 }
 
@@ -159,10 +160,10 @@ function timeOf(value: number | string | undefined, now: number): number | undef
   return time > now ? time : undefined;
 }
 
-/** When to ask again: the time in the answer, else the one in its header, else in a minute. */
+/** When to ask again: the time in the answer, else the one in its header, else in a minute. A header of 0 is now. */
 function retryTime(error: Record<string, unknown>, header: string | null, now: number): number {
   const asked = header && /^\d+$/.test(header) ? now + Number(header) * 1000 : header ?? undefined;
-  return timeOf(textOf(error.retryAt), now) ?? timeOf(asked, now) ?? now + MINUTE;
+  return timeOf(textOf(error.retryAt), now) ?? timeOf(asked, now) ?? (asked === now ? now : now + MINUTE);
 }
 
 /** A time before which a read is answered with the same failure and not sent. */
@@ -207,7 +208,9 @@ export class StockClient {
       if (value !== undefined && value !== null) params.set(name, String(value));
     }
     const path = `/search?${params}`;
-    const data = await this.read(path);
+    // A wait that comes of leaving items out holds only the searches that leave them out.
+    const questions = besideOnly ? [path, `${path} besideOnly`] : [path];
+    const data = await this.read(path, questions);
     if (data.kind !== kind || !Array.isArray(data.items)) throw new StockError('BAD_ANSWER', 'The stock API gave an answer that cannot be read.');
 
     const now = Date.now();
@@ -229,9 +232,12 @@ export class StockClient {
       const times = sources.filter(({ state }) => state === 'failed').map(({ retryAt }) => timeOf(retryAt, now) ?? 0);
       const until = Math.min(...times);
       const message = `The search did not finish.${failed}`;
-      // A source that gave no time, such as one that was slow, may answer at once.
-      if (!times.length || !until) throw new StockError('INCOMPLETE', message, undefined, sources);
-      throw this.wait(path, 'question', 'INCOMPLETE', message, until, sources);
+      // Had it kept the items it left out, the page would not have been empty.
+      if (times.length && until) throw this.wait(questions[programme ? 1 : 0], questions, 'INCOMPLETE', message, until, sources);
+      // A source that gave no time, such as one that was slow, may answer at once, unless a wait another read was
+      // given meanwhile holds the question.
+      const retryAt = this.holding(questions)?.error.retryAt;
+      throw new StockError('INCOMPLETE', retryAt ? `${message} Ask again after ${retryAt}.` : message, retryAt, sources);
     }
 
     const note = [
@@ -273,8 +279,14 @@ export class StockClient {
     return { item, notices: noticesOf(data.notices), state: textOf(data.state) ?? 'fresh' };
   }
 
-  /** Sends one read, unless the API has asked for a wait that is not over, and gives the answer's data. */
-  private async read(path: string): Promise<Record<string, unknown>> {
+  /**
+   * Sends one read, unless the API has asked for a wait that is not over, and gives the answer's data.
+   *
+   * @param path The route and its query.
+   * @param questions The questions whose waits hold this read: the path, and for a search that leaves items out, that
+   * search's own.
+   */
+  private async read(path: string, questions = [path]): Promise<Record<string, unknown>> {
     const { url, key } = this.settings;
     if (!url || !key) {
       const missing = [!url && 'STOCK_API_URL', !key && 'STOCK_API_KEY'].filter(Boolean).join(' and ');
@@ -282,14 +294,9 @@ export class StockClient {
     }
     const base = baseOf(url);
     if (!base) {
-      throw new StockError('NOT_CONFIGURED', 'STOCK_API_URL must be an https address with no name, password or query in it.');
+      throw new StockError('NOT_CONFIGURED', 'STOCK_API_URL must be an https address with no name, password, query or fragment in it.');
     }
-    // Of the waits that hold this read, the one that ends last, since its time is the one that frees it.
-    const now = Date.now();
-    let holding: Wait | undefined;
-    for (const wait of [this.every, this.waits.get(path)]) {
-      if (wait && wait.until > now) holding = longer(holding, wait);
-    }
+    const holding = this.holding(questions);
     if (holding) throw holding.error;
 
     let response: Response;
@@ -302,7 +309,7 @@ export class StockClient {
       });
     } catch {
       // The cause can quote the request, key included, so it goes no further.
-      throw this.wait(path, 'key', 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
+      throw this.wait(undefined, questions, 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
     }
     // A gateway's page is no JSON, and its Retry-After counts all the same.
     const body: unknown = await response.json().catch(() => undefined);
@@ -313,9 +320,9 @@ export class StockClient {
     const code = textOf(error.code);
     const { status } = response;
     const until = retryTime(error, response.headers.get('Retry-After'), Date.now());
-    if (!code || response.ok) throw this.wait(path, 'key', 'NO_ANSWER', 'The stock API did not answer.', until);
-    if (status === 401 || status === 403) throw this.wait(path, 'key', code, 'The stock API refused the key in STOCK_API_KEY.', until);
-    if (status === 429) throw this.wait(path, 'key', code, 'The stock API has had too many requests with this key.', until);
+    if (!code || response.ok) throw this.wait(undefined, questions, 'NO_ANSWER', 'The stock API did not answer.', until);
+    if (status === 401 || status === 403) throw this.wait(undefined, questions, code, 'The stock API refused the key in STOCK_API_KEY.', until);
+    if (status === 429) throw this.wait(undefined, questions, code, 'The stock API has had too many requests with this key.', until);
     if (status === 404) {
       throw new StockError(code, code === 'ITEM_NOT_FOUND' ? 'The stock API has no such item.' : 'STOCK_API_URL is not the base address of a stock API.');
     }
@@ -324,31 +331,40 @@ export class StockClient {
       throw new StockError(code, `The stock API refused the request${field ? ` for its ${field}` : ''}.`);
     }
     const sources = reportsOf(error.sources);
-    throw this.wait(path, 'question', code, `The stock API could not answer.${silent(sources)}`, until, sources);
+    throw this.wait(path, questions, code, `The stock API could not answer.${silent(sources)}`, until, sources);
+  }
+
+  /** Of the waits that hold a read of these questions, the one that ends last, since its time is the one that frees it. */
+  private holding(questions: string[]): Wait | undefined {
+    const now = Date.now();
+    let held: Wait | undefined;
+    for (const wait of [this.every, ...questions.map(question => this.waits.get(question))]) {
+      if (wait && wait.until > now) held = longer(held, wait);
+    }
+    return held;
   }
 
   /**
-   * Holds the question a read asked, or every read with the key, and gives the failure to answer that read with until
-   * then. That is the failure of the wait on it that ends last, the question's own or the key's, so the time it names
-   * is the one the client keeps to.
+   * Holds one question, or every read with the key when none is given, and gives the failure to answer a read of these
+   * questions with until then. That is the failure of the wait on them that ends last, since another read of the same
+   * question may have been told to wait longer while this one was on its way, so the time it names is the one the
+   * client keeps to. A time that has come holds nothing.
    */
   private wait(
-    path: string, holds: 'question' | 'key', code: string, message: string, until: number, sources?: StockSourceReport[],
+    question: string | undefined, questions: string[], code: string, message: string, until: number, sources?: StockSourceReport[],
   ): StockError {
     const retryAt = new Date(until).toISOString();
     const error = new StockError(code, `${message} Ask again after ${retryAt}.`, retryAt, sources);
-    if (holds === 'key') {
+    if (question === undefined) {
       this.every = longer(this.every, { until, error });
-      // Another read of the same question may have been told to wait longer while this one was on its way.
-      return longer(this.waits.get(path), this.every).error;
+    } else {
+      this.waits.set(question, longer(this.waits.get(question), { until, error }));
+      if (this.waits.size > MOST_WAITS) {
+        const [[soonest]] = [...this.waits].sort(([, a], [, b]) => a.until - b.until);
+        this.waits.delete(soonest);
+      }
     }
-    const held = longer(this.waits.get(path), { until, error });
-    this.waits.set(path, held);
-    if (this.waits.size > MOST_WAITS) {
-      const [[soonest]] = [...this.waits].sort(([, a], [, b]) => a.until - b.until);
-      this.waits.delete(soonest);
-    }
-    return longer(this.every, held).error;
+    return (this.holding(questions) ?? { error }).error;
   }
 }
 
