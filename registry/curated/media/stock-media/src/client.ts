@@ -1,0 +1,320 @@
+/**
+ * @file client.ts
+ * @description The client for a stock media API: one request a read, answers checked before they are passed on, and no
+ * request while the API has asked for a wait. It asks that API alone, and never a photo library.
+ *
+ * @module @framers/agentos-ext-stock-media/client
+ */
+
+import { httpsOf, isRecord, readItem, textOf, type StockItem, type StockKind, type StockLink } from './item.js';
+
+const MINUTE = 60_000;
+/** The longest wait an API's answer can ask for. A time beyond it is read as no time at all. */
+const LONGEST_WAIT = 31 * 24 * 60 * MINUTE;
+const TIMEOUT = 10_000;
+const MOST_WAITS = 200;
+/** The entry of the waits that holds every read. A read's own entry is its path, which starts with a slash. */
+const EVERY_READ = '';
+
+/** Where the API is and the key it takes. Neither has a default. */
+export interface StockSettings {
+  url?: string;
+  key?: string;
+}
+
+/** A source's name and the words and link to show beside results from it. */
+export interface StockNotice extends StockLink {
+  source: string;
+}
+
+/** How one source answered. */
+export interface StockSourceReport {
+  id: string;
+  /** `fresh` or `stale` when it answered, `failed` or `off` when it did not. */
+  state: string;
+  /** Why it did not, or why its answer is an older one, such as `limited`, `budget` or `timeout`. */
+  reason?: string;
+  /** When the source is asked again. */
+  retryAt?: string;
+}
+
+/** A search. */
+export interface StockQuery {
+  query: string;
+  kind?: StockKind;
+  orientation?: 'landscape' | 'portrait' | 'square';
+  size?: 'small' | 'medium' | 'large';
+  minSeconds?: number;
+  maxSeconds?: number;
+  /** The sources to search, by the API's names. All of its usual ones when left out. */
+  sources?: string[];
+  /** The rows of each source on a page. */
+  perSource?: 5 | 10 | 20 | 40;
+  page?: number;
+}
+
+/** One page of a search. */
+export interface StockPage {
+  query: string;
+  kind: StockKind;
+  page: number;
+  /** There once a source has more. */
+  nextPage?: number;
+  /** True only when every source answered and every row could be read. */
+  complete: boolean;
+  items: StockItem[];
+  /** Words to show beside the results. */
+  notices: StockNotice[];
+  sources: StockSourceReport[];
+  /** What to know of a page that is empty, partial or shorter than the answer. */
+  note?: string;
+}
+
+/** Which item to read. */
+export interface StockItemRef {
+  source: string;
+  kind: StockKind;
+  id: string;
+}
+
+/** One item as it was read. */
+export interface StockItemAnswer {
+  item: StockItem;
+  notices: StockNotice[];
+  /** `fresh`, or `stale` for an older answer. */
+  state: string;
+}
+
+/** A read with no answer to give. Its message names no address and no key, so it can be shown and logged. */
+export class StockError extends Error {
+  /**
+   * @param code The API's own code, or one of `NOT_CONFIGURED`, `NO_ANSWER`, `BAD_ANSWER`, `INCOMPLETE` and
+   * `NEEDS_SAVED_COPY`.
+   * @param message What happened, in words for the agent.
+   * @param retryAt When to ask again.
+   * @param sources How each source answered, when the API said.
+   */
+  constructor(readonly code: string, message: string, readonly retryAt?: string, readonly sources: StockSourceReport[] = []) {
+    super(message);
+    this.name = 'StockError';
+  }
+}
+
+/**
+ * A failed read as a tool's result. Anything but a {@link StockError} is named by its class alone, since its message
+ * could quote the request.
+ *
+ * @param what What failed, in the tool's words.
+ * @param error What was thrown.
+ */
+export function failureOf(what: string, error: unknown): { success: false; error: string; details?: Record<string, unknown> } {
+  if (!(error instanceof StockError)) return { success: false, error: `${what}: ${error instanceof Error ? error.name : 'unknown error'}.` };
+  const { code, message, retryAt, sources } = error;
+  return { success: false, error: `${what}: ${message}`, details: { code, ...(retryAt && { retryAt }), sources } };
+}
+
+/** The API's base with no slash at its end, or nothing for an address the key must not go to. */
+function baseOf(address: string): string | undefined {
+  if (!URL.canParse(address)) return undefined;
+  const url = new URL(address);
+  const local = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.search || url.hash) return undefined;
+  return url.href.replace(/\/+$/, '');
+}
+
+function listOf(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function reportsOf(value: unknown): StockSourceReport[] {
+  return listOf(value).flatMap(row => {
+    const id = textOf(row.id);
+    const reason = textOf(row.reason);
+    const retryAt = textOf(row.retryAt);
+    return id ? [{ id, state: textOf(row.state) ?? 'failed', ...(reason && { reason }), ...(retryAt && { retryAt }) }] : [];
+  });
+}
+
+function noticesOf(value: unknown): StockNotice[] {
+  return listOf(value).flatMap(row => {
+    const source = textOf(row.source);
+    const text = textOf(row.text);
+    const url = httpsOf(row.url);
+    return source && text && url ? [{ source, text, url }] : [];
+  });
+}
+
+/** Names the sources that gave no answer, with their reasons, as a sentence that starts with a space. */
+function silent(sources: StockSourceReport[]): string {
+  const names = sources.filter(({ state }) => state !== 'fresh' && state !== 'stale').map(({ id, state, reason, retryAt }) =>
+    `${id} (${reason ?? state}${retryAt ? `, again after ${retryAt}` : ''})`);
+  return names.length ? ` No answer from: ${names.join(', ')}.` : '';
+}
+
+/** When to ask again: the time in the answer, else the one in its header, else in a minute. */
+function retryTime(error: Record<string, unknown>, header: string | null, now: number): number {
+  const times = [Date.parse(textOf(error.retryAt) ?? ''), /^\d+$/.test(header ?? '') ? now + Number(header) * 1000 : Date.parse(header ?? '')];
+  return times.find(time => time > now && time <= now + LONGEST_WAIT) ?? now + MINUTE;
+}
+
+/** Reads a stock media API. Every failure is a {@link StockError}, and never an empty page. */
+export class StockClient {
+  /** True once both the address and the key are set, whether or not they are right. */
+  readonly configured: boolean;
+  private readonly waits = new Map<string, { until: number; error: StockError }>();
+
+  /** @param settings The API's address and key. */
+  constructor(private readonly settings: StockSettings) {
+    this.configured = Boolean(settings.url && settings.key);
+  }
+
+  /**
+   * Searches the API's sources.
+   *
+   * @param ask The words and the filters.
+   * @returns A page of items that may be shown as they are. An empty one means nothing matched, unless its `note` says
+   * that items were left out.
+   * @throws StockError when the search failed, also when a source gave no answer and the others had nothing.
+   */
+  async search(ask: StockQuery): Promise<StockPage> {
+    const { kind = 'photo', page = 1, perSource = 5, sources: wanted, orientation, size, minSeconds, maxSeconds } = ask;
+    const query = String(ask.query ?? '').trim();
+    const filters = { q: query, kind, orientation, size, minSeconds, maxSeconds, sources: wanted?.join(',') || undefined, perSource, page };
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== null) params.set(name, String(value));
+    }
+    const data = await this.read(`/search?${params}`);
+    if (data.kind !== kind || !Array.isArray(data.items)) throw new StockError('BAD_ANSWER', 'The stock API gave an answer that cannot be read.');
+
+    const now = Date.now();
+    const sources = reportsOf(data.sources);
+    const items: StockItem[] = [];
+    let unsaved = 0;
+    let unread = 0;
+    for (const row of data.items) {
+      const item = readItem(row, now);
+      if (item?.kind === kind) items.push(item);
+      else if (isRecord(row) && row.mustSave === true) unsaved++;
+      else unread++;
+    }
+    const complete = data.complete === true && !unread;
+    const failed = `${silent(sources)}${unread ? ` ${unread} of the items could not be read.` : ''}`;
+    if (!items.length && !complete) {
+      throw new StockError('INCOMPLETE', `The search did not finish.${failed}`, undefined, sources);
+    }
+
+    const note = [
+      !items.length && !unsaved && 'Nothing matched.',
+      unsaved && `${unsaved} left out: they may only be shown from a saved copy.`,
+      !complete && `This list is partial.${failed}`,
+    ].filter(Boolean).join(' ');
+    return {
+      query, kind, page,
+      ...(listOf(data.sources).some(source => source.nextPage) && { nextPage: page + 1 }),
+      complete, items, notices: noticesOf(data.notices), sources,
+      ...(note && { note }),
+    };
+  }
+
+  /**
+   * Reads one item.
+   *
+   * @param ref The item's source, kind and id.
+   * @returns The item, which may be shown as it is.
+   * @throws StockError when the API has no such item, gives another, or gave no answer, and when the item may only be
+   * shown from a saved copy.
+   */
+  async item({ source, kind, id }: StockItemRef): Promise<StockItemAnswer> {
+    const parts = [source, kind, id];
+    // A dot segment survives encoding, and fetch would resolve it to another address of the API.
+    if (parts.some(part => !textOf(part) || part === '.' || part === '..')) {
+      throw new StockError('INVALID_REQUEST', 'An item is read by its source, kind and id.');
+    }
+    const data = await this.read(`/items/${parts.map(encodeURIComponent).join('/')}`);
+    if (isRecord(data.item) && data.item.mustSave === true) {
+      throw new StockError('NEEDS_SAVED_COPY', 'This item may only be shown from a saved copy, and this extension saves none.');
+    }
+    const item = readItem(data.item, Date.now());
+    if (!item || item.source !== source || item.kind !== kind || item.id !== id) {
+      throw new StockError('BAD_ANSWER', 'The stock API gave an answer that cannot be read.');
+    }
+    return { item, notices: noticesOf(data.notices), state: textOf(data.state) ?? 'fresh' };
+  }
+
+  /** Sends one read, unless the API has asked for a wait that is not over, and gives the answer's data. */
+  private async read(path: string): Promise<Record<string, unknown>> {
+    const { url, key } = this.settings;
+    if (!url || !key) {
+      const missing = [!url && 'STOCK_API_URL', !key && 'STOCK_API_KEY'].filter(Boolean).join(' and ');
+      throw new StockError('NOT_CONFIGURED', `The stock API is not configured: set ${missing}.`);
+    }
+    const base = baseOf(url);
+    if (!base) {
+      throw new StockError('NOT_CONFIGURED', 'STOCK_API_URL must be an https address with no name, password or query in it.');
+    }
+    for (const wait of [this.waits.get(EVERY_READ), this.waits.get(path)]) {
+      if (wait && wait.until > Date.now()) throw wait.error;
+    }
+
+    let response: Response;
+    let body: unknown;
+    try {
+      // A redirect would carry the key to another address.
+      response = await fetch(base + path, {
+        headers: { 'X-API-Key': key, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(TIMEOUT),
+      });
+      body = await response.json();
+    } catch {
+      // The cause can quote the request, key included, so it goes no further.
+      throw this.wait(EVERY_READ, 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
+    }
+    const answer = isRecord(body) ? body : {};
+    if (response.ok && answer.success === true && isRecord(answer.data)) return answer.data;
+
+    const error = isRecord(answer.error) ? answer.error : {};
+    const code = textOf(error.code);
+    const { status } = response;
+    const until = retryTime(error, response.headers.get('Retry-After'), Date.now());
+    if (!code || response.ok) throw this.wait(EVERY_READ, 'NO_ANSWER', 'The stock API did not answer.', until);
+    if (status === 401 || status === 403) throw this.wait(EVERY_READ, code, 'The stock API refused the key in STOCK_API_KEY.', until);
+    if (status === 429) throw this.wait(EVERY_READ, code, 'The stock API has had too many requests with this key.', until);
+    if (status === 404) {
+      throw new StockError(code, code === 'ITEM_NOT_FOUND' ? 'The stock API has no such item.' : 'STOCK_API_URL is not the base address of a stock API.');
+    }
+    if (status < 500) {
+      const field = textOf(error.field);
+      throw new StockError(code, `The stock API refused the request${field ? ` for its ${field}` : ''}.`);
+    }
+    const sources = reportsOf(error.sources);
+    throw this.wait(path, code, `The stock API could not answer.${silent(sources)}`, until, sources);
+  }
+
+  /** Holds a read, or every read, until a time, and gives the failure to answer with until then. */
+  private wait(path: string, code: string, message: string, until: number, sources?: StockSourceReport[]): StockError {
+    const retryAt = new Date(until).toISOString();
+    const error = new StockError(code, `${message} Ask again after ${retryAt}.`, retryAt, sources);
+    const [oldest] = this.waits.keys();
+    if (this.waits.size >= MOST_WAITS) this.waits.delete(oldest);
+    this.waits.set(path, { until, error });
+    return error;
+  }
+}
+
+const clients = new Map<string, StockClient>();
+
+/**
+ * The client for an API and key, one for the whole process. A host builds a pack for each agent it runs, and a wait
+ * the API asked one of them for holds for them all.
+ *
+ * @param settings The API's address and key.
+ */
+export function stockClient({ url, key }: StockSettings): StockClient {
+  const settings = { url: url?.trim(), key: key?.trim() };
+  const id = JSON.stringify([settings.url, settings.key]);
+  const client = clients.get(id) ?? new StockClient(settings);
+  clients.set(id, client);
+  return client;
+}

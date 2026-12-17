@@ -1,0 +1,176 @@
+# Stock Media Extension for AgentOS
+
+Two tools that find licensed stock photos and video clips through a stock media API. Every result carries its files, the credit to show, its licence, and schema.org fields for the page that shows it.
+
+The API is one you name. The pack holds no address, no key and no photo library's client of its own: it asks `STOCK_API_URL` and nothing else.
+
+## Install
+
+```bash
+npm install @framers/agentos-ext-stock-media
+```
+
+## Configure
+
+```bash
+STOCK_API_URL=https://stock.example.com/v1
+STOCK_API_KEY=your-key
+```
+
+| Setting | Secret | Option | Notes |
+|---|---|---|---|
+| `STOCK_API_URL` | `stock.apiUrl` | `apiUrl` | The API's base address. It has no default. It is `https`, or `http` on this machine, with no name, password or query in it |
+| `STOCK_API_KEY` | `stock.apiKey` | `apiKey` | Sent in the `X-API-Key` header, from the server alone. Never put it in a browser |
+
+An option wins over a secret, and a secret over the environment. Without both settings the tools are there and answer that they are not configured, naming the one that is missing.
+
+```typescript
+import { ExtensionManager } from '@framers/agentos';
+import { createExtensionPack } from '@framers/agentos-ext-stock-media';
+
+const extensions = new ExtensionManager();
+await extensions.loadManifest({
+  packs: [{ factory: async () => createExtensionPack({ options: {} }) }],
+});
+```
+
+## `stock_search`
+
+Finds photos or clips by words.
+
+| Argument | Values |
+|---|---|
+| `query` | 1 to 100 characters. Required |
+| `kind` | `photo` (the default) or `video` |
+| `orientation` | `landscape`, `portrait` or `square` |
+| `size` | The shorter side of the largest file: `small` is 720 pixels or more, `medium` 1080, `large` 2160 |
+| `minSeconds`, `maxSeconds` | The length of a clip |
+| `sources` | The sources to search, by the API's names, such as `pexels`. All of them when left out |
+| `perSource` | 5 (the default), 10, 20 or 40 items of each source |
+| `page` | From 1 |
+
+```jsonc
+{
+  "query": "rain",
+  "kind": "photo",
+  "page": 1,
+  "nextPage": 2,          // there once a source has more
+  "complete": true,       // every source answered
+  "items": [ /* below */ ],
+  "notices": [{ "source": "pexels", "text": "Photos and videos provided by Pexels", "url": "https://www.pexels.com" }],
+  "sources": [{ "id": "pexels", "state": "fresh" }]
+}
+```
+
+A `note` says in words what to know of a page that is empty, partial or shorter than the API's answer.
+
+## `stock_item`
+
+Reads one item again by the `source`, `kind` and `id` a search gave. The output is `{ item, notices, state }`, where `state` is `fresh`, or `stale` for an older answer.
+
+## An item
+
+```jsonc
+{
+  "id": "101",
+  "source": "pexels",
+  "kind": "photo",
+  "title": "Rain on a city street",
+  "page": "https://www.pexels.com/photo/rain-101/",
+  "maker": { "name": "Ana Example", "url": "https://www.pexels.com/@ana-example" },
+  "width": 4000,
+  "height": 2252,
+  "sizes": [{ "url": "https://images.pexels.com/photos/101/full.jpeg", "width": 4000, "height": 2252, "mime": "image/jpeg" }],
+  "credit": { "text": "Photo by Ana Example on Pexels", "url": "https://www.pexels.com/photo/rain-101/" },
+  "licence": { "id": "pexels-license", "name": "Pexels License", "url": "https://www.pexels.com/license/" },
+  "seo": {
+    "alt": "Rain on a city street",
+    "jsonLd": {
+      "@context": "https://schema.org",
+      "@type": "ImageObject",
+      "name": "Rain on a city street",
+      "contentUrl": "https://images.pexels.com/photos/101/full.jpeg",
+      "license": "https://www.pexels.com/license/",
+      "acquireLicensePage": "https://www.pexels.com/photo/rain-101/",
+      "creditText": "Photo by Ana Example on Pexels",
+      "creator": { "@type": "Person", "name": "Ana Example", "url": "https://www.pexels.com/@ana-example" }
+    }
+  }
+}
+```
+
+`sizes` runs from the smallest file to the largest. A clip also has `seconds`, and its `jsonLd` is a `VideoObject`. `preview`, `use` and `addressesExpireAt` are there when the API gives them. `use` says whether the licence asks for the credit, where it goes, and whether the file may only be shown from its own address.
+
+### Showing an item
+
+- Show `credit.text`, linked to `credit.url`, beside the item. For an item used inside a video, put it in the written credits and never on the picture.
+- Show the `notices` beside the results.
+- Show whatever else `credit` holds, such as disclaimers or the credits of works the item is made from.
+- Write `seo.alt` as the picture's alternative text and `seo.jsonLd` as a JSON-LD script, on a page search engines can read. The fields are those of [Google's image licence metadata](https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata).
+
+Both `seo` fields hold plain values, and a title can hold any characters. Let the page's template escape `alt`, and write the script so that no `<` can end it:
+
+```typescript
+const jsonLd = { ...item.seo.jsonLd, contentUrl: shown.url }; // the address of the file the page shows
+const script = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+// <script type="application/ld+json">${script}</script>
+```
+
+### What is left out
+
+- An item the API marks `mustSave`, which may only be shown from a saved copy. The pack saves none, and the `note` counts them.
+- A row with no readable file, credit, licence or page, and one whose addresses or rights have run out. The page then has `complete: false`.
+
+## When a search fails
+
+A failure is `{ success: false, error, details }`, and never an empty list. `details` has a `code`, a `retryAt` when the API or the pack gives a time, and the `sources` with how each one answered.
+
+| `code` | Meaning | What waits |
+|---|---|---|
+| `NOT_CONFIGURED` | A setting is missing, or the address is not one to send a key to | Nothing is sent |
+| `INCOMPLETE` | A source gave no answer and the others had nothing. The error names it with its reason, such as `limited`, `budget` or `timeout` | Nothing |
+| `SOURCES_UNAVAILABLE` | No source answered | That question, until `retryAt` |
+| `TOO_MANY_REQUESTS` | The key has asked too often | Every read, until `retryAt` |
+| `KEY_REQUIRED` | The API refused the key | Every read, for a minute |
+| `NO_ANSWER` | No connection, no answer in ten seconds, or an answer that is not the API's | Every read, for a minute |
+| `INVALID_REQUEST` | The API refused an argument. The error names it | Nothing |
+| `ITEM_NOT_FOUND`, `NEEDS_SAVED_COPY`, `BAD_ANSWER` | No such item; one that needs a saved copy; another item, or one that cannot be read | Nothing |
+
+A read that waits is answered with the same failure and sends nothing. All packs in a process with the same address and key share the wait. The pack never goes round a limit: it asks no photo library directly, whatever the API answers.
+
+## The API it calls
+
+The pack works with any server that answers these two routes under its base address, with the key in `X-API-Key`:
+
+| Route | Answer's `data` |
+|---|---|
+| `GET /search?q&kind&orientation&size&minSeconds&maxSeconds&sources&perSource&page` | `{ kind, page, complete, sources, notices, items }` |
+| `GET /items/:source/:kind/:id` | `{ state, item, notices }` |
+
+An answer is `{ "success": true, "data": … }` or `{ "success": false, "error": { "code", "field", "retryAt", "sources" } }`, with `Retry-After` on a 429 or 503.
+
+- A source in `sources` is `{ id, state, reason, retryAt, nextPage }`. Its `state` is `fresh`, `stale`, `failed` or `off`.
+- A notice is `{ source, text, url }`.
+- An item has the fields shown above except `seo`, which the pack writes, and `mustSave`, which is `false` for an item that may be shown as it is. `addressesExpireAt`, `rightsExpireAt`, `origin` (`{ id, name, type }`, the catalogue an item comes from) and `credit.copyright` are read when present. A file with `role: "preview"` is a sample and is not given.
+- Every address is `https`.
+
+## From code
+
+The client is exported, for a host or another pack that searches without an agent:
+
+```typescript
+import { stockClient, StockError } from '@framers/agentos-ext-stock-media';
+
+const stock = stockClient({ url: process.env.STOCK_API_URL, key: process.env.STOCK_API_KEY });
+try {
+  const { items, note } = await stock.search({ query: 'rain', kind: 'video', maxSeconds: 20 });
+} catch (error) {
+  if (error instanceof StockError) console.error(error.code, error.message, error.retryAt);
+}
+```
+
+`@framers/agentos-ext-image-search` uses it for its `stock` provider.
+
+## License
+
+Apache-2.0
