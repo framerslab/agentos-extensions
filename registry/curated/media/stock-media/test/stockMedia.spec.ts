@@ -142,6 +142,14 @@ it("tells the agent to put each credit where the item's terms of use say, a prog
   }
 });
 
+it('tells the agent of each tool to show the notices that come with what it gives', () => {
+  // stock_item gives notices as stock_search does, and Pexels and Pixabay ask for a link to them wherever their results
+  // are shown.
+  for (const { payload } of createExtensionPack({ options: {} } as never).descriptors) {
+    expect((payload as ITool).description).toContain('Show the notices');
+  }
+});
+
 describe('stock_search', () => {
   it('asks the API with the key in a header and gives each item its files, credit, licence and schema.org fields', async () => {
     const api = await serve(page([photo, catalogued]));
