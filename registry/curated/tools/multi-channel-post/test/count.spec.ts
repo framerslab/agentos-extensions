@@ -88,7 +88,10 @@ describe('each destination at, one under and one over its limit', () => {
 
 describe('countText', () => {
   it('counts a joined family emoji in each destination unit', () => {
-    expect(countText(FAMILY, { network: 'bluesky' })).toEqual({ count: 1, limit: 300, unit: 'graphemes' });
+    // Nine letters and the emoji: 10 of 300 graphemes is closer to its limit than 34 of 3,000 bytes.
+    expect(countText(`${'a'.repeat(9)}${FAMILY}`, { network: 'bluesky' })).toEqual({ count: 10, limit: 300, unit: 'graphemes' });
+    // The emoji alone: 25 of 3,000 bytes is closer to its limit than 1 of 300 graphemes.
+    expect(countText(FAMILY, { network: 'bluesky' })).toEqual({ count: 25, limit: 3000, unit: 'utf8-bytes' });
     expect(countText(FAMILY, { network: 'farcaster' })).toEqual({ count: 25, limit: 320, unit: 'utf8-bytes' });
     expect(countText(FAMILY, { network: 'threads' })).toEqual({ count: 25, limit: 500, unit: 'threads-characters' });
     expect(countText(FAMILY, { network: 'pinterest' }).count).toBe(7);
