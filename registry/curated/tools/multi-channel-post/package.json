@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --passWithNoTests && tsc --noEmit -p test/tsconfig.json",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",
+    "@framers/agentos-ext-channel-mastodon": "workspace:^",
     "@types/node": "^20.12.12",
     "@vitest/coverage-v8": "^5.1.0",
     "rimraf": "^6.1.3",

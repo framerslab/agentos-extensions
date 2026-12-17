@@ -8,11 +8,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { countMastodonCharacters } from '@framers/agentos-ext-channel-mastodon';
 import {
   MultiChannelPostTool,
   type ToolExecutorFn,
   type MultiChannelPostInput,
-} from '../src/MultiChannelPostTool.js';
+} from '../src/index.js';
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -536,5 +537,225 @@ describe('MultiChannelPostTool', () => {
       expect(result.data!.results[0]!.error).toContain('lemmy requires communityId');
       expect(executor).not.toHaveBeenCalled();
     });
+  });
+});
+
+/* ── Fitting each version to its destination ─────────────────────── */
+
+describe('MultiChannelPostTool fitting each version to its destination', () => {
+  /** One grapheme: four emoji joined by three zero-width joiners, 11 UTF-16 code units. */
+  const FAMILY = '\u{1F468}‍\u{1F469}‍\u{1F467}‍\u{1F466}';
+  /** One grapheme: an e and a combining acute accent. */
+  const ACCENT = 'é';
+  const LINK = 'https://example.com/launch?utm_source=feed&utm_medium=social#signup';
+  const COUNTS = {
+    // The earlier count and limit for X, here a stand-in for the X package's weighted count.
+    twitter: { count: (text: string) => text.length, limit: 280 },
+    mastodon: { count: countMastodonCharacters, limits: { maxCharacters: 500, charactersReservedPerUrl: 23 } },
+  };
+
+  /** ASCII words of exactly `n` characters, ending in a letter. */
+  function words(n: number): string {
+    const text = 'word '.repeat(Math.ceil(n / 5) + 1).slice(0, n);
+    return text.endsWith(' ') ? `${text.slice(0, -1)}z` : text;
+  }
+
+  function sentArgs(executor: ToolExecutorFn, toolName: string): Record<string, any> {
+    const call = (executor as any).mock.calls.find(([name]: [string]) => name === toolName);
+    expect(call).toBeDefined();
+    return call[1];
+  }
+
+  let tool: MultiChannelPostTool;
+
+  beforeEach(() => {
+    tool = new MultiChannelPostTool();
+    tool.setSuppliedCounts(COUNTS);
+  });
+
+  it('sends two supplied versions as written with the media, and fits the base text for the other networks', async () => {
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    // 300 graphemes in 329 UTF-16 code units: at Bluesky's limit.
+    const blueskyVersion = `${'a'.repeat(296)} ${FAMILY.repeat(3)}`;
+    const mastodonVersion = `Mastodon gets its own text ${LINK}`;
+    const content = words(3000);
+    const media = 'https://cdn.example.com/photo.jpg';
+
+    const result = await tool.execute({
+      content,
+      platforms: ['bluesky', 'mastodon', 'telegram', 'discord'],
+      adaptations: { bluesky: blueskyVersion, mastodon: mastodonVersion },
+      mediaUrls: [media],
+    });
+
+    expect(result.data!.successful).toBe(4);
+    expect(executor).toHaveBeenCalledWith('blueskyPost', expect.objectContaining({ text: blueskyVersion }));
+    expect(executor).toHaveBeenCalledWith(
+      'mastodonPost',
+      expect.objectContaining({ text: mastodonVersion, mediaPath: media }),
+    );
+
+    // With a photo, the Telegram text is a caption: 1,024 at most, cut after a whole word.
+    const caption = sentArgs(executor, 'telegramPost');
+    expect(caption.mediaPath).toBe(media);
+    expect(caption.text.length).toBeLessThanOrEqual(1024);
+    expect(caption.text.endsWith('...')).toBe(true);
+    expect(content.startsWith(caption.text.slice(0, -3))).toBe(true);
+    expect(content[caption.text.length - 3]).toBe(' ');
+
+    const discord = sentArgs(executor, 'discordPost');
+    expect(discord.text.length).toBeLessThanOrEqual(2000);
+    expect(content.startsWith(discord.text.slice(0, -3))).toBe(true);
+    expect(content[discord.text.length - 3]).toBe(' ');
+
+    const byPlatform = Object.fromEntries(result.data!.results.map((r) => [r.platform, r]));
+    expect(byPlatform.bluesky).toMatchObject({
+      success: true, adaptedContent: blueskyVersion, count: 300, limit: 300, unit: 'graphemes',
+    });
+    expect(byPlatform.mastodon).toMatchObject({ success: true, adaptedContent: mastodonVersion, limit: 500, unit: 'supplied' });
+    expect(byPlatform.telegram).toMatchObject({ success: true, adaptedContent: caption.text, limit: 1024, unit: 'utf16-units' });
+    expect(byPlatform.telegram.omitted.text).toBe(content.slice(caption.text.length - 2));
+    expect(byPlatform.discord).toMatchObject({ success: true, adaptedContent: discord.text, limit: 2000 });
+  });
+
+  it('reports a supplied version over its limit as an error that names the count and the limit, and posts the others', async () => {
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    const version = `${'a'.repeat(297)} ${FAMILY.repeat(3)}`; // 301 graphemes
+
+    for (const dryRun of [false, true]) {
+      const result = await tool.execute({
+        content: 'Short post',
+        platforms: ['bluesky', 'linkedin'],
+        adaptations: { bluesky: version },
+        dryRun,
+      });
+
+      const bluesky = result.data!.results.find((r) => r.platform === 'bluesky')!;
+      expect(bluesky).toMatchObject({ success: false, adaptedContent: version, count: 301, limit: 300 });
+      expect(bluesky.error).toMatch(/301/);
+      expect(bluesky.error).toMatch(/300/);
+      expect(result.success).toBe(true);
+      expect(result.data!.successful).toBe(1);
+    }
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(executor).toHaveBeenCalledWith('linkedinPost', expect.objectContaining({ text: 'Short post' }));
+  });
+
+  it('leaves out whole words, never part of a word, an emoji, an accent or a web address', async () => {
+    const run = async (content: string) =>
+      (await tool.execute({ content, platforms: ['bluesky'], dryRun: true })).data!.results[0]!;
+
+    const link = await run(`${'a'.repeat(280)} ${LINK}`);
+    expect(link).toMatchObject({ success: true, adaptedContent: `${'a'.repeat(280)}...` });
+    expect(link.omitted.text).toBe(LINK);
+
+    // 301 UTF-16 code units but 300 graphemes: it fits whole.
+    const accent = `${'a'.repeat(295)} caf${ACCENT}`;
+    expect(await run(accent)).toMatchObject({ success: true, adaptedContent: accent, count: 300 });
+
+    const emoji = await run(`${'a'.repeat(297)} ${FAMILY.repeat(3)}`);
+    expect(emoji).toMatchObject({ success: true, adaptedContent: `${'a'.repeat(297)}...`, count: 300 });
+
+    const word = await run('x'.repeat(400));
+    expect(word.success).toBe(false);
+    expect(word.error).toMatch(/whole word/);
+  });
+
+  it('fits the title fallbacks to whole words and keeps a title that fits as it is', async () => {
+    const platforms = ['reddit', 'youtube', 'pinterest', 'lemmy'];
+    const platformConfigs = { reddit: { type: 'text' }, pinterest: { boardId: 'board-1' }, lemmy: { communityId: 7 } };
+    const mediaUrls = ['https://cdn.example.com/video.mp4'];
+
+    const long = words(500);
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    await tool.execute({ content: long, platforms, platformConfigs, mediaUrls });
+
+    const titles = {
+      reddit: [sentArgs(executor, 'redditSubmitPost').title, 300],
+      youtube: [sentArgs(executor, 'youtubeUpload').title, 100],
+      pinterest: [sentArgs(executor, 'pinterestPin').title, 100],
+      lemmy: [sentArgs(executor, 'lemmyPost').name, 200],
+    } as const;
+    for (const [title, limit] of Object.values(titles)) {
+      expect(title.length).toBeLessThanOrEqual(limit);
+      expect(title.length).toBeGreaterThan(limit - 6);
+      expect(long.startsWith(title)).toBe(true);
+      expect(long[title.length]).toBe(' ');
+    }
+
+    const short = createMockExecutor();
+    tool.setToolExecutor(short);
+    await tool.execute({ content: 'Short title', platforms, platformConfigs, mediaUrls });
+    expect(sentArgs(short, 'redditSubmitPost').title).toBe('Short title');
+    expect(sentArgs(short, 'youtubeUpload').title).toBe('Short title');
+    expect(sentArgs(short, 'pinterestPin').title).toBe('Short title');
+    expect(sentArgs(short, 'lemmyPost').name).toBe('Short title');
+  });
+
+  it('reports a title fallback whose first word does not fit, naming the setting to supply', async () => {
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    const result = await tool.execute({
+      content: `${'x'.repeat(250)} rest`,
+      platforms: ['youtube', 'lemmy'],
+      platformConfigs: { lemmy: { communityId: 7 } },
+      mediaUrls: ['https://cdn.example.com/video.mp4'],
+    });
+
+    const [youtube, lemmy] = result.data!.results;
+    expect(youtube.success).toBe(false);
+    expect(youtube.error).toMatch(/platformConfigs\.youtube\.title/);
+    expect(lemmy.success).toBe(false);
+    expect(lemmy.error).toMatch(/platformConfigs\.lemmy\.name/);
+    expect(executor).not.toHaveBeenCalled();
+  });
+
+  it('needs a supplied count for X and Mastodon, and posts to the other networks', async () => {
+    const bare = new MultiChannelPostTool();
+    const executor = createMockExecutor();
+    bare.setToolExecutor(executor);
+
+    const result = await bare.execute({ content: 'Hello', platforms: ['twitter', 'mastodon', 'linkedin'] });
+
+    const [twitter, mastodon, linkedin] = result.data!.results;
+    expect(twitter.success).toBe(false);
+    expect(twitter.error).toMatch(/"twitter" in the supplied counts/);
+    expect(mastodon.success).toBe(false);
+    expect(mastodon.error).toMatch(/"mastodon" in the supplied counts/);
+    expect(linkedin.success).toBe(true);
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(executor).toHaveBeenCalledWith('linkedinPost', expect.objectContaining({ text: 'Hello' }));
+  });
+
+  it('fits a Telegram message to 4,096 and a Telegram photo caption to 1,024', async () => {
+    const content = words(2000);
+    const message = await tool.execute({ content, platforms: ['telegram'], dryRun: true });
+    expect(message.data!.results[0]).toMatchObject({ adaptedContent: content, count: 2000, limit: 4096 });
+
+    const photo = await tool.execute({
+      content, platforms: ['telegram'], dryRun: true, mediaUrls: ['https://cdn.example.com/photo.jpg'],
+    });
+    const caption = photo.data!.results[0]!;
+    expect(caption.limit).toBe(1024);
+    expect(caption.adaptedContent!.length).toBeLessThanOrEqual(1024);
+    expect(caption.adaptedContent!.endsWith('...')).toBe(true);
+  });
+
+  it('counts a Mastodon content warning with the text', async () => {
+    const content = words(499);
+    const plain = await tool.execute({ content, platforms: ['mastodon'], dryRun: true });
+    expect(plain.data!.results[0]).toMatchObject({ adaptedContent: content, count: 499, limit: 500 });
+
+    const warned = await tool.execute({
+      content, platforms: ['mastodon'], dryRun: true, platformConfigs: { mastodon: { spoilerText: 'cw' } },
+    });
+    const result = warned.data!.results[0]!;
+    expect(result.adaptedContent).not.toBe(content);
+    expect(result.adaptedContent!.endsWith('...')).toBe(true);
+    expect(result.count).toBeLessThanOrEqual(500);
+    expect(result.count).toBe(countMastodonCharacters(result.adaptedContent!, COUNTS.mastodon.limits, 'cw'));
   });
 });
