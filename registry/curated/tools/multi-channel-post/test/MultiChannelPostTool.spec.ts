@@ -681,11 +681,17 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
     const run = async (content: string) =>
       (await tool.execute({ content, platforms: ['bluesky'], dryRun: true })).data!.results[0]!;
 
-    const japanese = '今日は新しい機能を公開しました。'.repeat(20); // 320 graphemes, no whitespace
-    const cut = await run(japanese);
-    expect(cut).toMatchObject({ success: true, limit: 300 });
-    expect(cut.adaptedContent.endsWith('...')).toBe(true);
-    expect(japanese.startsWith(cut.adaptedContent.slice(0, -3))).toBe(true);
+    for (const japanese of [
+      '今日は新しい機能を公開しました。'.repeat(20), // 320 graphemes, no whitespace
+      'C#で新しいアプリを作りました。'.repeat(20), // 320, starting with a # that is no hashtag
+      'Node.jsの新しい機能を公開しました。'.repeat(15), // 315, starting with a name that is no web address
+    ]) {
+      const cut = await run(japanese);
+      expect(cut).toMatchObject({ success: true, limit: 300 });
+      expect(cut.count).toBeGreaterThan(250);
+      expect(cut.adaptedContent.endsWith('...')).toBe(true);
+      expect(japanese.startsWith(cut.adaptedContent.slice(0, -3))).toBe(true);
+    }
 
     const link = await run(`${'a'.repeat(250)} https://example.com/launch ${'b'.repeat(30)}`);
     expect(link).toMatchObject({ success: true, adaptedContent: `${'a'.repeat(250)} https://example.com/launch ...` });
@@ -781,6 +787,12 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
     const result = await tool.execute({ content: 'Hi', platforms: ['lemmy'], platformConfigs: lemmy });
     expect(result.data!.results[0]!.success).toBe(false);
     expect(result.data!.results[0]!.error).toMatch(/platformConfigs\.lemmy\.name/);
+    expect(short).not.toHaveBeenCalled();
+
+    // Lemmy trims the Unicode White_Space set, which holds U+0085 (NEXT LINE), before it counts: "Hi\u0085" is 2.
+    const nextLine = await tool.execute({ content: 'Hi\u0085', platforms: ['lemmy'], platformConfigs: lemmy });
+    expect(nextLine.data!.results[0]!.success).toBe(false);
+    expect(nextLine.data!.results[0]!.error).toMatch(/platformConfigs\.lemmy\.name/);
     expect(short).not.toHaveBeenCalled();
   });
 

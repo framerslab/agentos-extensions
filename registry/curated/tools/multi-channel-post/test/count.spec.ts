@@ -4,6 +4,7 @@
  * address with its query and fragment, a required disclosure, text written without spaces).
  */
 
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { RichText } from '@atproto/api';
 import { countMastodonCharacters } from '@framers/agentos-ext-channel-mastodon';
@@ -321,6 +322,50 @@ describe('fitText', () => {
     expect(cut.count).toBeGreaterThan(250);
     expect(cut.text).not.toContain('http');
     expect(linked.startsWith(cut.text.slice(0, -3))).toBe(true);
+  });
+
+  it('cuts a run without spaces that starts with a mark or a dotted name no network links there', () => {
+    for (const content of [
+      'C#で新しいアプリを作りました。'.repeat(20), // 320 graphemes: C# is no hashtag
+      `@aliceさん、${'今日は新しい機能を公開しました。'.repeat(20)}`, // 329: a handle with no domain
+      `今日は@aliceさんと${'新しい機能を公開しました。'.repeat(25)}`, // 337
+      'Node.jsの新しい機能を公開しました。'.repeat(15), // 315: js is no top-level domain
+      'Thanks.今日は新しい機能を公開しました。'.repeat(15), // 345
+    ]) {
+      expect(countText(content, bluesky).count).toBeGreaterThan(300);
+      expect(blueskyLinks(content)).toEqual([]);
+      const fit = fitText({ optional: content, omission: '...' }, bluesky);
+      expect(fit.fits).toBe(true);
+      expect(fit.count).toBeGreaterThan(250);
+      expect(content.startsWith(fit.text.slice(0, -3))).toBe(true);
+    }
+  });
+
+  it('keeps whole the rest of a run from a hashtag, a mention with a domain or a host a network links there', () => {
+    const before = '今日は新しい機能を公開しました。'.repeat(17);
+    for (const [content, mark] of [
+      [`${before}${'#東京オリンピックの開会式を見ました。'.repeat(2)}`, '#'],
+      [`${before}${'@alice@example.social今日の配信です。'.repeat(2)}`, '@'],
+    ]) {
+      const fit = fitText({ optional: content, omission: '...' }, bluesky);
+      expect(fit.fits).toBe(true);
+      expect(fit.count).toBeGreaterThan(250);
+      expect(fit.text).not.toContain(mark);
+      expect(content.startsWith(fit.text.slice(0, -3))).toBe(true);
+    }
+
+    // Bluesky links a host without a scheme at a run's start when its last label is a top-level domain, and reads the
+    // link to the next whitespace. The tlds list is the one Bluesky checks.
+    const hosted = 'example.jpの新しい機能を公開しました。'.repeat(15);
+    expect(blueskyLinks(hosted)).toHaveLength(1);
+    const lead = 'a'.repeat(250);
+    const tlds: string[] = createRequire(createRequire(import.meta.url).resolve('@atproto/api'))('tlds');
+    const ascii = tlds.filter((tld) => /^[a-z0-9]+$/.test(tld));
+    expect(ascii.length).toBeGreaterThan(1000);
+    for (const tld of ascii) {
+      const run = `x.${tld}の新しい機能を公開しました。`.repeat(4);
+      expect(fitText({ optional: `${lead} ${run}`, omission: '...' }, bluesky).text, tld).toBe(`${lead}...`);
+    }
   });
 
   it('keeps every word of a text that is over the limit only by its trailing whitespace', () => {
