@@ -78,6 +78,14 @@ const UNIT_WORDS: Record<CountUnit, string> = {
   supplied: 'by the supplied count',
 };
 
+/**
+ * The Unicode White_Space characters at either end of a text, as Rust's str::trim removes them: U+0085 (NEXT LINE)
+ * included and U+FEFF left, unlike JavaScript's trim (https://doc.rust-lang.org/std/primitive.str.html#method.trim,
+ * https://www.unicode.org/Public/UCD/latest/ucd/PropList.txt).
+ */
+const WHITE_SPACE_ENDS =
+  /^[\t-\r \u0085   -     　]+|[\t-\r \u0085   -     　]+$/gu;
+
 export interface MultiChannelPostOutput {
   totalPlatforms: number;
   successful: number;
@@ -331,7 +339,7 @@ export class MultiChannelPostTool {
    * then the hashtags while they fit, with `...` after the last word when words are left out (after a space when that
    * word holds a web address). When the platform posts a configured or media body in place of this text, the text's
    * limit blocks nothing. A title the platform takes from the text is worked out here too, so a dry run reports the
-   * same errors as a real run.
+   * same title errors as a real run.
    */
   private adaptForPlatform(
     args: MultiChannelPostInput,
@@ -449,6 +457,7 @@ export class MultiChannelPostTool {
    * post name is put on one line, and throws when under 3 code points once trimmed: Lemmy 0.19.22 refuses a post name
    * with a line break or of fewer than 3 code points
    * (https://github.com/LemmyNet/lemmy/blob/0.19.22/crates/utils/src/utils/validation.rs#L150-L152 and #L83-L85).
+   * The name is trimmed as Lemmy trims it before it counts (see WHITE_SPACE_ENDS).
    */
   private titleFromContent(platform: string, parts: FitInput, setting: string): string {
     const lemmy = platform === 'lemmy';
@@ -461,9 +470,10 @@ export class MultiChannelPostTool {
           `supply platformConfigs.${platform}.${setting}.`,
       );
     }
-    if (lemmy && [...fit.text.trim()].length < 3) {
+    const trimmed = fit.text.replace(WHITE_SPACE_ENDS, '');
+    if (lemmy && [...trimmed].length < 3) {
       throw new Error(
-        `The lemmy post name taken from the content, "${fit.text.trim()}", is under the 3 code points Lemmy ` +
+        `The lemmy post name taken from the content, "${trimmed}", is under the 3 code points Lemmy ` +
           `requires; supply platformConfigs.lemmy.${setting}.`,
       );
     }

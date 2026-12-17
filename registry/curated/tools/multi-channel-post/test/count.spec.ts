@@ -339,6 +339,16 @@ describe('fitText', () => {
       expect(fit.count).toBeGreaterThan(250);
       expect(content.startsWith(fit.text.slice(0, -3))).toBe(true);
     }
+
+    // A mark that starts no hashtag or mention here still stays with the word after it: the limit falls right after it.
+    const lead = `${'今日は新しい機能を公開しました。'.repeat(18)}今日は新しい機能`; // 296 graphemes
+    for (const mark of ['@', '#']) {
+      const content = `${lead}${mark}alice${'さんと新しい機能を公開しました。'.repeat(3)}`;
+      const fit = fitText({ optional: content, omission: '...' }, bluesky);
+      expect(fit.fits).toBe(true);
+      expect(fit.text).not.toMatch(/[#@]\.\.\.$/);
+      expect(content.startsWith(fit.text.slice(0, -3))).toBe(true);
+    }
   });
 
   it('keeps whole the rest of a run from a hashtag, a mention with a domain or a host a network links there', () => {

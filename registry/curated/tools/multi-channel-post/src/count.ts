@@ -10,6 +10,8 @@
  * @module @framers/agentos-ext-tool-multi-channel-post/count
  */
 
+import { TOP_LEVEL_DOMAINS } from './tlds.js';
+
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
@@ -240,17 +242,35 @@ const SEPARATOR = /^[^\S   ﻿]+$/u;
 const wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 
 // A web address in a word: a scheme, or a dot followed by a letter as before a domain's last label. A word that only
-// looks like one, such as `e.g.` or `Node.js`, is treated as one: it gets a space before the omission, and when it starts
-// a run written without spaces, or follows "(" or a no-break space, the rest of that run is kept whole (see wholeFrom).
+// looks like one, such as `e.g.` or `Node.js`, is treated as one when a cut ends with it: it gets a space before the
+// omission.
 const ADDRESS = /:\/\/|[\p{L}\p{N}_-]\.\p{L}/u;
 
-// The host part of ADDRESS.
-const HOST = /[\p{L}\p{N}_-]\.\p{L}/u;
-
-// A character of a host, of a scheme, and the characters a hashtag or a mention starts with.
-const HOST_CHAR = /^[\p{L}\p{N}\p{M}_.-]$/u;
+// A character of a scheme.
 const SCHEME_CHAR = /^[A-Za-z0-9+.-]$/;
-const TAG_OR_MENTION = /[#＃@＠]/u;
+
+// A hashtag mark that may start a hashtag: one at a run's start or after a character that is not a letter, a mark or a
+// decimal digit. After one of those, no network here reads a hashtag: Bluesky needs whitespace or the text's start
+// before the mark (TAG_REGEX in https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts), X refuses a letter, a
+// mark or a digit (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/regexp/hashtagBoundary.js), and Mastodon
+// refuses \p{Alnum} (https://github.com/mastodon/mastodon/blob/v4.3.2/app/models/tag.rb#L42), which Ruby's regular
+// expressions define as a letter, a mark or a decimal digit (https://github.com/k-takata/Onigmo/blob/master/doc/RE).
+const TAG_START = /(?<![\p{L}\p{M}\p{Nd}])[#＃]/u;
+
+// A mention with a domain, @user@domain, where it may start one, as for a hashtag mark. Mastodon reads its domain part
+// as word characters, letters of any script included, so it runs on into text written without spaces
+// (https://github.com/mastodon/mastodon/blob/v4.3.2/app/models/account.rb#L71-L72). A mention without a domain is
+// ASCII on Bluesky, X and Mastodon, so it ends at the first character of such a script and no cut shortens it.
+const DOMAIN_MENTION = /(?<![\p{L}\p{M}\p{Nd}])[@＠][A-Za-z0-9_]+(?:[.-]+[A-Za-z0-9_]+)*@/u;
+
+// A host without a scheme where Bluesky may link one: at a run's start or after whitespace or "(", ASCII letters and
+// digits in labels between dots (URL_REGEX in https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts). Bluesky
+// links it only when its last label is a top-level domain (isValidDomain in
+// https://unpkg.com/@atproto/api@0.13.35/src/rich-text/detection.ts).
+const BARE_HOST = /(?:^|(?<=[\s(]))[a-z][a-z0-9]*(?:\.[a-z0-9]+)+/i;
+
+// A hashtag or mention mark. A run is never split right after one, so a mark stays with the word it starts.
+const MARK = /^[#＃@＠]$/u;
 
 // Scripts written without spaces between words.
 const NO_SPACE_SCRIPT = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
@@ -400,7 +420,8 @@ interface Span {
 /**
  * The words of a text, as UTF-16 offsets: runs of graphemes that are not all separator whitespace. A run in a script
  * written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Burmese) is split further at the word boundaries
- * `Intl.Segmenter` finds, each word keeping the punctuation after it, up to where the run is kept whole (see wholeFrom).
+ * `Intl.Segmenter` finds, each word keeping the punctuation after it but a hashtag or mention mark, which stays with the
+ * word after it, up to where the run is kept whole (see wholeFrom).
  */
 function wordSpans(text: string): Span[] {
   const spans: Span[] = [];
@@ -443,7 +464,7 @@ function runSpans(text: string, start: number, end: number, graphemeStarts: Read
     const at = start + index;
     if (at > whole) break;
     const splits = previous !== undefined && (NO_SPACE_SCRIPT.test(previous) || NO_SPACE_SCRIPT.test(segment));
-    if (splits && at > spanStart && graphemeStarts.has(at)) {
+    if (splits && at > spanStart && graphemeStarts.has(at) && !MARK.test(text[at - 1])) {
       spans.push({ start: spanStart, end: at });
       spanStart = at;
     }
@@ -452,30 +473,24 @@ function runSpans(text: string, start: number, end: number, graphemeStarts: Read
   spans.push({ start: spanStart, end });
 }
 
-/** The code point that ends just before `index`. */
-function pointBefore(text: string, index: number): string {
-  const low = text.charCodeAt(index - 1);
-  const high = text.charCodeAt(index - 2);
-  const pair = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
-  return text.slice(pair ? index - 2 : index - 1, index);
-}
-
 /**
- * Where a run written without spaces stops being split, as an offset into the run: at its first hashtag or mention, at
- * its first web address with a scheme, or at its first host without a scheme that starts the run or follows whitespace
- * or "(". Bluesky takes each of these to the next whitespace (TAG_REGEX, MENTION_REGEX and URL_REGEX in
- * https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts), and Mastodon takes an address with a scheme to it
- * (valid_general_url_path_chars in
+ * Where a run written without spaces stops being split, as an offset into the run: at its first hashtag mark or mention
+ * with a domain that may start one (see TAG_START and DOMAIN_MENTION), at its first web address with a scheme, or at
+ * its first host without a scheme that Bluesky links (see BARE_HOST). Bluesky takes a hashtag and a link to the next
+ * whitespace (TAG_REGEX and URL_REGEX in https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts), and Mastodon
+ * takes an address with a scheme to it (valid_general_url_path_chars in
  * https://github.com/mastodon/mastodon/blob/v4.3.2/config/initializers/twitter_regex.rb#L11), so a cut after one would
- * leave a shorter tag, mention or address. A host inside the run is not linked by Bluesky, and X links only its ASCII
- * host and the path after it (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/extractUrlsWithIndices.js#L36-L62),
+ * leave a shorter tag, mention or address. Any other host is not linked by Bluesky, and X links only its ASCII host and
+ * the path after it (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/extractUrlsWithIndices.js#L36-L62),
  * which hold no character of a script written without spaces, and a run is split only next to such a character. The
  * run's length when none of these is in it.
  */
 function wholeFrom(run: string): number {
   let from = run.length;
-  const mark = run.search(TAG_OR_MENTION);
-  if (mark >= 0) from = mark;
+  const tag = run.search(TAG_START);
+  if (tag >= 0) from = tag;
+  const mention = run.search(DOMAIN_MENTION);
+  if (mention >= 0 && mention < from) from = mention;
 
   const scheme = run.indexOf('://');
   if (scheme >= 0 && scheme < from) {
@@ -484,18 +499,10 @@ function wholeFrom(run: string): number {
     from = i;
   }
 
-  // Each walk back stops where the one before it began, as the host it would reach was already judged.
-  const hosts = new RegExp(HOST, 'gu');
-  let floor = 0;
+  const hosts = new RegExp(BARE_HOST, 'gi');
   for (let match = hosts.exec(run); match && match.index < from; match = hosts.exec(run)) {
-    let i = match.index;
-    while (i > floor) {
-      const before = pointBefore(run, i);
-      if (!HOST_CHAR.test(before) || NO_SPACE_SCRIPT.test(before)) break;
-      i -= before.length;
-    }
-    if (i === 0 || (i > floor && /[\s(]/u.test(run[i - 1]))) return i;
-    floor = match.index;
+    const host = match[0];
+    if (TOP_LEVEL_DOMAINS.has(host.slice(host.lastIndexOf('.') + 1).toLowerCase())) return match.index;
   }
   return from;
 }
