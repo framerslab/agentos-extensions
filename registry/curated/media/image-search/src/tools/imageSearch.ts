@@ -71,25 +71,14 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
   readonly id = 'image-search-v1';
   readonly name = 'image_search';
   readonly displayName = 'Image Search';
-  readonly description =
-    'Search for stock photos from a stock media API, Pexels, Unsplash, or Pixabay. ' +
-    'Returns image URLs with attribution for embedding in posts. Show the attribution, linked to credit.url when it ' +
-    'is there, with every image, and follow its use when it has one: a file marked hotlinkOnly is shown from its url ' +
-    'and never from a copy. An error means the search failed: never report it as no results.';
+  /** What the agent is told. It names the stock API only once both of its settings are set. */
+  readonly description: string;
   readonly category = 'media';
   readonly version = '1.0.0';
   readonly hasSideEffects = false;
 
-  readonly inputSchema: JSONSchemaObject = {
-    type: 'object',
-    properties: {
-      query: { type: 'string', description: 'Image search query.' },
-      provider: { type: 'string', enum: ['stock', 'pexels', 'unsplash', 'pixabay', 'auto'], default: 'auto' },
-      limit: { type: 'integer', minimum: 1, maximum: 10, default: 3 },
-      orientation: { type: 'string', enum: ['landscape', 'portrait', 'square'] },
-    },
-    required: ['query'],
-  };
+  /** The providers an agent may name. `stock` is one of them only once both stock settings are set. */
+  readonly inputSchema: JSONSchemaObject;
 
   readonly requiredCapabilities = ['capability:media_search'];
 
@@ -106,6 +95,24 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
       url: keys?.stockUrl || process.env.STOCK_API_URL,
       key: keys?.stockKey || process.env.STOCK_API_KEY,
     });
+    // Someone who brings only their own keys is offered what the tool always offered, and no provider that cannot work.
+    const stock = this.stock.configured;
+    this.description =
+      (stock ? 'Search for stock photos through a stock media API. ' : 'Search for stock photos from Pexels, Unsplash, or Pixabay. ') +
+      'Returns image URLs with attribution for embedding in posts. Show the attribution, linked to credit.url when it ' +
+      'is there, with every image, and follow its use when it has one: a file marked hotlinkOnly is shown from its url ' +
+      'and never from a copy. Show the notices beside the results when there are any: a source can ask for its name ' +
+      'and a link wherever its results are shown. An error means the search failed: never report it as no results.';
+    this.inputSchema = {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Image search query.' },
+        provider: { type: 'string', enum: [...(stock ? ['stock'] : []), 'pexels', 'unsplash', 'pixabay', 'auto'], default: 'auto' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, default: 3 },
+        orientation: { type: 'string', enum: ['landscape', 'portrait', 'square'] },
+      },
+      required: ['query'],
+    };
   }
 
   async execute(

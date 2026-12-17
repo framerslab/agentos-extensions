@@ -31,7 +31,7 @@ The options are `pexelsApiKey`, `unsplashApiKey`, `pixabayApiKey`, `stockApiUrl`
 
 **Input:**
 - `query` (string, required) -- Search query
-- `provider` (string: stock/pexels/unsplash/pixabay/auto, default: auto) -- Image provider
+- `provider` (string: pexels/unsplash/pixabay/auto, default: auto) -- Image provider. `stock` is offered too once both stock settings are set.
 - `limit` (number, 1-10, default: 3) -- Number of results
 - `orientation` (string: landscape/portrait/square) -- Image orientation
 
@@ -47,7 +47,7 @@ Once both `STOCK_API_URL` and `STOCK_API_KEY` are set, every search goes through
 - No photo library is asked directly, also when the API answers that a source is at its limit or its budget is spent, refuses the key, or gives no answer. The call then fails with the reason and, in `details.retryAt`, the time to ask again. A failed search is never an empty list.
 - To search with your own keys again, unset either setting.
 
-Each image then also has `page`, `credit` (text and the address to link it to), `licence`, `seo` (alternative text and schema.org `ImageObject` fields with the licence) and, when the API names them, its terms of `use`: whether the licence asks for the credit, where it goes, and whether the file may only be shown from its `url`. The output has `complete`, `notices` to show beside the results, and a `note` for a list that is empty or partial. `url` is the smallest file at least 1200 pixels wide, or the largest there is. `width` and `height` are that file's, and one is missing when the API does not know it. Photos that may only be shown from a saved copy are left out, and so are photos whose `use.creditWhere` puts the credit in the credits of a programme rather than beside the image. The `note` counts both. [How to show an item](https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/media/stock-media#showing-an-item) covers the credit and the markup.
+Each image then also has `page`, `credit` (text and the address to link it to), `licence`, `seo` (alternative text and schema.org `ImageObject` fields with the licence) and, when the API names them, its terms of `use`: whether the licence asks for the credit, where it goes, and whether the file may only be shown from its `url`. The output has `complete`, `notices` to show beside the results (the tool tells the agent to show them: a source can ask for its name and a link wherever its results are shown), and a `note` for a list that is empty or partial. `url` is the smallest file at least 1200 pixels wide, or the largest there is. `width` and `height` are that file's, and one is missing when the API does not know it. Photos that may only be shown from a saved copy are left out, and so are photos whose `use.creditWhere` puts the credit in the credits of a programme rather than beside the image. The `note` counts both. [How to show an item](https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/media/stock-media#showing-an-item) covers the credit and the markup.
 
 ## License
 
