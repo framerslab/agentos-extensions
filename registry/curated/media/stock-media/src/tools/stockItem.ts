@@ -7,6 +7,7 @@
 
 import type { ITool, JSONSchemaObject, ToolExecutionContext, ToolExecutionResult } from '@framers/agentos';
 import { failureOf, type StockClient, type StockItemAnswer, type StockItemRef } from '../client.js';
+import { CREDIT_PLACEMENT } from '../item.js';
 
 /** Reads one item of a stock media API again, with files whose addresses work and its credit and licence as they are now. */
 export class StockItemTool implements ITool<StockItemRef, StockItemAnswer> {
@@ -15,7 +16,7 @@ export class StockItemTool implements ITool<StockItemRef, StockItemAnswer> {
   readonly displayName = 'Stock Item';
   readonly description =
     'Read one stock photo or video clip again by the source, kind and id that stock_search gave, with its files, ' +
-    'credit, licence and schema.org fields. Show the credit, linked to its address, wherever the item is used.';
+    `credit, licence and schema.org fields. ${CREDIT_PLACEMENT}`;
   readonly category = 'media';
   readonly version = '1.0.0';
   readonly hasSideEffects = false;

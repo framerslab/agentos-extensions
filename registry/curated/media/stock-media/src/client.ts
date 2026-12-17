@@ -276,9 +276,13 @@ export class StockClient {
     if (!base) {
       throw new StockError('NOT_CONFIGURED', 'STOCK_API_URL must be an https address with no name, password or query in it.');
     }
+    // Of the waits that hold this read, the one that ends last, since its time is the one that frees it.
+    const now = Date.now();
+    let holding: Wait | undefined;
     for (const wait of [this.every, this.waits.get(path)]) {
-      if (wait && wait.until > Date.now()) throw wait.error;
+      if (wait && wait.until > now) holding = longer(holding, wait);
     }
+    if (holding) throw holding.error;
 
     let response: Response;
     try {

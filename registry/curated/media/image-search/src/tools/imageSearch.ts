@@ -140,8 +140,16 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
     const sources = provider && provider !== 'auto' && provider !== 'stock' ? [provider] : undefined;
     try {
       const { items, complete, notices, note } = await this.stock.search({ query, orientation, sources, perSource: limit > 5 ? 10 : 5 });
-      const images = items.slice(0, limit).map(stockImage);
-      return { success: true, output: { query, provider: 'stock', images, totalResults: images.length, complete, notices, note } };
+      // An image here is shown with its attribution beside it, and an item's terms may put its credit in the credits
+      // of a programme instead.
+      const shown = items.filter(item => item.use?.creditWhere !== 'programme');
+      const programme = items.length - shown.length;
+      const images = shown.slice(0, limit).map(stockImage);
+      const notes = [note, programme && `${programme} left out: their credit goes in the credits of a programme.`].filter(Boolean).join(' ');
+      return {
+        success: true,
+        output: { query, provider: 'stock', images, totalResults: images.length, complete, notices, ...(notes && { note: notes }) },
+      };
     } catch (err) {
       return failureOf('Image search failed, which is not an empty result', err);
     }

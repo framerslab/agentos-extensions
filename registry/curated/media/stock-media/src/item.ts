@@ -52,6 +52,13 @@ export interface StockUse {
   hotlinkOnly?: boolean;
 }
 
+/** Where an agent is told to put an item's credit: where its terms of use say, and never on the picture of a video. */
+export const CREDIT_PLACEMENT =
+  "Show each item's credit, linked to its address, where its use.creditWhere puts it: beside the item for beside, and " +
+  'in the credits of the programme that uses it for programme. With neither, show it beside the item, or inside a ' +
+  'video in the written credits. Never put a credit on the picture of a video, and skip an item whose credit cannot ' +
+  'go where it asks.';
+
 /** What a page that shows the item writes for search engines. Plain values: the page escapes them. */
 export interface StockSeo {
   /** The picture's alternative text. */

@@ -102,7 +102,7 @@ Reads one item again by the `source`, `kind` and `id` a search gave. The output 
 
 ### Showing an item
 
-- Show `credit.text`, linked to `credit.url`, beside the item. Inside a video, put it in the written credits and never on the picture, and skip an item whose `use.creditWhere` is `beside`.
+- Show `credit.text`, linked to `credit.url`, where the item's `use.creditWhere` puts it: beside the item for `beside`, and in the credits of the programme that uses it for `programme`. With neither, show it beside the item, or inside a video in the written credits. Never put a credit on the picture of a video, and skip an item whose credit cannot go where it asks.
 - Show the `notices` beside the results.
 - Show whatever else `credit` holds, such as disclaimers or the credits of works the item is made from.
 - Write `seo.alt` as the picture's alternative text and `seo.jsonLd` as a JSON-LD script, on a page search engines can read. The fields are those of [Google's image licence metadata](https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata), which covers pictures. A clip has the same schema.org fields, and Google's page says nothing of them.
