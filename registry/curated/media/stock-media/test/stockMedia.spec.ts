@@ -179,12 +179,12 @@ describe('stock_search', () => {
     fetched.mockRestore();
   });
 
-  it.each(['http://stock.example/v1', 'https://user:pass@stock.example/v1', 'https://stock.example/v1?key=1', 'stock.example'])(
+  it.each(['http://stock.example/v1', 'https://user:hunter2@stock.example/v1', 'https://stock.example/v1?key=1', 'stock.example'])(
     'never sends the key to the address %s', async url => {
       const fetched = vi.spyOn(globalThis, 'fetch');
       const result = await tools(url)('stock_search', { query: 'rain' });
       expect(result).toMatchObject({ success: false, details: { code: 'NOT_CONFIGURED' } });
-      expect(result.error).not.toContain('pass');
+      expect(result.error).not.toContain('hunter2');
       expect(fetched).not.toHaveBeenCalled();
       fetched.mockRestore();
     });
