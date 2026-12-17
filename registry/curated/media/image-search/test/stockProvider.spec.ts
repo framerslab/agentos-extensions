@@ -187,3 +187,23 @@ describe('image_search with a stock API', () => {
     expect(outside).toEqual([]);
   });
 });
+
+describe('what image_search tells an agent', () => {
+  const settings = { 'stock.apiUrl': 'https://stock.example/v1', 'stock.apiKey': 'a-key' };
+
+  it('offers the stock provider only once both stock settings are set', () => {
+    // Someone who brings only their own keys gets the providers and the first words the tool always had.
+    for (const stock of [{}, { 'stock.apiUrl': settings['stock.apiUrl'] }, { 'stock.apiKey': settings['stock.apiKey'] }]) {
+      const { inputSchema, description } = tool(stock);
+      expect(inputSchema.properties.provider.enum).toEqual(['pexels', 'unsplash', 'pixabay', 'auto']);
+      expect(description).toMatch(/^Search for stock photos from Pexels, Unsplash, or Pixabay\. Returns image URLs with attribution for embedding in posts\./);
+    }
+    expect(tool(settings).inputSchema.properties.provider.enum).toEqual(['stock', 'pexels', 'unsplash', 'pixabay', 'auto']);
+  });
+
+  it('tells the agent to show the notices beside the results', () => {
+    // Pexels and Pixabay ask for a link to them wherever results from their APIs are shown, and the stock API passes
+    // that on as notices.
+    expect(tool(settings).description).toContain('Show the notices');
+  });
+});
