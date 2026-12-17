@@ -117,6 +117,16 @@ describe('image_search with a stock API', () => {
     expect(output.note).toContain('1 left out');
   });
 
+  it('fails a partial search whose photos were all left out, and never gives it as an empty list', async () => {
+    const programme = { ...photo('1'), use: { creditRequired: true, creditWhere: 'programme', hotlinkOnly: false } };
+    const url = await serve(200, page([programme], false, [pexels, { id: 'pixabay', state: 'failed', reason: 'limited', retryAt: RETRY }]));
+
+    const result = await stockAt(url).execute({ query: 'rain' }, {});
+
+    expect(result).toMatchObject({ success: false, details: { code: 'INCOMPLETE', retryAt: RETRY } });
+    expect(result.error).toContain('pixabay (limited');
+  });
+
   it('gives a photo the terms of use the API names, such as a file shown only from its own address', async () => {
     const use = { creditRequired: true, creditWhere: null, hotlinkOnly: true };
     const url = await serve(200, page([{ ...photo('1'), use }, photo('2')], true, [pexels]));
