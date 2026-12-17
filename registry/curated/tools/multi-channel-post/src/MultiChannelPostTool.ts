@@ -14,6 +14,7 @@ import {
   fitText,
   type CountUnit,
   type Destination,
+  type FitInput,
   type FitOmitted,
   type SuppliedCounts,
 } from './count.js';
@@ -62,6 +63,8 @@ interface AdaptedText {
   limit?: number;
   unit?: CountUnit;
   omitted?: FitOmitted;
+  /** The parts a title taken from the text is fitted from: the supplied version, or the content and its hashtags. */
+  titleParts?: FitInput;
   error?: string;
 }
 
@@ -262,6 +265,7 @@ export class MultiChannelPostTool {
           adaptedContent,
           args.mediaUrls,
           platformConfig,
+          adapted.titleParts ?? { optional: adaptedContent },
         );
 
         if (this.toolExecutor) {
@@ -316,7 +320,8 @@ export class MultiChannelPostTool {
   /**
    * The text for one platform. A supplied version is counted and sent as written, never shortened. Otherwise the
    * content and the platform's hashtags are fitted to the platform's limit: whole words from the start of the content,
-   * then the hashtags while they fit, with `...` after the last word when words are left out.
+   * then the hashtags while they fit, with `...` after the last word when words are left out. When the platform posts a
+   * configured or media body in place of this text, the text's limit blocks nothing.
    */
   private adaptForPlatform(
     args: MultiChannelPostInput,
@@ -324,20 +329,18 @@ export class MultiChannelPostTool {
     platformConfig?: Record<string, unknown>,
   ): AdaptedText {
     const destination = this.destinationFor(platform, args.mediaUrls, platformConfig);
+    const sent = this.sendsAdaptedText(platform, args.mediaUrls, platformConfig);
 
     const version = args.adaptations?.[platform];
     if (version !== undefined && version !== null) {
       const counted = countText(version, destination, this.suppliedCounts);
-      if (counted.count > counted.limit) {
-        return {
-          text: version,
-          ...counted,
-          error:
-            `The ${platform} version counts ${counted.count} ${UNIT_WORDS[counted.unit]}, over the limit of ` +
-            `${counted.limit}. A supplied version is sent as written and never shortened.`,
-        };
+      const adapted: AdaptedText = { text: version, ...counted, titleParts: { optional: version } };
+      if (sent && counted.count > counted.limit) {
+        adapted.error =
+          `The ${platform} version counts ${counted.count} ${UNIT_WORDS[counted.unit]}, over the limit of ` +
+          `${counted.limit}. A supplied version is sent as written and never shortened.`;
       }
-      return { text: version, ...counted };
+      return adapted;
     }
 
     const content = args.content;
@@ -346,19 +349,48 @@ export class MultiChannelPostTool {
       args.hashtags?.length && hashtagStyle !== 'none'
         ? args.hashtags.map((t) => ({ text: t.startsWith('#') ? t : `#${t}`, required: false }))
         : [];
-    const fit = fitText(
-      { optional: content, tags, tagPlacement: hashtagStyle === 'footer' ? 'footer' : 'inline', omission: '...' },
-      destination,
-      this.suppliedCounts,
-    );
+    const parts: FitInput = { optional: content, tags, tagPlacement: hashtagStyle === 'footer' ? 'footer' : 'inline' };
+    const fit = fitText({ ...parts, omission: '...' }, destination, this.suppliedCounts);
     const omitted = fit.omitted.text || fit.omitted.tags.length ? fit.omitted : undefined;
-    const adapted: AdaptedText = { text: fit.text, count: fit.count, limit: fit.limit, unit: fit.unit, omitted };
-    if (!fit.text.trim() && typeof content === 'string' && content.trim()) {
+    const adapted: AdaptedText = {
+      text: fit.text, count: fit.count, limit: fit.limit, unit: fit.unit, omitted, titleParts: parts,
+    };
+    if (sent && !fit.text.trim() && typeof content === 'string' && content.trim()) {
       adapted.error =
         `No whole word of the content fits the ${platform} limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}, ` +
         'and words are never broken.';
     }
     return adapted;
+  }
+
+  /**
+   * Whether the platform posts the adapted text as its body. A Reddit post with `content` configured, or an image or
+   * link post, whose body is the media address; YouTube and Pinterest with `description`; TikTok with `caption`; and
+   * Lemmy with `body` post the configured value instead, as buildToolArgs does.
+   */
+  private sendsAdaptedText(
+    platform: string,
+    mediaUrls?: string[],
+    platformConfig?: Record<string, unknown>,
+  ): boolean {
+    const config = platformConfig ?? {};
+    switch (platform) {
+      case 'reddit': {
+        if (this.getOptionalString(config['content'])) return false;
+        const mediaUrl = this.getOptionalString(config['mediaUrl']) ?? mediaUrls?.[0];
+        const type = this.getOptionalString(config['type']) ?? (mediaUrl ? 'image' : 'text');
+        return type !== 'image' && type !== 'link';
+      }
+      case 'youtube':
+      case 'pinterest':
+        return !this.getOptionalString(config['description']);
+      case 'tiktok':
+        return !this.getOptionalString(config['caption']);
+      case 'lemmy':
+        return !this.getOptionalString(config['body']);
+      default:
+        return true;
+    }
   }
 
   /** The destination a platform's main text fills: a Telegram post with media carries a caption. */
@@ -382,12 +414,12 @@ export class MultiChannelPostTool {
   }
 
   /**
-   * A title taken from the content when none is configured: whole words from its start, up to the platform's title
-   * limit. Throws when not even the first word fits.
+   * A title taken from the text when none is configured: whole words from the start of the supplied version, or of the
+   * content and then its hashtags, up to the platform's title limit. Throws when not even the first word fits.
    */
-  private titleFromContent(platform: string, content: string, setting: string): string {
-    const fit = fitText({ optional: content }, { network: platform, field: 'title' }, this.suppliedCounts);
-    if (!fit.text.trim() && content.trim()) {
+  private titleFromContent(platform: string, parts: FitInput, setting: string): string {
+    const fit = fitText(parts, { network: platform, field: 'title' }, this.suppliedCounts);
+    if (!fit.text.trim() && (parts.optional ?? '').trim()) {
       throw new Error(
         `No whole word of the content fits the ${platform} title limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}; ` +
           `supply platformConfigs.${platform}.${setting}.`,
@@ -411,6 +443,7 @@ export class MultiChannelPostTool {
     content: string,
     mediaUrls?: string[],
     platformConfig?: Record<string, unknown>,
+    titleParts: FitInput = { optional: content },
   ): Record<string, unknown> {
     const config = platformConfig ?? {};
     const mediaUrl = this.getOptionalString(config['mediaUrl']) ?? mediaUrls?.[0];
@@ -433,7 +466,7 @@ export class MultiChannelPostTool {
           (mediaUrl ? 'image' : 'text');
         const title =
           this.getOptionalString(config['title']) ??
-          this.titleFromContent('reddit', content, 'title');
+          this.titleFromContent('reddit', titleParts, 'title');
         const bodyContent =
           this.getOptionalString(config['content']) ??
           (type === 'image' || type === 'link'
@@ -463,7 +496,7 @@ export class MultiChannelPostTool {
           ),
           title:
             this.getOptionalString(config['title']) ??
-            this.titleFromContent('youtube', content, 'title'),
+            this.titleFromContent('youtube', titleParts, 'title'),
           description:
             this.getOptionalString(config['description']) ?? content,
           tags: this.getOptionalStringArray(config['tags']),
@@ -495,7 +528,7 @@ export class MultiChannelPostTool {
           ),
           title:
             this.getOptionalString(config['title']) ??
-            this.titleFromContent('pinterest', content, 'title'),
+            this.titleFromContent('pinterest', titleParts, 'title'),
           description:
             this.getOptionalString(config['description']) ?? content,
           link: this.getOptionalString(config['link']),
@@ -561,7 +594,7 @@ export class MultiChannelPostTool {
           ),
           name:
             this.getOptionalString(config['name']) ??
-            this.titleFromContent('lemmy', content, 'name'),
+            this.titleFromContent('lemmy', titleParts, 'name'),
           body: this.getOptionalString(config['body']) ?? content,
           url: this.getOptionalString(config['url']) ?? mediaUrl,
         };

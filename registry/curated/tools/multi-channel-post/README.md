@@ -46,9 +46,11 @@ The factory does not attach a tool executor. The host attaches one through `Mult
 
 Posting runs sequentially and can publish content through the delegated tools. Results include per-platform success, adapted content, its `count`, the platform's `limit` and the `unit` they are in, anything the fit left out (`omitted`), errors and any returned post ID or URL. The overall result succeeds when any platform succeeds.
 
-Automatic adaptation appends hashtags according to platform conventions, then fits the text to the platform's limit with `fitText`: whole words from the start of the content, then the hashtags while they fit, with `...` after the last word when words are left out. No word, emoji, accented letter or web address is cut. When not even the first word fits, that platform's result is an error. A Reddit, YouTube or Pinterest title and a Lemmy post name that `platformConfigs` does not set are taken from the adapted text the same way, up to the title limit, without `...`; when not even the first word fits, the error names the setting to supply.
+Automatic adaptation appends hashtags according to platform conventions, then fits the text to the platform's limit with `fitText`: whole words from the start of the content, then the hashtags while they fit, with `...` after the last word when words are left out. No word, emoji, accented letter or web address is cut. When not even the first word fits, that platform's result is an error. A Reddit, YouTube or Pinterest title and a Lemmy post name that `platformConfigs` does not set are taken from the start of the content and then its hashtags (or of the supplied version), whole words up to the title limit, without `...`; when not even the first word fits, the error names the setting to supply.
 
 A version in `adaptations` is sent exactly as written. It is counted for its platform, and one over the limit is reported as an error for that platform naming its count and the limit, while the other platforms go on.
+
+When a platform posts a body other than the adapted text, the adapted text's limit blocks nothing: a Reddit post with `platformConfigs.reddit.content`, or an image or link post, whose body is the media address; YouTube and Pinterest with `description`; TikTok with `caption`; Lemmy with `body`. A title taken from the text is fitted and checked all the same.
 
 Twitter (X) and Mastodon are counted by functions the host supplies through `MultiChannelPostTool.setSuppliedCounts` (see [Supplied counts](#supplied-counts-for-x-and-mastodon)). Without them, a `twitter` or `mastodon` post is reported as an error and the other platforms go on.
 
@@ -138,7 +140,7 @@ tool.setSuppliedCounts(counts);
 - A version in `adaptations` over its platform's limit is an error for that platform, where earlier releases sent it.
 - A cut ends after a whole word, followed by `...`; a single word longer than the limit is never cut, so that platform's result is an error.
 - Limits follow each platform's page and unit: Pinterest's description holds 800 code points, Telegram 4,096 (1,024 for a photo caption), Discord 2,000, Lemmy's body 50,000, Threads counts each emoji as its UTF-8 bytes, Farcaster counts UTF-8 bytes and Bluesky graphemes.
-- A title taken from the content ends after a whole word.
+- A title taken from the content ends after a whole word; when not even its first word fits, the error names the setting to supply.
 
 ## License
 
