@@ -34,6 +34,16 @@ function blueskyLinks(text: string): string[] {
     .map((feature) => String(feature.uri));
 }
 
+/** The hashtags Bluesky tags in a text, found as the Bluesky pack finds them before it posts. */
+function blueskyTags(text: string): string[] {
+  const rich = new RichText({ text });
+  rich.detectFacetsWithoutResolution();
+  return (rich.facets ?? [])
+    .flatMap((facet) => facet.features)
+    .filter((feature) => feature.$type === 'app.bsky.richtext.facet#tag')
+    .map((feature) => String(feature.tag));
+}
+
 /** ASCII words of exactly `n` characters, ending in a letter. ASCII counts the same in every unit. */
 function words(n: number): string {
   const text = 'word '.repeat(Math.ceil(n / 5) + 1).slice(0, n);
@@ -272,12 +282,80 @@ describe('fitText', () => {
       expect(fit.omitted.text).toBe(content.slice(kept.length));
     }
 
-    // A run without spaces that holds a web address is kept or left out whole.
+    // A run without spaces is split before a web address in it; the address and the rest of the run stay whole.
     const linked = '詳しくはhttps://example.com/launchをご覧ください';
     expect(fitText({ optional: `${'a'.repeat(280)} ${linked}`, omission: '...' }, bluesky)).toMatchObject({
-      text: `${'a'.repeat(280)}...`,
-      omitted: { text: linked },
+      text: `${'a'.repeat(280)} 詳しくは...`,
+      omitted: { text: 'https://example.com/launchをご覧ください' },
     });
+  });
+
+  it('never cuts a hashtag written without spaces into a shorter one', () => {
+    const latin = `${'a'.repeat(292)} #AI活用 ${'b'.repeat(20)}`;
+    expect(fitText({ optional: latin, omission: '...' }, bluesky).text).toBe(`${'a'.repeat(292)}...`);
+
+    for (const content of [
+      latin,
+      `${'a'.repeat(290)} #東京オリンピック ${'b'.repeat(20)}`,
+      `${'今日は新しい機能を公開しました。'.repeat(18)} #東京オリンピック #新機能`,
+    ]) {
+      const fit = fitText({ optional: content, omission: '...' }, bluesky);
+      expect(fit.fits).toBe(true);
+      const tags = blueskyTags(content);
+      for (const tag of blueskyTags(fit.text)) expect(tags).toContain(tag);
+    }
+  });
+
+  it('splits text without spaces around a name with a dot in it, and keeps the name and a web address whole', () => {
+    const named = '今日はNode.jsの新しい機能を公開しました。'.repeat(15); // 360 graphemes, no whitespace
+    const fit = fitText({ optional: named, omission: '...' }, bluesky);
+    expect(fit.fits).toBe(true);
+    expect(fit.count).toBeGreaterThan(250);
+    const kept = fit.text.replace(/ ?\.\.\.$/, '');
+    expect(named.startsWith(kept)).toBe(true);
+    expect(kept.split('Node').length).toBe(kept.split('Node.js').length);
+
+    const linked = `${'今日は新しい機能を公開しました。'.repeat(24)}詳しくはhttps://example.com/launchをご覧ください`;
+    const cut = fitText({ optional: linked, omission: '...' }, bluesky);
+    expect(cut.fits).toBe(true);
+    expect(cut.count).toBeGreaterThan(250);
+    expect(cut.text).not.toContain('http');
+    expect(linked.startsWith(cut.text.slice(0, -3))).toBe(true);
+  });
+
+  it('keeps every word of a text that is over the limit only by its trailing whitespace', () => {
+    expect(fitText({ optional: `${'a'.repeat(300)}\n` }, bluesky)).toMatchObject({
+      text: 'a'.repeat(300),
+      count: 300,
+      fits: true,
+      omitted: { text: '' },
+    });
+    expect(fitText({ optional: `${'word '.repeat(60)}\n`, omission: '...' }, bluesky)).toMatchObject({
+      text: 'word '.repeat(60).trimEnd(),
+      count: 299,
+      omitted: { text: '' },
+    });
+  });
+
+  it('leaves out optional text that is only whitespace when the whole is over the limit, and keeps it when it fits', () => {
+    expect(fitText({ required: 'Hi', optional: ' '.repeat(400) }, bluesky)).toEqual({
+      text: 'Hi',
+      count: 2,
+      limit: 300,
+      unit: 'graphemes',
+      fits: true,
+      omitted: { text: '', tags: [], disclosures: [] },
+    });
+    expect(fitText({ optional: ' '.repeat(400) }, bluesky)).toMatchObject({ text: '', count: 0, fits: true });
+    expect(fitText({ required: 'Hi', optional: '  ' }, bluesky).text).toBe('Hi   ');
+  });
+
+  it('fits a long text without spaces whole word by whole word', { timeout: 60_000 }, () => {
+    const content = '我们今天发布了新功能'.repeat(30000); // 300,000 characters in one run
+    const fit = fitText({ optional: content, omission: '...' }, bluesky);
+    expect(fit.fits).toBe(true);
+    expect(fit.text.endsWith('...')).toBe(true);
+    expect(content.startsWith(fit.text.slice(0, -3))).toBe(true);
   });
 
   it('counts a web address at the weight the supplied count gives it', () => {
@@ -324,8 +402,18 @@ describe('fitText', () => {
       unit: 'graphemes',
       fits: false,
       overflow: 18,
+      overflows: [{ count: 318, limit: 300, unit: 'graphemes', overflow: 18 }],
       omitted: { text: 'more words', tags: [], disclosures: [] },
     });
+  });
+
+  it('reports the overflow in every measure the required parts alone are over', () => {
+    const fit = fitText({ required: FAMILY.repeat(200) + 'a'.repeat(400) }, bluesky);
+    expect(fit).toMatchObject({ fits: false, count: 600, limit: 300, unit: 'graphemes', overflow: 300 });
+    expect(fit.overflows).toEqual([
+      { count: 600, limit: 300, unit: 'graphemes', overflow: 300 },
+      { count: 5400, limit: 3000, unit: 'utf8-bytes', overflow: 2400 },
+    ]);
   });
 
   it('reserves required tags, adds optional tags only after every word, and places them as asked', () => {

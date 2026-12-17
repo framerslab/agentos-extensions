@@ -745,6 +745,45 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
     expect(executor).not.toHaveBeenCalled();
   });
 
+  it('reports a title fallback that does not fit in a dry run as a real run does', async () => {
+    const result = await tool.execute({
+      content: 'x'.repeat(101),
+      platforms: ['youtube'],
+      mediaUrls: ['https://cdn.example.com/v.mp4'],
+      dryRun: true,
+    });
+    const [youtube] = result.data!.results;
+    expect(youtube.success).toBe(false);
+    expect(youtube.error).toMatch(/platformConfigs\.youtube\.title/);
+  });
+
+  it('names the omission when the first word fits only without it', async () => {
+    const result = await tool.execute({ content: `${'a'.repeat(298)} bb`, platforms: ['bluesky'], dryRun: true });
+    const [bluesky] = result.data!.results;
+    expect(bluesky.success).toBe(false);
+    expect(bluesky.error).toMatch(/"\.\.\."/);
+    expect(bluesky.error).not.toMatch(/No whole word/);
+  });
+
+  it('takes a Lemmy post name on one line, and asks for a name when the content gives fewer than 3 characters', async () => {
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    const lemmy = { lemmy: { communityId: 7 } };
+
+    await tool.execute({ content: 'Launch day\nDetails inside', platforms: ['lemmy'], platformConfigs: lemmy });
+    expect(sentArgs(executor, 'lemmyPost')).toMatchObject({
+      name: 'Launch day Details inside',
+      body: 'Launch day\nDetails inside',
+    });
+
+    const short = createMockExecutor();
+    tool.setToolExecutor(short);
+    const result = await tool.execute({ content: 'Hi', platforms: ['lemmy'], platformConfigs: lemmy });
+    expect(result.data!.results[0]!.success).toBe(false);
+    expect(result.data!.results[0]!.error).toMatch(/platformConfigs\.lemmy\.name/);
+    expect(short).not.toHaveBeenCalled();
+  });
+
   it('posts a configured body whatever the base content counts, and takes a title from the content as before', async () => {
     const executor = createMockExecutor();
     tool.setToolExecutor(executor);
