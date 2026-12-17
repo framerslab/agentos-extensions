@@ -21,8 +21,8 @@
  * - `code-points`: Unicode code points.
  * - `utf16-units`: UTF-16 code units, the length of a JavaScript string.
  * - `utf8-bytes`: bytes of the text encoded as UTF-8.
- * - `threads-characters`: Threads' count, where an emoji counts as its UTF-8 bytes and any other character as its code
- *   points.
+ * - `threads-characters`: Threads' count, where an emoji counts as its UTF-8 bytes and any other character as its UTF-16
+ *   code units.
  * - `supplied`: the count function the caller supplied (X and Mastodon).
  */
 export type CountUnit =
@@ -115,7 +115,10 @@ export interface FitInput {
   readonly tagPlacement?: 'inline' | 'footer';
   /** Disclosures such as `Paid partnership with Acme`. */
   readonly disclosures?: readonly FitItem[];
-  /** Text put after the last kept word when words of the optional text are left out, such as `...`; counted. */
+  /**
+   * Text put after the last kept word when words of the optional text are left out, such as `...`; counted. When the
+   * last kept word holds a web address, a space comes before it, so the address stays as it was.
+   */
   readonly omission?: string;
 }
 
@@ -224,6 +227,15 @@ const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣|️/u;
 // Whitespace that separates words. No-break spaces join the words around them.
 const SEPARATOR = /^[^\S   ﻿]+$/u;
 
+const wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+// A web address in a word: a scheme, or a dot followed by a letter as before a domain's last label. A word that only
+// looks like one, such as `e.g.`, is treated as one, which costs at most a space.
+const ADDRESS = /:\/\/|[\p{L}\p{N}_-]\.\p{L}/u;
+
+// Scripts written without spaces between words.
+const NO_SPACE_SCRIPT = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+
 function countGraphemes(text: string): number {
   let count = 0;
   for (const _segment of graphemeSegmenter.segment(text)) count++;
@@ -246,12 +258,12 @@ function countUtf8Bytes(text: string): number {
   return bytes;
 }
 
-// Each emoji counts its UTF-8 bytes, as Threads states. Any other grapheme counts its code points, which is never less
-// than one character, however Threads reads it.
+// Each emoji counts its UTF-8 bytes, as Threads states. Any other grapheme counts its UTF-16 code units, as any
+// "characters" without a named unit here, since no other reading counts more.
 function countThreadsCharacters(text: string): number {
   let count = 0;
   for (const { segment } of graphemeSegmenter.segment(text)) {
-    count += EMOJI.test(segment) ? countUtf8Bytes(segment) : countCodePoints(segment);
+    count += EMOJI.test(segment) ? countUtf8Bytes(segment) : segment.length;
   }
   return count;
 }
@@ -365,21 +377,52 @@ interface Span {
   readonly end: number;
 }
 
-/** The words of a text, as UTF-16 offsets: runs of graphemes that are not all separator whitespace. */
+/**
+ * The words of a text, as UTF-16 offsets: runs of graphemes that are not all separator whitespace. A run in a script
+ * written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Burmese) is split further at the word boundaries
+ * `Intl.Segmenter` finds, each word keeping the punctuation after it, unless the run holds a web address.
+ */
 function wordSpans(text: string): Span[] {
   const spans: Span[] = [];
   let start = -1;
   let end = -1;
+  let graphemeStarts = new Set<number>();
+  const close = () => {
+    if (start >= 0) spans.push(...runSpans(text, start, end, graphemeStarts));
+    start = -1;
+    graphemeStarts = new Set<number>();
+  };
   for (const { segment, index } of graphemeSegmenter.segment(text)) {
     if (SEPARATOR.test(segment)) {
-      if (start >= 0) spans.push({ start, end });
-      start = -1;
+      close();
     } else {
       if (start < 0) start = index;
+      graphemeStarts.add(index);
       end = index + segment.length;
     }
   }
-  if (start >= 0) spans.push({ start, end });
+  close();
+  return spans;
+}
+
+/** The words of one run between separators: the run whole, or split between words of a script written without spaces. */
+function runSpans(text: string, start: number, end: number, graphemeStarts: ReadonlySet<number>): Span[] {
+  const run = text.slice(start, end);
+  if (!NO_SPACE_SCRIPT.test(run) || ADDRESS.test(run)) return [{ start, end }];
+  const spans: Span[] = [];
+  let spanStart = start;
+  let previous: string | undefined;
+  for (const { segment, index, isWordLike } of wordSegmenter.segment(run)) {
+    if (!isWordLike) continue;
+    const at = start + index;
+    const splits = previous !== undefined && (NO_SPACE_SCRIPT.test(previous) || NO_SPACE_SCRIPT.test(segment));
+    if (splits && at > spanStart && graphemeStarts.has(at)) {
+      spans.push({ start: spanStart, end: at });
+      spanStart = at;
+    }
+    previous = segment;
+  }
+  spans.push({ start: spanStart, end });
   return spans;
 }
 
@@ -424,7 +467,11 @@ export function fitText(input: FitInput, destination: Destination, supplied?: Su
     let body: string;
     if (kept === words.length) body = optional;
     else if (kept === 0) body = '';
-    else body = optional.slice(0, words[kept - 1].end) + omission;
+    else {
+      const last = words[kept - 1];
+      const joint = omission && ADDRESS.test(optional.slice(last.start, last.end)) ? ' ' : '';
+      body = optional.slice(0, last.end) + joint + omission;
+    }
     let text = '';
     const add = (separator: string, piece: string) => {
       if (piece) text = text ? text + separator + piece : piece;

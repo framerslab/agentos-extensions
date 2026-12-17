@@ -320,8 +320,9 @@ export class MultiChannelPostTool {
   /**
    * The text for one platform. A supplied version is counted and sent as written, never shortened. Otherwise the
    * content and the platform's hashtags are fitted to the platform's limit: whole words from the start of the content,
-   * then the hashtags while they fit, with `...` after the last word when words are left out. When the platform posts a
-   * configured or media body in place of this text, the text's limit blocks nothing.
+   * then the hashtags while they fit, with `...` after the last word when words are left out (after a space when that
+   * word holds a web address). When the platform posts a configured or media body in place of this text, the text's
+   * limit blocks nothing.
    */
   private adaptForPlatform(
     args: MultiChannelPostInput,
