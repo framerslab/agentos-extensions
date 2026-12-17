@@ -129,6 +129,13 @@ it("reads its settings from the extension manager's secrets", async () => {
   expect(api.asked[0].headers['x-api-key']).toBe('managed-key');
 });
 
+it("tells the agent to put each credit where the item's terms of use say, a programme's credits included", () => {
+  for (const { payload } of createExtensionPack({ options: {} } as never).descriptors) {
+    expect((payload as ITool).description).toContain('use.creditWhere');
+    expect((payload as ITool).description).toContain('in the credits of the programme');
+  }
+});
+
 describe('stock_search', () => {
   it('asks the API with the key in a header and gives each item its files, credit, licence and schema.org fields', async () => {
     const api = await serve(page([photo, catalogued]));
@@ -367,6 +374,23 @@ describe('stock_search', () => {
     vi.setSystemTime(NOW.getTime() + 60_000);
 
     expect((await call('stock_search', { query: 'rain' })).success).toBe(false);
+    expect(api.asked).toHaveLength(2);
+  });
+
+  it('refuses a waiting question with the wait that ends last, also when every read waits for less', async () => {
+    const api = await serve(
+      refusal(503, { code: 'SOURCES_UNAVAILABLE' }, { 'Retry-After': '1200' }),
+      refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '30' }),
+      page([photo]),
+    );
+    const call = tools(api.url);
+
+    await call('stock_search', { query: 'rain' });
+    await call('stock_search', { query: 'snow' });
+
+    // The time it names is the one that frees it.
+    expect(await call('stock_search', { query: 'rain' }))
+      .toMatchObject({ success: false, details: { code: 'SOURCES_UNAVAILABLE', retryAt: LATER } });
     expect(api.asked).toHaveLength(2);
   });
 
