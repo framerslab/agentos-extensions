@@ -1,6 +1,6 @@
 # Image Search Extension for AgentOS
 
-Unified stock photo search across Pexels, Unsplash, and Pixabay with automatic provider fallback.
+Stock photo search through a stock media API, or across Pexels, Unsplash, and Pixabay with your own keys.
 
 ## Installation
 
@@ -10,7 +10,7 @@ npm install @framers/agentos-ext-image-search
 
 ## Configuration
 
-Set one or more API keys:
+Set one or more of your own keys:
 
 ```bash
 PEXELS_API_KEY=your-key
@@ -18,17 +18,36 @@ UNSPLASH_ACCESS_KEY=your-key
 PIXABAY_API_KEY=your-key
 ```
 
+Or set a stock media API, which takes both of these. The address has no default:
+
+```bash
+STOCK_API_URL=https://stock.example.com/v1
+STOCK_API_KEY=your-key
+```
+
+The options are `pexelsApiKey`, `unsplashApiKey`, `pixabayApiKey`, `stockApiUrl` and `stockApiKey`; the secrets are `pexels.apiKey`, `unsplash.apiKey`, `pixabay.apiKey`, `stock.apiUrl` and `stock.apiKey`. [`@framers/agentos-ext-stock-media`](https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/media/stock-media#the-api-it-calls) describes the API and is the client used here.
+
 ## Tool: image_search
 
 **Input:**
 - `query` (string, required) -- Search query
-- `provider` (string: pexels/unsplash/pixabay/auto, default: auto) -- Image provider
+- `provider` (string: stock/pexels/unsplash/pixabay/auto, default: auto) -- Image provider
 - `limit` (number, 1-10, default: 3) -- Number of results
 - `orientation` (string: landscape/portrait/square) -- Image orientation
 
-**Output:** Array of images with `url`, `thumbnailUrl`, `photographer`, `attribution`.
+**Output:** Array of images with `url`, `thumbnailUrl`, `photographer`, `attribution`. Show the attribution with every image.
 
-Auto mode tries providers in order: Pexels -> Unsplash -> Pixabay.
+Auto mode takes the first provider that is set, in this order: the stock API, Pexels, Unsplash, Pixabay. It asks that one alone and does not go on to the next when it fails.
+
+## With the stock API
+
+Once both `STOCK_API_URL` and `STOCK_API_KEY` are set, every search goes through that API:
+
+- A direct provider's name picks that source of the API. `provider: "pexels"` searches the API's `pexels` source and sends nothing to Pexels.
+- No photo library is asked directly, also when the API answers that a source is at its limit or its budget is spent, refuses the key, or gives no answer. The call then fails with the reason and, in `details.retryAt`, the time to ask again. A failed search is never an empty list.
+- To search with your own keys again, unset either setting.
+
+Each image then also has `page`, `credit` (text and the address to link it to), `licence` and `seo` (alternative text and schema.org `ImageObject` fields with the licence), and the output has `complete`, `notices` to show beside the results, and a `note` for a list that is empty or partial. `url` is the smallest file at least 1200 pixels wide, or the largest there is. Photos that may only be shown from a saved copy are left out, and the `note` counts them. [How to show an item](https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/media/stock-media#showing-an-item) covers the credit and the markup.
 
 ## License
 

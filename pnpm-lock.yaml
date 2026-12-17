@@ -1203,6 +1203,10 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   registry/curated/media/image-search:
+    dependencies:
+      '@framers/agentos-ext-stock-media':
+        specifier: ^0.1.0
+        version: link:../stock-media
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7

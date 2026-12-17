@@ -151,7 +151,7 @@ An answer is `{ "success": true, "data": … }` or `{ "success": false, "error":
 
 - A source in `sources` is `{ id, state, reason, retryAt, nextPage }`. Its `state` is `fresh`, `stale`, `failed` or `off`.
 - A notice is `{ source, text, url }`.
-- An item has the fields shown above except `seo`, which the pack writes, and `mustSave`, which is `false` for an item that may be shown as it is. `addressesExpireAt`, `rightsExpireAt`, `origin` (`{ id, name, type }`, the catalogue an item comes from) and `credit.copyright` are read when present. A file with `role: "preview"` is a sample and is not given.
+- An item has the fields shown above except `seo`, which the pack writes. Its `sizes` run from the smallest file to the largest. It also has `mustSave`, which is `false` when the item may be shown as it is. `addressesExpireAt`, `rightsExpireAt`, `origin` (`{ id, name, type }`, the catalogue an item comes from) and `credit.copyright` are read when present. A file with `role: "preview"` is a sample and is not given.
 - Every address is `https`.
 
 ## From code
