@@ -169,7 +169,7 @@ try {
 }
 ```
 
-`@framers/agentos-ext-image-search` uses it for its `stock` provider.
+A caller that shows every item with its credit beside it passes `besideOnly: true`: items whose credit goes in the credits of a programme are then left out and counted in the `note`, and a partial page left with nothing fails as `INCOMPLETE`. `@framers/agentos-ext-image-search` uses the client this way for its `stock` provider.
 
 ## License
 

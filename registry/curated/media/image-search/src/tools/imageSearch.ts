@@ -143,17 +143,13 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
   private async searchStock({ query, provider, orientation }: ImageSearchInput, limit: number): Promise<ToolExecutionResult<ImageSearchOutput>> {
     const sources = provider && provider !== 'auto' && provider !== 'stock' ? [provider] : undefined;
     try {
-      const { items, complete, notices, note } = await this.stock.search({ query, orientation, sources, perSource: limit > 5 ? 10 : 5 });
-      // An image here is shown with its attribution beside it, and an item's terms may put its credit in the credits
-      // of a programme instead.
-      const shown = items.filter(item => item.use?.creditWhere !== 'programme');
-      const programme = items.length - shown.length;
-      const images = shown.slice(0, limit).map(stockImage);
-      const notes = [note, programme && `${programme} left out: their credit goes in the credits of a programme.`].filter(Boolean).join(' ');
-      return {
-        success: true,
-        output: { query, provider: 'stock', images, totalResults: images.length, complete, notices, ...(notes && { note: notes }) },
-      };
+      // An image here is shown with its attribution beside it, so an item whose terms put its credit in the credits of a
+      // programme is left out.
+      const { items, complete, notices, note } = await this.stock.search({
+        query, orientation, sources, perSource: limit > 5 ? 10 : 5, besideOnly: true,
+      });
+      const images = items.slice(0, limit).map(stockImage);
+      return { success: true, output: { query, provider: 'stock', images, totalResults: images.length, complete, notices, note } };
     } catch (err) {
       return failureOf('Image search failed, which is not an empty result', err);
     }

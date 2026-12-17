@@ -48,6 +48,11 @@ export interface StockQuery {
   /** The rows of each source on a page. */
   perSource?: 5 | 10 | 20 | 40;
   page?: number;
+  /**
+   * Leave out items whose credit goes in the credits of a programme, for a caller that shows each item with its credit
+   * beside it. They are counted in the `note`, and a partial page left with nothing is a failure.
+   */
+  besideOnly?: boolean;
 }
 
 /** One page of a search. */
@@ -194,7 +199,7 @@ export class StockClient {
    * @throws StockError when the search failed, also when a source gave no answer and the others had nothing.
    */
   async search(ask: StockQuery): Promise<StockPage> {
-    const { kind = 'photo', page = 1, perSource = 5, sources: wanted, orientation, size, minSeconds, maxSeconds } = ask;
+    const { kind = 'photo', page = 1, perSource = 5, sources: wanted, orientation, size, minSeconds, maxSeconds, besideOnly } = ask;
     const query = String(ask.query ?? '').trim();
     const filters = { q: query, kind, orientation, size, minSeconds, maxSeconds, sources: wanted?.join(',') || undefined, perSource, page };
     const params = new URLSearchParams();
@@ -210,9 +215,11 @@ export class StockClient {
     const items: StockItem[] = [];
     let unsaved = 0;
     let unread = 0;
+    let programme = 0;
     for (const row of data.items) {
       const item = readItem(row, now);
-      if (item?.kind === kind) items.push(item);
+      if (item?.kind === kind && besideOnly && item.use?.creditWhere === 'programme') programme++;
+      else if (item?.kind === kind) items.push(item);
       else if (isRecord(row) && row.mustSave === true) unsaved++;
       else unread++;
     }
@@ -228,8 +235,9 @@ export class StockClient {
     }
 
     const note = [
-      !items.length && !unsaved && 'Nothing matched.',
+      !items.length && !unsaved && !programme && 'Nothing matched.',
       unsaved && `${unsaved} left out: they may only be shown from a saved copy.`,
+      programme && `${programme} left out: their credit goes in the credits of a programme.`,
       !complete && `This list is partial.${failed}`,
     ].filter(Boolean).join(' ');
     return {
