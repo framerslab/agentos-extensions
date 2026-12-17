@@ -477,6 +477,17 @@ describe('stock_search', () => {
     expect(api.asked).toHaveLength(2);
   });
 
+  it('holds every read until the time the answer names, also when its Retry-After is 0', async () => {
+    const api = await serve(refusal(429, { code: 'TOO_MANY_REQUESTS', retryAt: LATER }, { 'Retry-After': '0' }), page([photo]));
+    const call = tools(api.url);
+
+    for (const query of ['rain', 'snow']) {
+      expect(await call('stock_search', { query }))
+        .toMatchObject({ success: false, details: { code: 'TOO_MANY_REQUESTS', retryAt: LATER } });
+    }
+    expect(api.asked).toHaveLength(1);
+  });
+
   it('names the wait another read was given meanwhile when a partial page with nothing gives no time', async () => {
     const api = await serve(
       refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '30' }),

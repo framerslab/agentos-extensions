@@ -128,10 +128,10 @@ A failure is `{ success: false, error, details }`, and never an empty list. `det
 | `code` | Meaning | What waits |
 |---|---|---|
 | `NOT_CONFIGURED` | A setting is missing, or the address is not one to send a key to | Nothing is sent |
-| `INCOMPLETE` | A source gave no answer and the others had nothing. The error names it with its reason, such as `limited`, `budget` or `timeout` | That question, until `retryAt`, when every source that failed gave a time. Else nothing, unless another read's wait holds the question, whose time `retryAt` then names |
+| `INCOMPLETE` | The page is partial and has no item to give: a source gave no answer and the others had nothing, or no row the API gave could be read. The error names each source that failed with its reason, such as `limited`, `budget` or `timeout`, and counts the rows that could not be read | That question, until `retryAt`, when every source that failed gave a time. Else nothing, unless another read's wait holds the question, whose time `retryAt` then names |
 | `SOURCES_UNAVAILABLE` | No source answered | That question, until `retryAt` |
-| `TOO_MANY_REQUESTS` | The key has asked too often | Every read, until `retryAt`. A `Retry-After` of 0 holds nothing |
-| `KEY_REQUIRED` | The API refused the key | Every read, for a minute |
+| `TOO_MANY_REQUESTS` | The key has asked too often | Every read, until `retryAt`: the time the answer names, else its `Retry-After`, else a minute. A `Retry-After` of 0 holds nothing when the answer names no time |
+| `KEY_REQUIRED` | The API refused the key | Every read, until `retryAt`, which is found as for `TOO_MANY_REQUESTS` |
 | `NO_ANSWER` | No connection, no answer in ten seconds, or an answer that is not the API's | Every read, until its `Retry-After`, else for a minute |
 | `INVALID_REQUEST` | The API refused an argument. The error names it | Nothing |
 | `ITEM_NOT_FOUND`, `NEEDS_SAVED_COPY`, `BAD_ANSWER` | No such item; one that needs a saved copy; another item, or one that cannot be read | Nothing |
