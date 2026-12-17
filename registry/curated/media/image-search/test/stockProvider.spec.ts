@@ -104,6 +104,19 @@ describe('image_search with a stock API', () => {
     expect(output.images[1].height).toBeUndefined();
   });
 
+  it('leaves out a photo whose credit goes in the credits of a programme, and says so', async () => {
+    const url = await serve(200, page([
+      { ...photo('1'), use: { creditRequired: true, creditWhere: 'programme', hotlinkOnly: false } },
+      { ...photo('2'), use: { creditRequired: true, creditWhere: 'beside', hotlinkOnly: false } },
+    ], true, [pexels]));
+
+    const { output } = await stockAt(url).execute({ query: 'rain' }, {});
+
+    // This tool's images are shown with their attribution beside them, where such a credit may not go.
+    expect(output.images.map((image: { id: string }) => image.id)).toEqual(['2']);
+    expect(output.note).toContain('1 left out');
+  });
+
   it('searches a provider the call names through the stock API', async () => {
     const url = await serve(200, page([photo('1')], true, [pexels]));
     const search = stockAt(url);
