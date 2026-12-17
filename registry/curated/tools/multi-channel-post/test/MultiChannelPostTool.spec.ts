@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { RichText } from '@atproto/api';
 import { countMastodonCharacters } from '@framers/agentos-ext-channel-mastodon';
 import {
   MultiChannelPostTool,
@@ -674,6 +675,24 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
     const word = await run('x'.repeat(400));
     expect(word.success).toBe(false);
     expect(word.error).toMatch(/whole word/);
+  });
+
+  it('cuts text written without spaces between words, and keeps a cut web address linkable on Bluesky', async () => {
+    const run = async (content: string) =>
+      (await tool.execute({ content, platforms: ['bluesky'], dryRun: true })).data!.results[0]!;
+
+    const japanese = '今日は新しい機能を公開しました。'.repeat(20); // 320 graphemes, no whitespace
+    const cut = await run(japanese);
+    expect(cut).toMatchObject({ success: true, limit: 300 });
+    expect(cut.adaptedContent.endsWith('...')).toBe(true);
+    expect(japanese.startsWith(cut.adaptedContent.slice(0, -3))).toBe(true);
+
+    const link = await run(`${'a'.repeat(250)} https://example.com/launch ${'b'.repeat(30)}`);
+    expect(link).toMatchObject({ success: true, adaptedContent: `${'a'.repeat(250)} https://example.com/launch ...` });
+    const rich = new RichText({ text: link.adaptedContent });
+    rich.detectFacetsWithoutResolution();
+    const uris = (rich.facets ?? []).flatMap((facet) => facet.features).map((feature) => feature.uri);
+    expect(uris).toEqual(['https://example.com/launch']);
   });
 
   it('fits the title fallbacks to whole words and keeps a title that fits as it is', async () => {

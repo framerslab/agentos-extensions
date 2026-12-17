@@ -59,6 +59,7 @@
     "@framers/agentos": ">=0.10.40"
   },
   "devDependencies": {
+    "@atproto/api": "^0.13.0",
     "@framers/agentos": "workspace:^",
     "@framers/agentos-ext-channel-mastodon": "workspace:^",
     "@types/node": "^20.12.12",

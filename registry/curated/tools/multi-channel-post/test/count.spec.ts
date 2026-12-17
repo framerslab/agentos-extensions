@@ -1,10 +1,11 @@
 /**
  * @fileoverview Counting and fitting through the package's public entry: each destination's unit and limit, at, one
  * under and one over it, and texts no fit may break (a joined emoji, an accent in two parts, a long word, a web
- * address with its query and fragment, a required disclosure).
+ * address with its query and fragment, a required disclosure, text written without spaces).
  */
 
 import { describe, expect, it } from 'vitest';
+import { RichText } from '@atproto/api';
 import { countMastodonCharacters } from '@framers/agentos-ext-channel-mastodon';
 import { countText, fitText } from '../src/index.js';
 
@@ -22,6 +23,16 @@ const SUPPLIED = {
   twitter: { count: xCount, limit: 280 },
   mastodon: { count: countMastodonCharacters, limits: MASTODON_LIMITS },
 };
+
+/** The web addresses Bluesky links in a text, found as the Bluesky pack finds them before it posts. */
+function blueskyLinks(text: string): string[] {
+  const rich = new RichText({ text });
+  rich.detectFacetsWithoutResolution();
+  return (rich.facets ?? [])
+    .flatMap((facet) => facet.features)
+    .filter((feature) => feature.$type === 'app.bsky.richtext.facet#link')
+    .map((feature) => String(feature.uri));
+}
 
 /** ASCII words of exactly `n` characters, ending in a letter. ASCII counts the same in every unit. */
 function words(n: number): string {
@@ -105,6 +116,14 @@ describe('countText', () => {
     expect(countText(word, { network: 'threads' }).count).toBe(5);
     expect(countText(word, { network: 'discord' }).count).toBe(5);
     expect(countText(word, { network: 'farcaster' }).count).toBe(6);
+  });
+
+  it('counts a Threads character that is not an emoji in UTF-16 code units, which no reading of "characters" exceeds', () => {
+    // Mathematical bold capital A: one code point, two UTF-16 code units.
+    const bold = '\u{1D400}';
+    expect(countText(bold.repeat(250), { network: 'threads' })).toEqual({ count: 500, limit: 500, unit: 'threads-characters' });
+    expect(countText(bold.repeat(500), { network: 'threads' })).toEqual({ count: 1000, limit: 500, unit: 'threads-characters' });
+    expect(countText(`${bold}${FAMILY}`, { network: 'threads' }).count).toBe(27);
   });
 
   it('reports the Bluesky byte limit when it binds before the grapheme limit', () => {
@@ -216,6 +235,49 @@ describe('fitText', () => {
     expect(reserved.text.endsWith(`... ${LINK}`)).toBe(true);
     expect(reserved.text.split(LINK)).toHaveLength(2);
     expect(reserved.count).toBeLessThanOrEqual(2000);
+  });
+
+  it('never joins the omission to a web address, so Bluesky links the address it linked before the cut', () => {
+    const content = `${'a'.repeat(200)} ${LINK} ${'b'.repeat(40)}`;
+    const fit = fitText({ optional: content, omission: '...' }, bluesky);
+    expect(fit.text).toBe(`${'a'.repeat(200)} ${LINK} ...`);
+    expect(blueskyLinks(fit.text)).toEqual([LINK]);
+
+    const long = 'x'.repeat(400);
+    for (const [kept, address] of [
+      ['see https://example.com/a.', 'https://example.com/a'],
+      ['see example.com/a', 'https://example.com/a'],
+      ['see www.example.com/a/', 'https://www.example.com/a/'],
+    ]) {
+      expect(blueskyLinks(`${kept} ${long}`)).toEqual([address]);
+      const cut = fitText({ optional: `${kept} ${long}`, omission: '...' }, bluesky);
+      expect(cut.text).toBe(`${kept} ...`);
+      expect(blueskyLinks(cut.text)).toEqual([address]);
+    }
+  });
+
+  it('cuts Japanese and Thai, written without spaces, between whole words', () => {
+    const wordStarts = (text: string) =>
+      new Set([...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)].map((segment) => segment.index));
+    for (const sentence of ['今日は新しい機能を公開しました。', 'วันนี้เราเปิดตัวฟีเจอร์ใหม่ให้ทุกคนได้ลองใช้งาน']) {
+      const content = sentence.repeat(30);
+      expect(countText(content, bluesky).count).toBeGreaterThan(300);
+      const fit = fitText({ optional: content, omission: '...' }, bluesky);
+      expect(fit.fits).toBe(true);
+      expect(fit.count).toBeGreaterThan(250);
+      expect(fit.text.endsWith('...')).toBe(true);
+      const kept = fit.text.slice(0, -3);
+      expect(content.startsWith(kept)).toBe(true);
+      expect(wordStarts(content).has(kept.length)).toBe(true);
+      expect(fit.omitted.text).toBe(content.slice(kept.length));
+    }
+
+    // A run without spaces that holds a web address is kept or left out whole.
+    const linked = '詳しくはhttps://example.com/launchをご覧ください';
+    expect(fitText({ optional: `${'a'.repeat(280)} ${linked}`, omission: '...' }, bluesky)).toMatchObject({
+      text: `${'a'.repeat(280)}...`,
+      omitted: { text: linked },
+    });
   });
 
   it('counts a web address at the weight the supplied count gives it', () => {
