@@ -726,6 +726,68 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
     expect(executor).not.toHaveBeenCalled();
   });
 
+  it('posts a configured body whatever the base content counts, and takes a title from the content as before', async () => {
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    const video = 'https://cdn.example.com/video.mp4';
+
+    // Each platform's body comes from platformConfigs or the media, so the base content is never sent as the body.
+    const result = await tool.execute({
+      content: 'x'.repeat(60001),
+      adaptations: { lemmy: 'y'.repeat(60001) },
+      platforms: ['reddit', 'youtube', 'pinterest', 'tiktok', 'lemmy'],
+      mediaUrls: [video],
+      platformConfigs: {
+        reddit: { title: 'Title', content: 'Actual short body', type: 'text' },
+        youtube: { title: 'Title', description: 'Short description' },
+        pinterest: { boardId: 'board-1', title: 'Title', description: 'Short description' },
+        tiktok: { caption: 'Short caption' },
+        lemmy: { communityId: 7, name: 'Title', body: 'Short body' },
+      },
+    });
+
+    expect(result.data!.results.map((r) => [r.platform, r.success, r.error])).toEqual([
+      ['reddit', true, undefined],
+      ['youtube', true, undefined],
+      ['pinterest', true, undefined],
+      ['tiktok', true, undefined],
+      ['lemmy', true, undefined],
+    ]);
+    expect(sentArgs(executor, 'redditSubmitPost')).toMatchObject({ title: 'Title', content: 'Actual short body' });
+    expect(sentArgs(executor, 'youtubeUpload')).toMatchObject({ title: 'Title', description: 'Short description' });
+    expect(sentArgs(executor, 'pinterestPin')).toMatchObject({ title: 'Title', description: 'Short description' });
+    expect(sentArgs(executor, 'tiktokUpload')).toMatchObject({ caption: 'Short caption' });
+    expect(sentArgs(executor, 'lemmyPost')).toMatchObject({ name: 'Title', body: 'Short body' });
+
+    // An image post's body is the media address; its title still comes from the content.
+    const image = createMockExecutor();
+    tool.setToolExecutor(image);
+    const picture = await tool.execute({
+      content: `Launch day ${'x'.repeat(40001)}`,
+      platforms: ['reddit'],
+      mediaUrls: ['https://cdn.example.com/photo.jpg'],
+    });
+    expect(picture.data!.results[0]).toMatchObject({ success: true });
+    expect(sentArgs(image, 'redditSubmitPost')).toMatchObject({
+      title: 'Launch day',
+      content: 'https://cdn.example.com/photo.jpg',
+      type: 'image',
+    });
+
+    // With the body configured but no title, a first word too long for the title is reported, never sent empty.
+    const untitled = createMockExecutor();
+    tool.setToolExecutor(untitled);
+    const noTitle = await tool.execute({
+      content: 'x'.repeat(6000),
+      platforms: ['youtube'],
+      mediaUrls: [video],
+      platformConfigs: { youtube: { description: 'Short description' } },
+    });
+    expect(noTitle.data!.results[0]!.success).toBe(false);
+    expect(noTitle.data!.results[0]!.error).toMatch(/platformConfigs\.youtube\.title/);
+    expect(untitled).not.toHaveBeenCalled();
+  });
+
   it('needs a supplied count for X and Mastodon, and posts to the other networks', async () => {
     const bare = new MultiChannelPostTool();
     const executor = createMockExecutor();
