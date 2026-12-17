@@ -117,6 +117,16 @@ describe('image_search with a stock API', () => {
     expect(output.note).toContain('1 left out');
   });
 
+  it('gives a photo the terms of use the API names, such as a file shown only from its own address', async () => {
+    const use = { creditRequired: true, creditWhere: null, hotlinkOnly: true };
+    const url = await serve(200, page([{ ...photo('1'), use }, photo('2')], true, [pexels]));
+
+    const { output } = await stockAt(url).execute({ query: 'rain' }, {});
+
+    expect(output.images[0].use).toEqual(use);
+    expect(output.images[1].use).toBeUndefined();
+  });
+
   it('searches a provider the call names through the stock API', async () => {
     const url = await serve(200, page([photo('1')], true, [pexels]));
     const search = stockAt(url);
