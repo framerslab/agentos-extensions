@@ -53,6 +53,15 @@ function tools(url?: string, key: string | undefined = `key-${++keys}`) {
   };
 }
 
+/** The built pack's tools, loaded by an extension manager that holds these secrets. CI builds before it tests. */
+async function managed(secrets: Record<string, string>) {
+  const module = new URL('../dist/index.js', import.meta.url).href;
+  const extensions = new ExtensionManager({ secrets, manifest: { packs: [{ module }] } });
+  await extensions.loadManifest();
+  return async (name: string, args: Record<string, unknown>) =>
+    extensions.getRegistry<ITool>('tool').getActive(name)?.payload.execute(args, {} as never);
+}
+
 const photo = {
   source: 'pexels', kind: 'photo', id: '101', title: 'Rain on a city street',
   maker: { name: 'Ana Example', url: 'https://www.pexels.com/@ana-example' },
@@ -105,14 +114,19 @@ afterEach(async () => {
 });
 
 it('loads through the extension manager without its settings, and says so when it is called', async () => {
-  const extensions = new ExtensionManager({ manifest: { packs: [{ factory: () => createExtensionPack({ options: {} }) }] } });
-  await extensions.loadManifest();
-
+  const call = await managed({});
   for (const name of ['stock_search', 'stock_item']) {
-    const tool = extensions.getRegistry<ITool>('tool').getActive(name)?.payload;
-    expect(await tool?.execute({ query: 'rain', source: 'pexels', kind: 'photo', id: '1' }, {} as never))
+    expect(await call(name, { query: 'rain', source: 'pexels', kind: 'photo', id: '1' }))
       .toMatchObject({ success: false, details: { code: 'NOT_CONFIGURED' } });
   }
+});
+
+it("reads its settings from the extension manager's secrets", async () => {
+  const api = await serve(page([photo]));
+  const call = await managed({ 'stock.apiUrl': api.url, 'stock.apiKey': 'managed-key' });
+
+  expect(await call('stock_search', { query: 'rain' })).toMatchObject({ success: true, output: { items: [{ id: '101' }] } });
+  expect(api.asked[0].headers['x-api-key']).toBe('managed-key');
 });
 
 describe('stock_search', () => {
@@ -347,7 +361,9 @@ describe('stock_search', () => {
     const api = await serve(down('1200'), down('30', 100), page([photo]));
     const call = tools(api.url);
 
-    await Promise.all([call('stock_search', { query: 'rain' }), call('stock_search', { query: 'rain' })]);
+    // Both are told the time the client will keep to.
+    const answers = await Promise.all([call('stock_search', { query: 'rain' }), call('stock_search', { query: 'rain' })]);
+    expect(answers.map(({ details }) => details.retryAt)).toEqual([LATER, LATER]);
     vi.setSystemTime(NOW.getTime() + 60_000);
 
     expect((await call('stock_search', { query: 'rain' })).success).toBe(false);

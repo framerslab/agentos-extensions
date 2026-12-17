@@ -51,6 +51,8 @@ const page = (items: unknown[], complete: boolean, sources: unknown[]) =>
 const pexels = { id: 'pexels', state: 'fresh', reason: null };
 
 beforeEach(() => {
+  vi.stubEnv('STOCK_API_URL', '');
+  vi.stubEnv('STOCK_API_KEY', '');
   asked = [];
   outside = [];
   vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
@@ -62,6 +64,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   if (server) await new Promise(resolve => server!.close(resolve));
   server = undefined;
 });
