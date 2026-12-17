@@ -6,7 +6,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ExtensionManager, type ITool } from '@framers/agentos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createExtensionPack } from '../src/index.js';
+import { createExtensionPack, stockClient } from '../src/index.js';
 
 const NOW = new Date('2026-12-15T09:00:00.000Z');
 const LATER = '2026-12-15T09:20:00.000Z';
@@ -443,6 +443,52 @@ describe('stock_search', () => {
 
     expect(await tools(api.url)('stock_search', { query: 'rain' })).toMatchObject({ success: false, details: { code: 'NO_ANSWER' } });
     expect(elsewhere.asked).toHaveLength(0);
+  });
+
+  it.each(['?', '#'])('refuses an address that ends in %s, and sends nothing', async mark => {
+    const api = await serve(page([photo]));
+
+    expect(await tools(`${api.url}${mark}`)('stock_search', { query: 'rain' }))
+      .toMatchObject({ success: false, details: { code: 'NOT_CONFIGURED' } });
+    expect(api.asked).toHaveLength(0);
+  });
+
+  it('waits for nothing when the API asks for no wait', async () => {
+    const api = await serve(refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '0' }), page([photo]));
+    const call = tools(api.url);
+
+    expect(await call('stock_search', { query: 'rain' }))
+      .toMatchObject({ success: false, details: { code: 'TOO_MANY_REQUESTS', retryAt: NOW.toISOString() } });
+    expect((await call('stock_search', { query: 'rain' })).success).toBe(true);
+    expect(api.asked).toHaveLength(2);
+  });
+
+  it('names the wait another read was given meanwhile when a partial page with nothing gives no time', async () => {
+    const api = await serve(
+      refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '30' }),
+      { ...page([], { complete: false, sources: [{ id: 'pixabay', state: 'failed', reason: 'timeout' }] }), delay: 100 },
+    );
+    const call = tools(api.url);
+
+    // Both are on their way before either is answered, and the key waits by the time the partial page comes.
+    const [, partial] = await Promise.all([call('stock_search', { query: 'rain' }), call('stock_search', { query: 'snow' })]);
+    expect(partial).toMatchObject({ success: false, details: { code: 'INCOMPLETE', retryAt: '2026-12-15T09:00:30.000Z' } });
+  });
+
+  it('keeps a wait that comes of leaving programme credits out from the searches that keep them', async () => {
+    const programme = { ...catalogued, use: { ...catalogued.use, creditWhere: 'programme' } };
+    const api = await serve(page([programme], { complete: false, sources: [{ id: 'museum', state: 'failed', reason: 'limited', retryAt: LATER }] }));
+    const key = `shared-${++keys}`;
+    // The client as image_search asks it, leaving out the items whose credit goes in a programme's credits.
+    const beside = () => stockClient({ url: api.url, key }).search({ query: 'rain', besideOnly: true });
+
+    await expect(beside()).rejects.toMatchObject({ code: 'INCOMPLETE', retryAt: LATER });
+    expect(await tools(api.url, key)('stock_search', { query: 'rain' }))
+      .toMatchObject({ success: true, output: { complete: false, items: [{ source: 'museum', id: 'a/b?c' }] } });
+    expect(api.asked).toHaveLength(2);
+
+    await expect(beside()).rejects.toMatchObject({ code: 'INCOMPLETE', retryAt: LATER });
+    expect(api.asked).toHaveLength(2);
   });
 });
 
