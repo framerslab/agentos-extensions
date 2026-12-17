@@ -136,7 +136,7 @@ A failure is `{ success: false, error, details }`, and never an empty list. `det
 | `INVALID_REQUEST` | The API refused an argument. The error names it | Nothing |
 | `ITEM_NOT_FOUND`, `NEEDS_SAVED_COPY`, `BAD_ANSWER` | No such item; one that needs a saved copy; another item, or one that cannot be read | Nothing |
 
-A read that waits is answered with the same failure and sends nothing. The pack remembers the waits of up to 1,000 questions. All packs in a process with the same address and key share the wait. The pack never goes round a limit: it asks no photo library directly, whatever the API answers.
+A read that waits is answered with the same failure and sends nothing. When a question and the key both wait, its failure is that of the wait that ends last, whichever answer came last, so its `retryAt` is the time the question can be asked again. The pack remembers the waits of up to 1,000 questions. All packs in a process with the same address and key share the wait. The pack never goes round a limit: it asks no photo library directly, whatever the API answers.
 
 ## The API it calls
 

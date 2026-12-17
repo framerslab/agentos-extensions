@@ -231,7 +231,7 @@ export class StockClient {
       const message = `The search did not finish.${failed}`;
       // A source that gave no time, such as one that was slow, may answer at once.
       if (!times.length || !until) throw new StockError('INCOMPLETE', message, undefined, sources);
-      throw this.wait(path, 'INCOMPLETE', message, until, sources);
+      throw this.wait(path, 'question', 'INCOMPLETE', message, until, sources);
     }
 
     const note = [
@@ -302,7 +302,7 @@ export class StockClient {
       });
     } catch {
       // The cause can quote the request, key included, so it goes no further.
-      throw this.wait(undefined, 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
+      throw this.wait(path, 'key', 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
     }
     // A gateway's page is no JSON, and its Retry-After counts all the same.
     const body: unknown = await response.json().catch(() => undefined);
@@ -313,9 +313,9 @@ export class StockClient {
     const code = textOf(error.code);
     const { status } = response;
     const until = retryTime(error, response.headers.get('Retry-After'), Date.now());
-    if (!code || response.ok) throw this.wait(undefined, 'NO_ANSWER', 'The stock API did not answer.', until);
-    if (status === 401 || status === 403) throw this.wait(undefined, code, 'The stock API refused the key in STOCK_API_KEY.', until);
-    if (status === 429) throw this.wait(undefined, code, 'The stock API has had too many requests with this key.', until);
+    if (!code || response.ok) throw this.wait(path, 'key', 'NO_ANSWER', 'The stock API did not answer.', until);
+    if (status === 401 || status === 403) throw this.wait(path, 'key', code, 'The stock API refused the key in STOCK_API_KEY.', until);
+    if (status === 429) throw this.wait(path, 'key', code, 'The stock API has had too many requests with this key.', until);
     if (status === 404) {
       throw new StockError(code, code === 'ITEM_NOT_FOUND' ? 'The stock API has no such item.' : 'STOCK_API_URL is not the base address of a stock API.');
     }
@@ -324,19 +324,23 @@ export class StockClient {
       throw new StockError(code, `The stock API refused the request${field ? ` for its ${field}` : ''}.`);
     }
     const sources = reportsOf(error.sources);
-    throw this.wait(path, code, `The stock API could not answer.${silent(sources)}`, until, sources);
+    throw this.wait(path, 'question', code, `The stock API could not answer.${silent(sources)}`, until, sources);
   }
 
   /**
-   * Holds a read, or every read when no path is given, and gives the failure to answer with until then. That is the
-   * failure of the wait that ends last, so the time it names is the one the client keeps to.
+   * Holds the question a read asked, or every read with the key, and gives the failure to answer that read with until
+   * then. That is the failure of the wait on it that ends last, the question's own or the key's, so the time it names
+   * is the one the client keeps to.
    */
-  private wait(path: string | undefined, code: string, message: string, until: number, sources?: StockSourceReport[]): StockError {
+  private wait(
+    path: string, holds: 'question' | 'key', code: string, message: string, until: number, sources?: StockSourceReport[],
+  ): StockError {
     const retryAt = new Date(until).toISOString();
     const error = new StockError(code, `${message} Ask again after ${retryAt}.`, retryAt, sources);
-    if (path === undefined) {
+    if (holds === 'key') {
       this.every = longer(this.every, { until, error });
-      return this.every.error;
+      // Another read of the same question may have been told to wait longer while this one was on its way.
+      return longer(this.waits.get(path), this.every).error;
     }
     const held = longer(this.waits.get(path), { until, error });
     this.waits.set(path, held);
