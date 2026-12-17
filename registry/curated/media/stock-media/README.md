@@ -13,8 +13,8 @@ npm install @framers/agentos-ext-stock-media
 ## Configure
 
 ```bash
-STOCK_API_URL=https://stock.example.com/v1
-STOCK_API_KEY=your-key
+export STOCK_API_URL=https://stock.example.com/v1
+export STOCK_API_KEY=your-key
 ```
 
 | Setting | Secret | Option | Notes |
@@ -22,21 +22,20 @@ STOCK_API_KEY=your-key
 | `STOCK_API_URL` | `stock.apiUrl` | `apiUrl` | The API's base address. It has no default. It is `https`, or `http` on this machine, with no name, password or query in it |
 | `STOCK_API_KEY` | `stock.apiKey` | `apiKey` | Sent in the `X-API-Key` header, from the server alone. Never put it in a browser |
 
-An option wins over a secret, and a secret over the environment. Without both settings the tools are there and answer that they are not configured, naming the one that is missing.
+An option wins over a secret, and a secret over the environment. Options go in the pack's manifest entry, and secrets in the manager's `secrets`. Without both settings the tools are there and answer that they are not configured, naming the one that is missing.
 
 ```typescript
 import { ExtensionManager } from '@framers/agentos';
-import { createExtensionPack } from '@framers/agentos-ext-stock-media';
 
 const extensions = new ExtensionManager({
-  manifest: { packs: [{ factory: () => createExtensionPack({ options: {} }) }] },
+  manifest: { packs: [{ package: '@framers/agentos-ext-stock-media' }] },
 });
 await extensions.loadManifest();
 ```
 
 ## `stock_search`
 
-Finds photos or clips by words.
+Finds photos or clips by words. The table lists its arguments, and the block under it shows the `output` of a successful call, `{ success: true, output }`.
 
 | Argument | Values |
 |---|---|
@@ -103,7 +102,7 @@ Reads one item again by the `source`, `kind` and `id` a search gave. The output 
 
 ### Showing an item
 
-- Show `credit.text`, linked to `credit.url`, beside the item. For an item used inside a video, put it in the written credits and never on the picture.
+- Show `credit.text`, linked to `credit.url`, beside the item. Inside a video, put it in the written credits and never on the picture, and skip an item whose `use.creditWhere` is `beside`.
 - Show the `notices` beside the results.
 - Show whatever else `credit` holds, such as disclaimers or the credits of works the item is made from.
 - Write `seo.alt` as the picture's alternative text and `seo.jsonLd` as a JSON-LD script, on a page search engines can read. The fields are those of [Google's image licence metadata](https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata), which covers pictures. A clip has the same schema.org fields, and Google's page says nothing of them.
@@ -123,7 +122,7 @@ const script = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
 
 ## When a search fails
 
-A failure is `{ success: false, error, details }`, and never an empty list. `details` has a `code`, a `retryAt` when the API or the pack gives a time, and the `sources` with how each one answered.
+A failure is `{ success: false, error, details }`, and never an empty list. `details` has a `code`, a `retryAt` when the API or the pack gives a time, and the `sources` with how each one answered. Only an unexpected error comes without `details`.
 
 | `code` | Meaning | What waits |
 |---|---|---|
@@ -136,7 +135,7 @@ A failure is `{ success: false, error, details }`, and never an empty list. `det
 | `INVALID_REQUEST` | The API refused an argument. The error names it | Nothing |
 | `ITEM_NOT_FOUND`, `NEEDS_SAVED_COPY`, `BAD_ANSWER` | No such item; one that needs a saved copy; another item, or one that cannot be read | Nothing |
 
-A read that waits is answered with the same failure and sends nothing. All packs in a process with the same address and key share the wait. The pack never goes round a limit: it asks no photo library directly, whatever the API answers.
+A read that waits is answered with the same failure and sends nothing. The pack remembers the waits of up to 1,000 questions. All packs in a process with the same address and key share the wait. The pack never goes round a limit: it asks no photo library directly, whatever the API answers.
 
 ## The API it calls
 

@@ -15,8 +15,9 @@ export class StockSearchTool implements ITool<StockQuery, StockPage> {
   readonly displayName = 'Stock Search';
   readonly description =
     'Find licensed stock photos or video clips by words. Each item has its files, a credit, a licence and schema.org ' +
-    'fields. Show the credit, linked to its address, beside every item you use; for an item used inside a video, put it ' +
-    'in the written credits and never on the picture. Show the notices beside the results. ' +
+    'fields. Show the credit, linked to its address, beside every item you use. Inside a video put it in the written ' +
+    'credits and never on the picture, and skip an item whose use.creditWhere is beside. Show the notices beside the ' +
+    'results. ' +
     'An error means the search failed: never report it as no results.';
   readonly category = 'media';
   readonly version = '1.0.0';

@@ -13,16 +13,16 @@ npm install @framers/agentos-ext-image-search
 Set one or more of your own keys:
 
 ```bash
-PEXELS_API_KEY=your-key
-UNSPLASH_ACCESS_KEY=your-key
-PIXABAY_API_KEY=your-key
+export PEXELS_API_KEY=your-key
+export UNSPLASH_ACCESS_KEY=your-key
+export PIXABAY_API_KEY=your-key
 ```
 
 Or set a stock media API, which takes both of these. The address has no default:
 
 ```bash
-STOCK_API_URL=https://stock.example.com/v1
-STOCK_API_KEY=your-key
+export STOCK_API_URL=https://stock.example.com/v1
+export STOCK_API_KEY=your-key
 ```
 
 The options are `pexelsApiKey`, `unsplashApiKey`, `pixabayApiKey`, `stockApiUrl` and `stockApiKey`; the secrets are `pexels.apiKey`, `unsplash.apiKey`, `pixabay.apiKey`, `stock.apiUrl` and `stock.apiKey`. [`@framers/agentos-ext-stock-media`](https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/media/stock-media#the-api-it-calls) describes the API and is the client used here.

@@ -214,7 +214,7 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
 
 /** A stock item as this tool's image: the file wide enough to show, with the credit and licence that go with it. */
 function stockImage(item: StockItem): SearchImage {
-  const file = item.sizes.find(size => size.width >= SHOWN_WIDTH) ?? item.sizes[item.sizes.length - 1];
+  const file = item.sizes.find(size => (size.width ?? 0) >= SHOWN_WIDTH) ?? item.sizes[item.sizes.length - 1];
   // Every file of a photo has its shape, so a side the API leaves out follows from the other one.
   const shape = item.width && item.height ? item.width / item.height : undefined;
   return {

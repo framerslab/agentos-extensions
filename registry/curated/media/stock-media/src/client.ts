@@ -315,20 +315,24 @@ export class StockClient {
     throw this.wait(path, code, `The stock API could not answer.${silent(sources)}`, until, sources);
   }
 
-  /** Holds a read, or every read when no path is given, and gives the failure to answer with until then. */
+  /**
+   * Holds a read, or every read when no path is given, and gives the failure to answer with until then. That is the
+   * failure of the wait that ends last, so the time it names is the one the client keeps to.
+   */
   private wait(path: string | undefined, code: string, message: string, until: number, sources?: StockSourceReport[]): StockError {
     const retryAt = new Date(until).toISOString();
     const error = new StockError(code, `${message} Ask again after ${retryAt}.`, retryAt, sources);
     if (path === undefined) {
       this.every = longer(this.every, { until, error });
-      return error;
+      return this.every.error;
     }
-    this.waits.set(path, longer(this.waits.get(path), { until, error }));
+    const held = longer(this.waits.get(path), { until, error });
+    this.waits.set(path, held);
     if (this.waits.size > MOST_WAITS) {
       const [[soonest]] = [...this.waits].sort(([, a], [, b]) => a.until - b.until);
       this.waits.delete(soonest);
     }
-    return error;
+    return longer(this.every, held).error;
   }
 }
 
