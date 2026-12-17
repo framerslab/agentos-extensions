@@ -9,12 +9,9 @@
 import { httpsOf, isRecord, readItem, textOf, type StockItem, type StockKind, type StockLink } from './item.js';
 
 const MINUTE = 60_000;
-/** The longest wait an API's answer can ask for. A time beyond it is read as no time at all. */
-const LONGEST_WAIT = 31 * 24 * 60 * MINUTE;
 const TIMEOUT = 10_000;
-const MOST_WAITS = 200;
-/** The entry of the waits that holds every read. A read's own entry is its path, which starts with a slash. */
-const EVERY_READ = '';
+/** The questions whose waits are kept. Past it the one that ends soonest goes. */
+const MOST_WAITS = 1000;
 
 /** Where the API is and the key it takes. Neither has a default. */
 export interface StockSettings {
@@ -151,17 +148,37 @@ function silent(sources: StockSourceReport[]): string {
   return names.length ? ` No answer from: ${names.join(', ')}.` : '';
 }
 
+/** A time the API gave, when it is a date to come. */
+function timeOf(value: number | string | undefined, now: number): number | undefined {
+  const time = new Date(value ?? '').getTime();
+  return time > now ? time : undefined;
+}
+
 /** When to ask again: the time in the answer, else the one in its header, else in a minute. */
 function retryTime(error: Record<string, unknown>, header: string | null, now: number): number {
-  const times = [Date.parse(textOf(error.retryAt) ?? ''), /^\d+$/.test(header ?? '') ? now + Number(header) * 1000 : Date.parse(header ?? '')];
-  return times.find(time => time > now && time <= now + LONGEST_WAIT) ?? now + MINUTE;
+  const asked = header && /^\d+$/.test(header) ? now + Number(header) * 1000 : header ?? undefined;
+  return timeOf(textOf(error.retryAt), now) ?? timeOf(asked, now) ?? now + MINUTE;
+}
+
+/** A time before which a read is answered with the same failure and not sent. */
+interface Wait {
+  until: number;
+  error: StockError;
+}
+
+/** The wait that ends later, so that a late answer never shortens one that is under way. */
+function longer(held: Wait | undefined, wait: Wait): Wait {
+  return held && held.until > wait.until ? held : wait;
 }
 
 /** Reads a stock media API. Every failure is a {@link StockError}, and never an empty page. */
 export class StockClient {
   /** True once both the address and the key are set, whether or not they are right. */
   readonly configured: boolean;
-  private readonly waits = new Map<string, { until: number; error: StockError }>();
+  /** The wait of every read, kept apart so that no number of questions' own waits can push it out. */
+  private every?: Wait;
+  /** The waits of single reads, by their paths. */
+  private readonly waits = new Map<string, Wait>();
 
   /** @param settings The API's address and key. */
   constructor(private readonly settings: StockSettings) {
@@ -184,7 +201,8 @@ export class StockClient {
     for (const [name, value] of Object.entries(filters)) {
       if (value !== undefined && value !== null) params.set(name, String(value));
     }
-    const data = await this.read(`/search?${params}`);
+    const path = `/search?${params}`;
+    const data = await this.read(path);
     if (data.kind !== kind || !Array.isArray(data.items)) throw new StockError('BAD_ANSWER', 'The stock API gave an answer that cannot be read.');
 
     const now = Date.now();
@@ -201,7 +219,12 @@ export class StockClient {
     const complete = data.complete === true && !unread;
     const failed = `${silent(sources)}${unread ? ` ${unread} of the items could not be read.` : ''}`;
     if (!items.length && !complete) {
-      throw new StockError('INCOMPLETE', `The search did not finish.${failed}`, undefined, sources);
+      const times = sources.filter(({ state }) => state === 'failed').map(({ retryAt }) => timeOf(retryAt, now) ?? 0);
+      const until = Math.min(...times);
+      const message = `The search did not finish.${failed}`;
+      // A source that gave no time, such as one that was slow, may answer at once.
+      if (!times.length || !until) throw new StockError('INCOMPLETE', message, undefined, sources);
+      throw this.wait(path, 'INCOMPLETE', message, until, sources);
     }
 
     const note = [
@@ -253,12 +276,11 @@ export class StockClient {
     if (!base) {
       throw new StockError('NOT_CONFIGURED', 'STOCK_API_URL must be an https address with no name, password or query in it.');
     }
-    for (const wait of [this.waits.get(EVERY_READ), this.waits.get(path)]) {
+    for (const wait of [this.every, this.waits.get(path)]) {
       if (wait && wait.until > Date.now()) throw wait.error;
     }
 
     let response: Response;
-    let body: unknown;
     try {
       // A redirect would carry the key to another address.
       response = await fetch(base + path, {
@@ -266,11 +288,12 @@ export class StockClient {
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT),
       });
-      body = await response.json();
     } catch {
       // The cause can quote the request, key included, so it goes no further.
-      throw this.wait(EVERY_READ, 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
+      throw this.wait(undefined, 'NO_ANSWER', 'The stock API did not answer.', Date.now() + MINUTE);
     }
+    // A gateway's page is no JSON, and its Retry-After counts all the same.
+    const body: unknown = await response.json().catch(() => undefined);
     const answer = isRecord(body) ? body : {};
     if (response.ok && answer.success === true && isRecord(answer.data)) return answer.data;
 
@@ -278,9 +301,9 @@ export class StockClient {
     const code = textOf(error.code);
     const { status } = response;
     const until = retryTime(error, response.headers.get('Retry-After'), Date.now());
-    if (!code || response.ok) throw this.wait(EVERY_READ, 'NO_ANSWER', 'The stock API did not answer.', until);
-    if (status === 401 || status === 403) throw this.wait(EVERY_READ, code, 'The stock API refused the key in STOCK_API_KEY.', until);
-    if (status === 429) throw this.wait(EVERY_READ, code, 'The stock API has had too many requests with this key.', until);
+    if (!code || response.ok) throw this.wait(undefined, 'NO_ANSWER', 'The stock API did not answer.', until);
+    if (status === 401 || status === 403) throw this.wait(undefined, code, 'The stock API refused the key in STOCK_API_KEY.', until);
+    if (status === 429) throw this.wait(undefined, code, 'The stock API has had too many requests with this key.', until);
     if (status === 404) {
       throw new StockError(code, code === 'ITEM_NOT_FOUND' ? 'The stock API has no such item.' : 'STOCK_API_URL is not the base address of a stock API.');
     }
@@ -292,13 +315,19 @@ export class StockClient {
     throw this.wait(path, code, `The stock API could not answer.${silent(sources)}`, until, sources);
   }
 
-  /** Holds a read, or every read, until a time, and gives the failure to answer with until then. */
-  private wait(path: string, code: string, message: string, until: number, sources?: StockSourceReport[]): StockError {
+  /** Holds a read, or every read when no path is given, and gives the failure to answer with until then. */
+  private wait(path: string | undefined, code: string, message: string, until: number, sources?: StockSourceReport[]): StockError {
     const retryAt = new Date(until).toISOString();
     const error = new StockError(code, `${message} Ask again after ${retryAt}.`, retryAt, sources);
-    const [oldest] = this.waits.keys();
-    if (this.waits.size >= MOST_WAITS) this.waits.delete(oldest);
-    this.waits.set(path, { until, error });
+    if (path === undefined) {
+      this.every = longer(this.every, { until, error });
+      return error;
+    }
+    this.waits.set(path, longer(this.waits.get(path), { until, error }));
+    if (this.waits.size > MOST_WAITS) {
+      const [[soonest]] = [...this.waits].sort(([, a], [, b]) => a.until - b.until);
+      this.waits.delete(soonest);
+    }
     return error;
   }
 }
@@ -312,7 +341,9 @@ const clients = new Map<string, StockClient>();
  * @param settings The API's address and key.
  */
 export function stockClient({ url, key }: StockSettings): StockClient {
-  const settings = { url: url?.trim(), key: key?.trim() };
+  const address = url?.trim();
+  // One address can be written in more than one way. One that is refused stays as it is, to be named as wrong.
+  const settings = { url: (address && baseOf(address)) ?? address, key: key?.trim() };
   const id = JSON.stringify([settings.url, settings.key]);
   const client = clients.get(id) ?? new StockClient(settings);
   clients.set(id, client);

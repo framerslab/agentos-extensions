@@ -57,8 +57,9 @@ export interface StockSeo {
   /** The picture's alternative text. */
   alt: string;
   /**
-   * The item as schema.org JSON-LD, with the fields Google reads an image's licence from
-   * (https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata).
+   * The item as schema.org JSON-LD, with the fields Google reads a picture's licence from
+   * (https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata). A clip has the same
+   * fields on a `VideoObject`, which that page does not cover.
    * `contentUrl` is the largest file: a page that shows another one writes that one's address there.
    */
   jsonLd: {
@@ -132,6 +133,14 @@ function fileOf(value: unknown): StockFile | undefined {
   });
 }
 
+/** Whether what the API says of an item's use can be read. Terms that cannot are no terms to show an item under. */
+function isUse(value: unknown): value is StockUse {
+  if (!isRecord(value)) return false;
+  const { commercial, creditRequired, hotlinkOnly, creditWhere } = value;
+  return [commercial, creditRequired, hotlinkOnly].every(field => field === undefined || typeof field === 'boolean')
+    && (creditWhere === undefined || creditWhere === null || creditWhere === 'beside' || creditWhere === 'programme');
+}
+
 /** Whether a date the API gave has passed. A date that cannot be read counts as passed. */
 function over(value: unknown, now: number): boolean {
   return value !== null && value !== undefined && !(Date.parse(String(value)) > now);
@@ -148,12 +157,13 @@ function over(value: unknown, now: number): boolean {
 export function readItem(row: unknown, now: number): StockItem | undefined {
   if (!isRecord(row) || row.mustSave !== false || over(row.addressesExpireAt, now) || over(row.rightsExpireAt, now)) return undefined;
   const { kind, credit, licence } = row;
+  const use = row.use ?? undefined;
   const id = textOf(row.id);
   const source = textOf(row.source);
   const page = httpsOf(row.page);
   const makerName = isRecord(row.maker) ? textOf(row.maker.name) : undefined;
   if ((kind !== 'photo' && kind !== 'video') || !id || !source || !page || !makerName) return undefined;
-  if (!isRecord(credit) || !isRecord(licence) || !Array.isArray(row.sizes)) return undefined;
+  if (!isRecord(credit) || !isRecord(licence) || !Array.isArray(row.sizes) || (use !== undefined && !isUse(use))) return undefined;
   const creditText = textOf(credit.text);
   const creditUrl = httpsOf(credit.url);
   const licenceName = textOf(licence.name);
@@ -172,7 +182,7 @@ export function readItem(row: unknown, now: number): StockItem | undefined {
     preview, sizes: files,
     credit: { ...credit, text: creditText, url: creditUrl },
     licence: given({ id: textOf(licence.id), name: licenceName, url: licenceUrl, version: textOf(licence.version) }),
-    use: isRecord(row.use) ? row.use as StockUse : undefined,
+    use,
     addressesExpireAt: textOf(row.addressesExpireAt),
     seo: {
       alt: title,

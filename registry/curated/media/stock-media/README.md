@@ -2,7 +2,7 @@
 
 Two tools that find licensed stock photos and video clips through a stock media API. Every result carries its files, the credit to show, its licence, and schema.org fields for the page that shows it.
 
-The API is one you name. The pack holds no address, no key and no photo library's client of its own: it asks `STOCK_API_URL` and nothing else.
+You name the API. The pack comes with no address and no key, and it sends requests to `STOCK_API_URL` alone: it never calls a photo library itself.
 
 ## Install
 
@@ -28,10 +28,10 @@ An option wins over a secret, and a secret over the environment. Without both se
 import { ExtensionManager } from '@framers/agentos';
 import { createExtensionPack } from '@framers/agentos-ext-stock-media';
 
-const extensions = new ExtensionManager();
-await extensions.loadManifest({
-  packs: [{ factory: async () => createExtensionPack({ options: {} }) }],
+const extensions = new ExtensionManager({
+  manifest: { packs: [{ factory: () => createExtensionPack({ options: {} }) }] },
 });
+await extensions.loadManifest();
 ```
 
 ## `stock_search`
@@ -55,7 +55,7 @@ Finds photos or clips by words.
   "kind": "photo",
   "page": 1,
   "nextPage": 2,          // there once a source has more
-  "complete": true,       // every source answered
+  "complete": true,       // every source answered, and every row could be read
   "items": [ /* below */ ],
   "notices": [{ "source": "pexels", "text": "Photos and videos provided by Pexels", "url": "https://www.pexels.com" }],
   "sources": [{ "id": "pexels", "state": "fresh" }]
@@ -99,14 +99,14 @@ Reads one item again by the `source`, `kind` and `id` a search gave. The output 
 }
 ```
 
-`sizes` runs from the smallest file to the largest. A clip also has `seconds`, and its `jsonLd` is a `VideoObject`. `preview`, `use` and `addressesExpireAt` are there when the API gives them. `use` says whether the licence asks for the credit, where it goes, and whether the file may only be shown from its own address.
+`sizes` runs from the smallest file to the largest and holds at least one. A file's `width` and `height` are there when the API knows them. A clip also has `seconds`, and its `jsonLd` is a `VideoObject`. `preview`, `use` and `addressesExpireAt` are there when the API gives them. `use` says whether the licence asks for the credit, where it goes, and whether the file may only be shown from its own address.
 
 ### Showing an item
 
 - Show `credit.text`, linked to `credit.url`, beside the item. For an item used inside a video, put it in the written credits and never on the picture.
 - Show the `notices` beside the results.
 - Show whatever else `credit` holds, such as disclaimers or the credits of works the item is made from.
-- Write `seo.alt` as the picture's alternative text and `seo.jsonLd` as a JSON-LD script, on a page search engines can read. The fields are those of [Google's image licence metadata](https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata).
+- Write `seo.alt` as the picture's alternative text and `seo.jsonLd` as a JSON-LD script, on a page search engines can read. The fields are those of [Google's image licence metadata](https://developers.google.com/search/docs/appearance/structured-data/image-license-metadata), which covers pictures. A clip has the same schema.org fields, and Google's page says nothing of them.
 
 Both `seo` fields hold plain values, and a title can hold any characters. Let the page's template escape `alt`, and write the script so that no `<` can end it:
 
@@ -119,7 +119,7 @@ const script = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
 ### What is left out
 
 - An item the API marks `mustSave`, which may only be shown from a saved copy. The pack saves none, and the `note` counts them.
-- A row with no readable file, credit, licence or page, and one whose addresses or rights have run out. The page then has `complete: false`.
+- A row with no readable file, credit, licence or page, with terms of use that cannot be read, or whose addresses or rights have run out. The page then has `complete: false`.
 
 ## When a search fails
 
@@ -128,11 +128,11 @@ A failure is `{ success: false, error, details }`, and never an empty list. `det
 | `code` | Meaning | What waits |
 |---|---|---|
 | `NOT_CONFIGURED` | A setting is missing, or the address is not one to send a key to | Nothing is sent |
-| `INCOMPLETE` | A source gave no answer and the others had nothing. The error names it with its reason, such as `limited`, `budget` or `timeout` | Nothing |
+| `INCOMPLETE` | A source gave no answer and the others had nothing. The error names it with its reason, such as `limited`, `budget` or `timeout` | That question, until `retryAt`, when every source that failed gave a time. Else nothing |
 | `SOURCES_UNAVAILABLE` | No source answered | That question, until `retryAt` |
 | `TOO_MANY_REQUESTS` | The key has asked too often | Every read, until `retryAt` |
 | `KEY_REQUIRED` | The API refused the key | Every read, for a minute |
-| `NO_ANSWER` | No connection, no answer in ten seconds, or an answer that is not the API's | Every read, for a minute |
+| `NO_ANSWER` | No connection, no answer in ten seconds, or an answer that is not the API's | Every read, until its `Retry-After`, else for a minute |
 | `INVALID_REQUEST` | The API refused an argument. The error names it | Nothing |
 | `ITEM_NOT_FOUND`, `NEEDS_SAVED_COPY`, `BAD_ANSWER` | No such item; one that needs a saved copy; another item, or one that cannot be read | Nothing |
 

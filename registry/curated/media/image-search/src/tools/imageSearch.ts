@@ -35,8 +35,9 @@ export interface SearchImage {
   provider: string;
   url: string;
   thumbnailUrl: string;
-  width: number;
-  height: number;
+  /** In pixels. The stock API has photos whose size it does not know, and either is then missing. */
+  width?: number;
+  height?: number;
   photographer?: string;
   description?: string;
   attribution: string;
@@ -214,13 +215,15 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
 /** A stock item as this tool's image: the file wide enough to show, with the credit and licence that go with it. */
 function stockImage(item: StockItem): SearchImage {
   const file = item.sizes.find(size => size.width >= SHOWN_WIDTH) ?? item.sizes[item.sizes.length - 1];
+  // Every file of a photo has its shape, so a side the API leaves out follows from the other one.
+  const shape = item.width && item.height ? item.width / item.height : undefined;
   return {
     id: item.id,
     provider: item.source,
     url: file.url,
     thumbnailUrl: item.preview?.url ?? item.sizes[0].url,
-    width: file.width ?? item.width,
-    height: file.height ?? item.height,
+    width: file.width ?? (shape && file.height ? Math.round(file.height * shape) : undefined),
+    height: file.height ?? (shape && file.width ? Math.round(file.width / shape) : undefined),
     photographer: item.maker.name,
     description: item.title,
     attribution: item.credit.text,
