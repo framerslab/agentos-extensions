@@ -87,6 +87,20 @@ describe('image_search with a stock API', () => {
     });
   });
 
+  it("never gives a photo another file's width or height", async () => {
+    const file = { url: 'https://images.pexels.com/f.jpeg', mime: 'image/jpeg' };
+    const url = await serve(200, page([
+      { ...photo('1'), sizes: [{ ...file, width: 1280, height: null }, { ...file, width: 4000, height: 2000 }] },
+      { ...photo('2'), width: null, height: null, sizes: [{ ...file, width: 1280, height: null }] },
+    ], true, [pexels]));
+
+    const { output } = await stockAt(url).execute({ query: 'rain' }, {});
+
+    expect(output.images[0]).toMatchObject({ width: 1280, height: 640 });
+    expect(output.images[1].width).toBe(1280);
+    expect(output.images[1].height).toBeUndefined();
+  });
+
   it('searches a provider the call names through the stock API', async () => {
     const url = await serve(200, page([photo('1')], true, [pexels]));
     const search = stockAt(url);

@@ -4,6 +4,7 @@
  */
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { ExtensionManager, type ITool } from '@framers/agentos';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExtensionPack } from '../src/index.js';
 
@@ -14,6 +15,8 @@ interface Reply {
   status?: number;
   headers?: Record<string, string>;
   body: unknown;
+  /** Milliseconds to hold the reply back. */
+  delay?: number;
 }
 
 interface Api {
@@ -27,9 +30,10 @@ let keys = 0;
 /** A server that gives each request the next reply, and the last reply to every request after it. */
 async function serve(...replies: Reply[]): Promise<Api> {
   const asked: Api['asked'] = [];
-  const server = createServer((request, response) => {
-    const { status = 200, headers = {}, body } = replies[Math.min(asked.length, replies.length - 1)];
+  const server = createServer(async (request, response) => {
+    const { status = 200, headers = {}, body, delay = 0 } = replies[Math.min(asked.length, replies.length - 1)];
     asked.push({ path: request.url ?? '', headers: request.headers });
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     response.writeHead(status, { 'Content-Type': 'application/json', ...headers });
     response.end(typeof body === 'string' ? body : JSON.stringify(body));
   });
@@ -98,6 +102,17 @@ afterEach(async () => {
     server.close(resolve);
     server.closeAllConnections();
   })));
+});
+
+it('loads through the extension manager without its settings, and says so when it is called', async () => {
+  const extensions = new ExtensionManager({ manifest: { packs: [{ factory: () => createExtensionPack({ options: {} }) }] } });
+  await extensions.loadManifest();
+
+  for (const name of ['stock_search', 'stock_item']) {
+    const tool = extensions.getRegistry<ITool>('tool').getActive(name)?.payload;
+    expect(await tool?.execute({ query: 'rain', source: 'pexels', kind: 'photo', id: '1' }, {} as never))
+      .toMatchObject({ success: false, details: { code: 'NOT_CONFIGURED' } });
+  }
 });
 
 describe('stock_search', () => {
@@ -200,11 +215,30 @@ describe('stock_search', () => {
     const limited = await call('stock_search', { query: 'rain' });
     expect(limited).toMatchObject({
       success: false,
-      details: { code: 'INCOMPLETE', sources: [{ id: 'pexels', state: 'failed', reason: 'limited', retryAt: LATER }] },
+      details: { code: 'INCOMPLETE', retryAt: LATER, sources: [{ id: 'pexels', state: 'failed', reason: 'limited', retryAt: LATER }] },
     });
     expect(limited.output).toBeUndefined();
     expect(limited.error).toContain(`pexels (limited, again after ${LATER})`);
     expect(limited.error).toContain('not an empty result');
+
+    // Its one source has said when to come back, so asking before then can give nothing new.
+    await call('stock_search', { query: 'rain' });
+    expect(api.asked).toHaveLength(2);
+    vi.setSystemTime(new Date(LATER));
+    await call('stock_search', { query: 'rain' });
+    expect(api.asked).toHaveLength(3);
+  });
+
+  it('asks again at once when a source that failed gave no time', async () => {
+    const api = await serve(page([], { complete: false, sources: [
+      { id: 'pexels', state: 'failed', reason: 'limited', retryAt: LATER }, { id: 'pixabay', state: 'failed', reason: 'timeout' },
+    ] }), page([photo]));
+    const call = tools(api.url);
+
+    const failed = await call('stock_search', { query: 'rain' });
+    expect(failed).toMatchObject({ success: false, details: { code: 'INCOMPLETE' } });
+    expect(failed.details.retryAt).toBeUndefined();
+    expect((await call('stock_search', { query: 'rain' })).success).toBe(true);
   });
 
   it('keeps the items of the sources that answered and says the list is partial', async () => {
@@ -239,6 +273,8 @@ describe('stock_search', () => {
       { ...photo, licence: undefined },
       { ...photo, sizes: [{ url: 'http://images.pexels.com/101.jpeg', mime: 'image/jpeg' }] },
       { ...photo, mustSave: undefined },
+      { ...photo, use: { creditRequired: 'no', creditWhere: 'beside' } },
+      { ...photo, use: { creditRequired: true, creditWhere: 'anywhere' } },
       { ...photo, addressesExpireAt: '2026-12-15T08:59:00.000Z' },
       null,
     ];
@@ -286,6 +322,8 @@ describe('stock_search', () => {
     ['an answer that is not the API\'s', { body: { ok: true } }, 'NO_ANSWER', 60],
     ['a refused key', refusal(401, { code: 'KEY_REQUIRED' }), 'KEY_REQUIRED', 60],
     ['too many requests', refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '30' }), 'TOO_MANY_REQUESTS', 30],
+    ['a gateway page that gives a time', { status: 429, headers: { 'Retry-After': '3600' }, body: '' }, 'NO_ANSWER', 3600],
+    ['a refusal for longer than a month', refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '4000000' }), 'TOO_MANY_REQUESTS', 4000000],
   ])('after %s every read of every pack with that key waits', async (_case, reply, code, seconds) => {
     const api = await serve(reply, page([photo]));
     const key = `shared-${++keys}`;
@@ -294,12 +332,40 @@ describe('stock_search', () => {
     expect(first).toMatchObject({ success: false, details: { code } });
     expect(JSON.stringify(first)).not.toContain(key);
 
-    const second = await tools(api.url, key)('stock_item', { source: 'pexels', kind: 'photo', id: '101' });
+    // The same address, written without the slash at its end.
+    vi.setSystemTime(NOW.getTime() + seconds * 1000 - 1);
+    const second = await tools(api.url.slice(0, -1), key)('stock_item', { source: 'pexels', kind: 'photo', id: '101' });
     expect(second).toMatchObject({ success: false, details: { code } });
     expect(api.asked).toHaveLength(1);
 
     vi.setSystemTime(NOW.getTime() + seconds * 1000);
     expect((await tools(api.url, key)('stock_search', { query: 'rain' })).success).toBe(true);
+  });
+
+  it('keeps the longer of two waits whichever answer comes last', async () => {
+    const down = (seconds: string, delay = 0): Reply => ({ ...refusal(503, { code: 'SOURCES_UNAVAILABLE' }, { 'Retry-After': seconds }), delay });
+    const api = await serve(down('1200'), down('30', 100), page([photo]));
+    const call = tools(api.url);
+
+    await Promise.all([call('stock_search', { query: 'rain' }), call('stock_search', { query: 'rain' })]);
+    vi.setSystemTime(NOW.getTime() + 60_000);
+
+    expect((await call('stock_search', { query: 'rain' })).success).toBe(false);
+    expect(api.asked).toHaveLength(2);
+  });
+
+  it('holds every read of a refused key however many questions wait besides it', async () => {
+    const down = refusal(503, { code: 'SOURCES_UNAVAILABLE' }, { 'Retry-After': '1200' });
+    const questions = 250;
+    const api = await serve(refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '1200' }), ...Array(questions).fill(down), page([photo]));
+    const call = tools(api.url);
+
+    // All are on their way before the first is answered, so each leaves a wait of its own.
+    await Promise.all(Array.from({ length: questions }, (_, i) => call('stock_search', { query: `rain ${i}` })));
+    const sent = api.asked.length;
+
+    expect(await call('stock_search', { query: 'snow' })).toMatchObject({ success: false, details: { code: 'TOO_MANY_REQUESTS' } });
+    expect(api.asked).toHaveLength(sent);
   });
 
   it('a server that is down is a failed search', async () => {
