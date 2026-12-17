@@ -16,7 +16,7 @@ export class StockItemTool implements ITool<StockItemRef, StockItemAnswer> {
   readonly displayName = 'Stock Item';
   readonly description =
     'Read one stock photo or video clip again by the source, kind and id that stock_search gave, with its files, ' +
-    `credit, licence and schema.org fields. ${TERMS_OF_USE}`;
+    `credit, licence and schema.org fields. ${TERMS_OF_USE} Show the notices beside the item.`;
   readonly category = 'media';
   readonly version = '1.0.0';
   readonly hasSideEffects = false;
