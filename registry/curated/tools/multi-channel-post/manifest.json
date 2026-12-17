@@ -28,6 +28,7 @@
   "features": [
     "Post to multiple platforms in one operation",
     "Automatic content adaptation per platform",
+    "Counts and fits each platform's text in the platform's own unit, without cutting a word, an emoji or a web address",
     "Per-platform result tracking",
     "Support for text, images, videos",
     "Graceful partial failure handling"

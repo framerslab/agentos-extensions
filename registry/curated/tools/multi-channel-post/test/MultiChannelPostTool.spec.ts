@@ -3,8 +3,9 @@
  * @fileoverview Unit tests for MultiChannelPostTool.
  *
  * Tests cover: tool metadata, dry-run mode, multi-platform posting,
- * per-platform content overrides, partial failures, content adaptation
- * (character limits, hashtag placement), and missing executor handling.
+ * per-platform versions, partial failures, content adaptation
+ * (limits in each platform's unit, whole-word cuts, hashtag placement,
+ * title fallbacks), supplied counts, and missing executor handling.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -31,6 +32,15 @@ function createMockExecutor(
   });
 }
 
+/**
+ * The counts a host supplies for X and Mastodon. For X, the earlier count and limit stand in for a weighted count;
+ * Mastodon's is the Mastodon package's own, with an instance's limits.
+ */
+const SUPPLIED_COUNTS = {
+  twitter: { count: (text: string) => text.length, limit: 280 },
+  mastodon: { count: countMastodonCharacters, limits: { maxCharacters: 500, charactersReservedPerUrl: 23 } },
+};
+
 /* ------------------------------------------------------------------ */
 /*  Tests                                                              */
 /* ------------------------------------------------------------------ */
@@ -40,6 +50,7 @@ describe('MultiChannelPostTool', () => {
 
   beforeEach(() => {
     tool = new MultiChannelPostTool();
+    tool.setSuppliedCounts(SUPPLIED_COUNTS);
   });
 
   /* ── Metadata ─────────────────────────────────────────────────── */
@@ -236,8 +247,8 @@ describe('MultiChannelPostTool', () => {
   /* ── Content adaptation (auto) ────────────────────────────────── */
 
   describe('automatic content adaptation', () => {
-    it('should truncate content that exceeds platform character limit', async () => {
-      const longContent = 'A'.repeat(300); // exceeds Twitter's 280 limit
+    it('should cut content over the platform limit after a whole word', async () => {
+      const longContent = 'word '.repeat(70).trim(); // 349 characters, over the 280 supplied for X
       const result = await tool.execute({
         content: longContent,
         platforms: ['twitter'],
@@ -247,6 +258,8 @@ describe('MultiChannelPostTool', () => {
       const adapted = result.data!.results[0]!.adaptedContent!;
       expect(adapted.length).toBeLessThanOrEqual(280);
       expect(adapted.endsWith('...')).toBe(true);
+      expect(longContent.startsWith(adapted.slice(0, -3))).toBe(true);
+      expect(longContent[adapted.length - 3]).toBe(' ');
     });
 
     it('should not truncate content within platform limits', async () => {

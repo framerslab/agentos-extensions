@@ -4,8 +4,19 @@
  *
  * This tool acts as an orchestrator that delegates to per-platform post tools
  * (twitterPost, instagramPost, linkedinPost, etc.) and aggregates results.
- * It adapts content for each platform's constraints before posting.
+ * It fits content to each platform's limit, in the platform's own unit, before
+ * posting, leaving out whole words and never part of a word, an emoji or a web
+ * address (see ./count.ts).
  */
+
+import {
+  countText,
+  fitText,
+  type CountUnit,
+  type Destination,
+  type FitOmitted,
+  type SuppliedCounts,
+} from './count.js';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -16,7 +27,7 @@ export interface MultiChannelPostInput {
   content: string;
   /** Target platforms (e.g., ['twitter', 'linkedin', 'instagram']). */
   platforms: string[];
-  /** Optional per-platform content overrides. */
+  /** Optional per-platform versions, each sent as written and never shortened. */
   adaptations?: Record<string, string>;
   /** Optional media URLs to attach. */
   mediaUrls?: string[];
@@ -34,8 +45,35 @@ export interface PlatformPostResult {
   postId?: string;
   url?: string;
   adaptedContent?: string;
+  /** The adapted content's count, in the platform's unit. */
+  count?: number;
+  /** The platform's limit, in the same unit. */
+  limit?: number;
+  unit?: CountUnit;
+  /** What the fit left out of the content and hashtags, when it left anything out. */
+  omitted?: FitOmitted;
   error?: string;
 }
+
+/** The text for one platform, its count and anything the fit left out, or the reason it cannot be sent. */
+interface AdaptedText {
+  text?: string;
+  count?: number;
+  limit?: number;
+  unit?: CountUnit;
+  omitted?: FitOmitted;
+  error?: string;
+}
+
+/** Words for each unit in error messages. */
+const UNIT_WORDS: Record<CountUnit, string> = {
+  graphemes: 'graphemes',
+  'code-points': 'code points',
+  'utf16-units': 'UTF-16 code units',
+  'utf8-bytes': 'UTF-8 bytes',
+  'threads-characters': 'characters',
+  supplied: 'by the supplied count',
+};
 
 export interface MultiChannelPostOutput {
   totalPlatforms: number;
@@ -87,7 +125,9 @@ export class MultiChannelPostTool {
       adaptations: {
         type: 'object',
         additionalProperties: { type: 'string' },
-        description: 'Optional per-platform content overrides (platform name -> custom text)',
+        description:
+          'Optional per-platform versions (platform name -> text), each sent as written and never shortened. ' +
+          'A version over the platform limit is reported as an error for that platform.',
       },
       mediaUrls: {
         type: 'array',
@@ -120,25 +160,7 @@ export class MultiChannelPostTool {
   /*  Platform metadata                                              */
   /* -------------------------------------------------------------- */
 
-  /** Platform character limits for basic truncation. */
-  private static readonly PLATFORM_LIMITS: Record<string, number> = {
-    twitter: 280,
-    threads: 500,
-    bluesky: 300,
-    mastodon: 500,
-    farcaster: 320,
-    instagram: 2200,
-    tiktok: 2200,
-    pinterest: 500,
-    linkedin: 3000,
-    facebook: 63206,
-    reddit: 40000,
-    youtube: 5000,
-    devto: 100000,
-    medium: 100000,
-  };
-
-  /** Platform hashtag conventions. */
+  /** Platform hashtag conventions. Each platform's limit and unit are in ./count.ts. */
   private static readonly HASHTAG_STYLE: Record<string, 'inline' | 'footer' | 'none'> = {
     twitter: 'inline',
     instagram: 'footer',
@@ -181,6 +203,21 @@ export class MultiChannelPostTool {
   }
 
   /* -------------------------------------------------------------- */
+  /*  Supplied counts, set by the host for X and Mastodon            */
+  /* -------------------------------------------------------------- */
+
+  private suppliedCounts: SuppliedCounts = {};
+
+  /**
+   * Supplies the counts this package does not hold: X's count function and limit as `twitter`, and Mastodon's
+   * `countMastodonCharacters` with the instance's limits as `mastodon`. Without them, a twitter or mastodon post is
+   * reported as an error and the other platforms go on.
+   */
+  setSuppliedCounts(counts: SuppliedCounts): void {
+    this.suppliedCounts = counts ?? {};
+  }
+
+  /* -------------------------------------------------------------- */
   /*  execute()                                                      */
   /* -------------------------------------------------------------- */
 
@@ -190,13 +227,31 @@ export class MultiChannelPostTool {
     const results: PlatformPostResult[] = [];
 
     for (const platform of args.platforms) {
-      const adaptedContent =
-        args.adaptations?.[platform] ??
-        this.adaptForPlatform(args.content, platform, args.hashtags);
+      const platformConfig = args.platformConfigs?.[platform];
+      let adapted: AdaptedText;
+      try {
+        adapted = this.adaptForPlatform(args, platform, platformConfig);
+      } catch (err: unknown) {
+        results.push({ platform, success: false, error: err instanceof Error ? err.message : String(err) });
+        continue;
+      }
+
+      const adaptedContent = adapted.text;
+      const counted: Partial<PlatformPostResult> = {
+        count: adapted.count,
+        limit: adapted.limit,
+        unit: adapted.unit,
+        ...(adapted.omitted ? { omitted: adapted.omitted } : {}),
+      };
+
+      if (adapted.error) {
+        results.push({ platform, success: false, adaptedContent, ...counted, error: adapted.error });
+        continue;
+      }
 
       // Dry-run mode: collect adapted content without posting.
       if (args.dryRun) {
-        results.push({ platform, success: true, adaptedContent });
+        results.push({ platform, success: true, adaptedContent, ...counted });
         continue;
       }
 
@@ -206,7 +261,7 @@ export class MultiChannelPostTool {
           platform,
           adaptedContent,
           args.mediaUrls,
-          args.platformConfigs?.[platform],
+          platformConfig,
         );
 
         if (this.toolExecutor) {
@@ -217,6 +272,7 @@ export class MultiChannelPostTool {
             postId: (result.data?.id ?? result.data?.postId) as string | undefined,
             url: result.data?.url as string | undefined,
             adaptedContent,
+            ...counted,
             error: result.error,
           });
         } else {
@@ -224,6 +280,7 @@ export class MultiChannelPostTool {
             platform,
             success: false,
             adaptedContent,
+            ...counted,
             error: `No tool executor available. Platform tool "${toolName}" cannot be invoked.`,
           });
         }
@@ -233,6 +290,7 @@ export class MultiChannelPostTool {
           platform,
           success: false,
           adaptedContent,
+          ...counted,
           error: message,
         });
       }
@@ -255,33 +313,87 @@ export class MultiChannelPostTool {
   /*  Content adaptation                                             */
   /* -------------------------------------------------------------- */
 
-  /** Adapt content for a specific platform's constraints and conventions. */
+  /**
+   * The text for one platform. A supplied version is counted and sent as written, never shortened. Otherwise the
+   * content and the platform's hashtags are fitted to the platform's limit: whole words from the start of the content,
+   * then the hashtags while they fit, with `...` after the last word when words are left out.
+   */
   private adaptForPlatform(
-    content: string,
+    args: MultiChannelPostInput,
     platform: string,
-    hashtags?: string[],
-  ): string {
-    const limit = MultiChannelPostTool.PLATFORM_LIMITS[platform] ?? 5000;
-    const hashtagStyle = MultiChannelPostTool.HASHTAG_STYLE[platform] ?? 'none';
+    platformConfig?: Record<string, unknown>,
+  ): AdaptedText {
+    const destination = this.destinationFor(platform, args.mediaUrls, platformConfig);
 
-    let text = content;
-
-    // Append hashtags according to platform convention.
-    if (hashtags?.length && hashtagStyle !== 'none') {
-      const tags = hashtags.map((t) => (t.startsWith('#') ? t : `#${t}`));
-      if (hashtagStyle === 'footer') {
-        text = text + '\n\n' + tags.join(' ');
-      } else {
-        text = text + ' ' + tags.join(' ');
+    const version = args.adaptations?.[platform];
+    if (version !== undefined && version !== null) {
+      const counted = countText(version, destination, this.suppliedCounts);
+      if (counted.count > counted.limit) {
+        return {
+          text: version,
+          ...counted,
+          error:
+            `The ${platform} version counts ${counted.count} ${UNIT_WORDS[counted.unit]}, over the limit of ` +
+            `${counted.limit}. A supplied version is sent as written and never shortened.`,
+        };
       }
+      return { text: version, ...counted };
     }
 
-    // Truncate if the text exceeds the platform limit.
-    if (text.length > limit) {
-      text = text.substring(0, limit - 3) + '...';
+    const content = args.content;
+    const hashtagStyle = MultiChannelPostTool.HASHTAG_STYLE[platform] ?? 'none';
+    const tags =
+      args.hashtags?.length && hashtagStyle !== 'none'
+        ? args.hashtags.map((t) => ({ text: t.startsWith('#') ? t : `#${t}`, required: false }))
+        : [];
+    const fit = fitText(
+      { optional: content, tags, tagPlacement: hashtagStyle === 'footer' ? 'footer' : 'inline', omission: '...' },
+      destination,
+      this.suppliedCounts,
+    );
+    const omitted = fit.omitted.text || fit.omitted.tags.length ? fit.omitted : undefined;
+    const adapted: AdaptedText = { text: fit.text, count: fit.count, limit: fit.limit, unit: fit.unit, omitted };
+    if (!fit.text.trim() && typeof content === 'string' && content.trim()) {
+      adapted.error =
+        `No whole word of the content fits the ${platform} limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}, ` +
+        'and words are never broken.';
     }
+    return adapted;
+  }
 
-    return text;
+  /** The destination a platform's main text fills: a Telegram post with media carries a caption. */
+  private destinationFor(
+    platform: string,
+    mediaUrls?: string[],
+    platformConfig?: Record<string, unknown>,
+  ): Destination {
+    const config = platformConfig ?? {};
+    if (platform === 'telegram') {
+      const media =
+        this.getOptionalString(config['mediaPath']) ??
+        this.getOptionalString(config['mediaUrl']) ??
+        mediaUrls?.[0];
+      return { network: platform, field: media ? 'caption' : 'text' };
+    }
+    if (platform === 'mastodon') {
+      return { network: platform, spoilerText: this.getOptionalString(config['spoilerText']) };
+    }
+    return { network: platform };
+  }
+
+  /**
+   * A title taken from the content when none is configured: whole words from its start, up to the platform's title
+   * limit. Throws when not even the first word fits.
+   */
+  private titleFromContent(platform: string, content: string, setting: string): string {
+    const fit = fitText({ optional: content }, { network: platform, field: 'title' }, this.suppliedCounts);
+    if (!fit.text.trim() && content.trim()) {
+      throw new Error(
+        `No whole word of the content fits the ${platform} title limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}; ` +
+          `supply platformConfigs.${platform}.${setting}.`,
+      );
+    }
+    return fit.text;
   }
 
   /* -------------------------------------------------------------- */
@@ -321,7 +433,7 @@ export class MultiChannelPostTool {
           (mediaUrl ? 'image' : 'text');
         const title =
           this.getOptionalString(config['title']) ??
-          content.substring(0, 300);
+          this.titleFromContent('reddit', content, 'title');
         const bodyContent =
           this.getOptionalString(config['content']) ??
           (type === 'image' || type === 'link'
@@ -351,7 +463,7 @@ export class MultiChannelPostTool {
           ),
           title:
             this.getOptionalString(config['title']) ??
-            content.substring(0, 100),
+            this.titleFromContent('youtube', content, 'title'),
           description:
             this.getOptionalString(config['description']) ?? content,
           tags: this.getOptionalStringArray(config['tags']),
@@ -383,7 +495,7 @@ export class MultiChannelPostTool {
           ),
           title:
             this.getOptionalString(config['title']) ??
-            content.substring(0, 100),
+            this.titleFromContent('pinterest', content, 'title'),
           description:
             this.getOptionalString(config['description']) ?? content,
           link: this.getOptionalString(config['link']),
@@ -449,7 +561,7 @@ export class MultiChannelPostTool {
           ),
           name:
             this.getOptionalString(config['name']) ??
-            content.substring(0, 200),
+            this.titleFromContent('lemmy', content, 'name'),
           body: this.getOptionalString(config['body']) ?? content,
           url: this.getOptionalString(config['url']) ?? mediaUrl,
         };
