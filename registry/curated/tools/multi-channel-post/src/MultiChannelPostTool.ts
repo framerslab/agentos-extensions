@@ -83,8 +83,8 @@ const UNIT_WORDS: Record<CountUnit, string> = {
  * included and U+FEFF left, unlike JavaScript's trim (https://doc.rust-lang.org/std/primitive.str.html#method.trim,
  * https://www.unicode.org/Public/UCD/latest/ucd/PropList.txt).
  */
-const WHITE_SPACE_ENDS =
-  /^[\t-\r \u0085   -     　]+|[\t-\r \u0085   -     　]+$/gu;
+const WHITE_SPACE = String.raw`[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
+const WHITE_SPACE_ENDS = new RegExp(`^${WHITE_SPACE}+|${WHITE_SPACE}+$`, 'gu');
 
 export interface MultiChannelPostOutput {
   totalPlatforms: number;
