@@ -63,8 +63,8 @@ interface AdaptedText {
   limit?: number;
   unit?: CountUnit;
   omitted?: FitOmitted;
-  /** The parts a title taken from the text is fitted from: the supplied version, or the content and its hashtags. */
-  titleParts?: FitInput;
+  /** The title or post name taken from the text, for a platform that takes one and has none configured. */
+  title?: string;
   error?: string;
 }
 
@@ -178,6 +178,14 @@ export class MultiChannelPostTool {
     youtube: 'inline',
   };
 
+  /** The setting a platform's title or post name is configured in; without it, the title is taken from the text. */
+  private static readonly TITLE_SETTING: Record<string, string> = {
+    reddit: 'title',
+    youtube: 'title',
+    pinterest: 'title',
+    lemmy: 'name',
+  };
+
   /** Platform name -> per-platform post tool name. */
   private static readonly TOOL_NAME_MAP: Record<string, string> = {
     twitter: 'twitterPost',
@@ -265,7 +273,7 @@ export class MultiChannelPostTool {
           adaptedContent,
           args.mediaUrls,
           platformConfig,
-          adapted.titleParts ?? { optional: adaptedContent },
+          adapted.title,
         );
 
         if (this.toolExecutor) {
@@ -322,7 +330,8 @@ export class MultiChannelPostTool {
    * content and the platform's hashtags are fitted to the platform's limit: whole words from the start of the content,
    * then the hashtags while they fit, with `...` after the last word when words are left out (after a space when that
    * word holds a web address). When the platform posts a configured or media body in place of this text, the text's
-   * limit blocks nothing.
+   * limit blocks nothing. A title the platform takes from the text is worked out here too, so a dry run reports the
+   * same errors as a real run.
    */
   private adaptForPlatform(
     args: MultiChannelPostInput,
@@ -335,13 +344,13 @@ export class MultiChannelPostTool {
     const version = args.adaptations?.[platform];
     if (version !== undefined && version !== null) {
       const counted = countText(version, destination, this.suppliedCounts);
-      const adapted: AdaptedText = { text: version, ...counted, titleParts: { optional: version } };
+      const adapted: AdaptedText = { text: version, ...counted };
       if (sent && counted.count > counted.limit) {
         adapted.error =
           `The ${platform} version counts ${counted.count} ${UNIT_WORDS[counted.unit]}, over the limit of ` +
           `${counted.limit}. A supplied version is sent as written and never shortened.`;
       }
-      return adapted;
+      return this.withTitle(adapted, platform, platformConfig, { optional: version });
     }
 
     const content = args.content;
@@ -353,13 +362,33 @@ export class MultiChannelPostTool {
     const parts: FitInput = { optional: content, tags, tagPlacement: hashtagStyle === 'footer' ? 'footer' : 'inline' };
     const fit = fitText({ ...parts, omission: '...' }, destination, this.suppliedCounts);
     const omitted = fit.omitted.text || fit.omitted.tags.length ? fit.omitted : undefined;
-    const adapted: AdaptedText = {
-      text: fit.text, count: fit.count, limit: fit.limit, unit: fit.unit, omitted, titleParts: parts,
-    };
+    const adapted: AdaptedText = { text: fit.text, count: fit.count, limit: fit.limit, unit: fit.unit, omitted };
     if (sent && !fit.text.trim() && typeof content === 'string' && content.trim()) {
-      adapted.error =
-        `No whole word of the content fits the ${platform} limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}, ` +
-        'and words are never broken.';
+      const limit = `the ${platform} limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}`;
+      adapted.error = fitText(parts, destination, this.suppliedCounts).text.trim()
+        ? `The first word of the content fits ${limit} only without the "..." put after it when words are left ` +
+          'out, and words are never broken.'
+        : `No whole word of the content fits ${limit}, and words are never broken.`;
+    }
+    return this.withTitle(adapted, platform, platformConfig, parts);
+  }
+
+  /**
+   * Adds the title a platform takes from the text when none is configured, or the reason there is none. Left as it is
+   * when the text already has an error.
+   */
+  private withTitle(
+    adapted: AdaptedText,
+    platform: string,
+    platformConfig: Record<string, unknown> | undefined,
+    parts: FitInput,
+  ): AdaptedText {
+    const setting = MultiChannelPostTool.TITLE_SETTING[platform];
+    if (!setting || adapted.error || this.getOptionalString(platformConfig?.[setting])) return adapted;
+    try {
+      adapted.title = this.titleFromContent(platform, parts, setting);
+    } catch (err: unknown) {
+      adapted.error = err instanceof Error ? err.message : String(err);
     }
     return adapted;
   }
@@ -416,14 +445,26 @@ export class MultiChannelPostTool {
 
   /**
    * A title taken from the text when none is configured: whole words from the start of the supplied version, or of the
-   * content and then its hashtags, up to the platform's title limit. Throws when not even the first word fits.
+   * content and then its hashtags, up to the platform's title limit. Throws when not even the first word fits. A Lemmy
+   * post name is put on one line, and throws when under 3 code points once trimmed: Lemmy 0.19.22 refuses a post name
+   * with a line break or of fewer than 3 code points
+   * (https://github.com/LemmyNet/lemmy/blob/0.19.22/crates/utils/src/utils/validation.rs#L150-L152 and #L83-L85).
    */
   private titleFromContent(platform: string, parts: FitInput, setting: string): string {
-    const fit = fitText(parts, { network: platform, field: 'title' }, this.suppliedCounts);
+    const lemmy = platform === 'lemmy';
+    const oneLine = (text?: string) => text?.replace(/\r?\n/g, ' ');
+    const titleParts = lemmy ? { ...parts, required: oneLine(parts.required), optional: oneLine(parts.optional) } : parts;
+    const fit = fitText(titleParts, { network: platform, field: 'title' }, this.suppliedCounts);
     if (!fit.text.trim() && (parts.optional ?? '').trim()) {
       throw new Error(
         `No whole word of the content fits the ${platform} title limit of ${fit.limit} ${UNIT_WORDS[fit.unit]}; ` +
           `supply platformConfigs.${platform}.${setting}.`,
+      );
+    }
+    if (lemmy && [...fit.text.trim()].length < 3) {
+      throw new Error(
+        `The lemmy post name taken from the content, "${fit.text.trim()}", is under the 3 code points Lemmy ` +
+          `requires; supply platformConfigs.lemmy.${setting}.`,
       );
     }
     return fit.text;
@@ -444,7 +485,7 @@ export class MultiChannelPostTool {
     content: string,
     mediaUrls?: string[],
     platformConfig?: Record<string, unknown>,
-    titleParts: FitInput = { optional: content },
+    title?: string,
   ): Record<string, unknown> {
     const config = platformConfig ?? {};
     const mediaUrl = this.getOptionalString(config['mediaUrl']) ?? mediaUrls?.[0];
@@ -465,9 +506,6 @@ export class MultiChannelPostTool {
         const type =
           this.getOptionalString(config['type']) ??
           (mediaUrl ? 'image' : 'text');
-        const title =
-          this.getOptionalString(config['title']) ??
-          this.titleFromContent('reddit', titleParts, 'title');
         const bodyContent =
           this.getOptionalString(config['content']) ??
           (type === 'image' || type === 'link'
@@ -479,7 +517,7 @@ export class MultiChannelPostTool {
 
         return {
           subreddit: this.getOptionalString(config['subreddit']) ?? 'self',
-          title,
+          title: this.getOptionalString(config['title']) ?? title,
           content: bodyContent,
           type,
           pollOptions: this.getOptionalStringArray(config['pollOptions']),
@@ -495,9 +533,7 @@ export class MultiChannelPostTool {
             this.getOptionalString(config['videoUrl']) ?? mediaUrl,
             'youtube requires videoUrl (provide mediaUrls or platformConfigs.youtube.videoUrl)',
           ),
-          title:
-            this.getOptionalString(config['title']) ??
-            this.titleFromContent('youtube', titleParts, 'title'),
+          title: this.getOptionalString(config['title']) ?? title,
           description:
             this.getOptionalString(config['description']) ?? content,
           tags: this.getOptionalStringArray(config['tags']),
@@ -527,9 +563,7 @@ export class MultiChannelPostTool {
             this.getOptionalString(config['boardId']),
             'pinterest requires boardId (provide platformConfigs.pinterest.boardId)',
           ),
-          title:
-            this.getOptionalString(config['title']) ??
-            this.titleFromContent('pinterest', titleParts, 'title'),
+          title: this.getOptionalString(config['title']) ?? title,
           description:
             this.getOptionalString(config['description']) ?? content,
           link: this.getOptionalString(config['link']),
@@ -593,9 +627,7 @@ export class MultiChannelPostTool {
             this.getOptionalNumber(config['communityId']),
             'lemmy requires communityId (provide platformConfigs.lemmy.communityId)',
           ),
-          name:
-            this.getOptionalString(config['name']) ??
-            this.titleFromContent('lemmy', titleParts, 'name'),
+          name: this.getOptionalString(config['name']) ?? title,
           body: this.getOptionalString(config['body']) ?? content,
           url: this.getOptionalString(config['url']) ?? mediaUrl,
         };

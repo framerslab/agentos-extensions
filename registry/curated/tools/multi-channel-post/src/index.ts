@@ -73,6 +73,7 @@ export type {
   FitOmitted,
   FitResult,
   MastodonCount,
+  Overflow,
   SuppliedCount,
   SuppliedCounts,
   TextCount,

@@ -1,6 +1,6 @@
 /**
  * @fileoverview Counts a finished text for its destination, and fits a text to a destination's limit without breaking a
- * word, a grapheme or a web address.
+ * word, a grapheme, a web address, a hashtag or a mention.
  *
  * Pure functions: no network call and no clock. X and Mastodon are counted by functions the caller supplies, so a
  * preview and the check before sending count alike: X by the caller's weighted count and limit, Mastodon by
@@ -129,6 +129,11 @@ export interface FitOmitted {
   readonly disclosures: readonly string[];
 }
 
+/** A measure a text is over, and by how much, in that measure's unit. */
+export interface Overflow extends TextCount {
+  readonly overflow: number;
+}
+
 /** The fitted text, its count against the limit, and what was left out. */
 export interface FitResult extends TextCount {
   /** The exact final text. */
@@ -138,6 +143,11 @@ export interface FitResult extends TextCount {
   readonly omitted: FitOmitted;
   /** How far the required parts alone are over the limit, in the same unit; present only then. */
   readonly overflow?: number;
+  /**
+   * Every measure the required parts alone are over, in the destination's order, each with its own overflow; present
+   * only then. Bluesky counts graphemes and UTF-8 bytes, and a text can be over both.
+   */
+  readonly overflows?: readonly Overflow[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -230,8 +240,17 @@ const SEPARATOR = /^[^\S   ﻿]+$/u;
 const wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 
 // A web address in a word: a scheme, or a dot followed by a letter as before a domain's last label. A word that only
-// looks like one, such as `e.g.`, is treated as one, which costs at most a space.
+// looks like one, such as `e.g.` or `Node.js`, is treated as one: it gets a space before the omission, and when it starts
+// a run written without spaces, or follows "(" or a no-break space, the rest of that run is kept whole (see wholeFrom).
 const ADDRESS = /:\/\/|[\p{L}\p{N}_-]\.\p{L}/u;
+
+// The host part of ADDRESS.
+const HOST = /[\p{L}\p{N}_-]\.\p{L}/u;
+
+// A character of a host, of a scheme, and the characters a hashtag or a mention starts with.
+const HOST_CHAR = /^[\p{L}\p{N}\p{M}_.-]$/u;
+const SCHEME_CHAR = /^[A-Za-z0-9+.-]$/;
+const TAG_OR_MENTION = /[#＃@＠]/u;
 
 // Scripts written without spaces between words.
 const NO_SPACE_SCRIPT = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
@@ -285,12 +304,11 @@ function measure(unit: OwnUnit, text: string): number {
   }
 }
 
-/** The measure closest to its limit, the one that decides whether the text fits. */
-function binding(measures: readonly Measure[], text: string): TextCount {
+/** The count closest to its limit, the one that decides whether the text fits. */
+function binding(counts: readonly TextCount[]): TextCount {
   let result: TextCount | undefined;
-  for (const { unit, limit } of measures) {
-    const count = measure(unit, text);
-    if (!result || count / limit > result.count / result.limit) result = { count, limit, unit };
+  for (const counted of counts) {
+    if (!result || counted.count / counted.limit > result.count / result.limit) result = counted;
   }
   if (!result) throw new Error('A destination rule has no measure.');
   return result;
@@ -300,7 +318,8 @@ function binding(measures: readonly Measure[], text: string): TextCount {
 /*  Counters                                                           */
 /* ------------------------------------------------------------------ */
 
-type Counter = (text: string) => TextCount;
+/** A text's count in every measure of its destination, in the destination's order. */
+type Counter = (text: string) => TextCount[];
 
 function positiveWhole(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
@@ -328,7 +347,7 @@ function counterFor(destination: Destination, supplied: SuppliedCounts | undefin
         'X (twitter) has no count in this package: pass its count function and limit as "twitter" in the supplied counts.',
       );
     }
-    return (text) => suppliedResult(network, x.count(text), x.limit);
+    return (text) => [suppliedResult(network, x.count(text), x.limit)];
   }
   if (network === 'mastodon') {
     const mastodon = supplied?.mastodon;
@@ -339,14 +358,15 @@ function counterFor(destination: Destination, supplied: SuppliedCounts | undefin
       );
     }
     const spoilerText = destination.spoilerText ?? '';
-    return (text) =>
-      suppliedResult(network, mastodon.count(text, mastodon.limits, spoilerText), mastodon.limits.maxCharacters);
+    return (text) => [
+      suppliedResult(network, mastodon.count(text, mastodon.limits, spoilerText), mastodon.limits.maxCharacters),
+    ];
   }
 
   const rule = Object.hasOwn(RULES, network) ? RULES[network] : DEFAULT_RULE;
   const measures = rule[field];
   if (!measures) throw new Error(`${network} has no ${field} field.`);
-  return (text) => binding(measures, text);
+  return (text) => measures.map(({ unit, limit }) => ({ count: measure(unit, text), limit, unit }));
 }
 
 function requireText(text: unknown, name: string): string {
@@ -365,7 +385,7 @@ function requireText(text: unknown, name: string): string {
  * does not have.
  */
 export function countText(text: string, destination: Destination, supplied?: SuppliedCounts): TextCount {
-  return counterFor(destination, supplied)(requireText(text, 'The text'));
+  return binding(counterFor(destination, supplied)(requireText(text, 'The text')));
 }
 
 /* ------------------------------------------------------------------ */
@@ -380,7 +400,7 @@ interface Span {
 /**
  * The words of a text, as UTF-16 offsets: runs of graphemes that are not all separator whitespace. A run in a script
  * written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Burmese) is split further at the word boundaries
- * `Intl.Segmenter` finds, each word keeping the punctuation after it, unless the run holds a web address.
+ * `Intl.Segmenter` finds, each word keeping the punctuation after it, up to where the run is kept whole (see wholeFrom).
  */
 function wordSpans(text: string): Span[] {
   const spans: Span[] = [];
@@ -388,7 +408,7 @@ function wordSpans(text: string): Span[] {
   let end = -1;
   let graphemeStarts = new Set<number>();
   const close = () => {
-    if (start >= 0) spans.push(...runSpans(text, start, end, graphemeStarts));
+    if (start >= 0) runSpans(text, start, end, graphemeStarts, spans);
     start = -1;
     graphemeStarts = new Set<number>();
   };
@@ -405,16 +425,23 @@ function wordSpans(text: string): Span[] {
   return spans;
 }
 
-/** The words of one run between separators: the run whole, or split between words of a script written without spaces. */
-function runSpans(text: string, start: number, end: number, graphemeStarts: ReadonlySet<number>): Span[] {
+/**
+ * Adds the words of one run between separators to `spans`: the run whole, or split between words of a script written
+ * without spaces, before the part kept whole.
+ */
+function runSpans(text: string, start: number, end: number, graphemeStarts: ReadonlySet<number>, spans: Span[]): void {
   const run = text.slice(start, end);
-  if (!NO_SPACE_SCRIPT.test(run) || ADDRESS.test(run)) return [{ start, end }];
-  const spans: Span[] = [];
+  if (!NO_SPACE_SCRIPT.test(run)) {
+    spans.push({ start, end });
+    return;
+  }
+  const whole = start + wholeFrom(run);
   let spanStart = start;
   let previous: string | undefined;
   for (const { segment, index, isWordLike } of wordSegmenter.segment(run)) {
     if (!isWordLike) continue;
     const at = start + index;
+    if (at > whole) break;
     const splits = previous !== undefined && (NO_SPACE_SCRIPT.test(previous) || NO_SPACE_SCRIPT.test(segment));
     if (splits && at > spanStart && graphemeStarts.has(at)) {
       spans.push({ start: spanStart, end: at });
@@ -423,7 +450,54 @@ function runSpans(text: string, start: number, end: number, graphemeStarts: Read
     previous = segment;
   }
   spans.push({ start: spanStart, end });
-  return spans;
+}
+
+/** The code point that ends just before `index`. */
+function pointBefore(text: string, index: number): string {
+  const low = text.charCodeAt(index - 1);
+  const high = text.charCodeAt(index - 2);
+  const pair = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
+  return text.slice(pair ? index - 2 : index - 1, index);
+}
+
+/**
+ * Where a run written without spaces stops being split, as an offset into the run: at its first hashtag or mention, at
+ * its first web address with a scheme, or at its first host without a scheme that starts the run or follows whitespace
+ * or "(". Bluesky takes each of these to the next whitespace (TAG_REGEX, MENTION_REGEX and URL_REGEX in
+ * https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts), and Mastodon takes an address with a scheme to it
+ * (valid_general_url_path_chars in
+ * https://github.com/mastodon/mastodon/blob/v4.3.2/config/initializers/twitter_regex.rb#L11), so a cut after one would
+ * leave a shorter tag, mention or address. A host inside the run is not linked by Bluesky, and X links only its ASCII
+ * host and the path after it (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/extractUrlsWithIndices.js#L36-L62),
+ * which hold no character of a script written without spaces, and a run is split only next to such a character. The
+ * run's length when none of these is in it.
+ */
+function wholeFrom(run: string): number {
+  let from = run.length;
+  const mark = run.search(TAG_OR_MENTION);
+  if (mark >= 0) from = mark;
+
+  const scheme = run.indexOf('://');
+  if (scheme >= 0 && scheme < from) {
+    let i = scheme;
+    while (i > 0 && SCHEME_CHAR.test(run[i - 1])) i--;
+    from = i;
+  }
+
+  // Each walk back stops where the one before it began, as the host it would reach was already judged.
+  const hosts = new RegExp(HOST, 'gu');
+  let floor = 0;
+  for (let match = hosts.exec(run); match && match.index < from; match = hosts.exec(run)) {
+    let i = match.index;
+    while (i > floor) {
+      const before = pointBefore(run, i);
+      if (!HOST_CHAR.test(before) || NO_SPACE_SCRIPT.test(before)) break;
+      i -= before.length;
+    }
+    if (i === 0 || (i > floor && /[\s(]/u.test(run[i - 1]))) return i;
+    floor = match.index;
+  }
+  return from;
 }
 
 function items(list: readonly FitItem[] | undefined, name: string): readonly FitItem[] {
@@ -440,17 +514,19 @@ function items(list: readonly FitItem[] | undefined, name: string): readonly Fit
 /**
  * Fits a text to its destination's limit. The required text, each web address, and the tags and disclosures marked
  * required are reserved first. Then whole words of the optional text are added from its start, and when every one of
- * them fits, the optional disclosures and then the optional tags, in order, until one does not fit. No word, grapheme
- * or web address is ever broken. A text that fits whole is returned exactly as assembled.
+ * them fits, the optional disclosures and then the optional tags, in order, until one does not fit. No word, grapheme,
+ * web address, hashtag or mention is ever broken. A text that fits whole is returned exactly as assembled; one over the
+ * limit only by whitespace after its last word keeps every word.
  *
- * When the required parts alone are over the limit, the result carries them unshortened with `fits` false and the
- * `overflow`.
+ * When the required parts alone are over the limit, the result carries them unshortened with `fits` false, the
+ * `overflow` in the measure that decides, and `overflows` in every measure they are over.
  *
  * @throws When the destination is X or Mastodon and the matching count is not supplied, or names a field its network
  * does not have.
  */
 export function fitText(input: FitInput, destination: Destination, supplied?: SuppliedCounts): FitResult {
-  const counter = counterFor(destination, supplied);
+  const counts = counterFor(destination, supplied);
+  const counter = (text: string) => binding(counts(text));
   if (!input || typeof input !== 'object') throw new TypeError('The parts to fit must be an object.');
   const required = requireText(input.required ?? '', 'The required text');
   const optional = requireText(input.optional ?? '', 'The optional text');
@@ -463,14 +539,22 @@ export function fitText(input: FitInput, destination: Destination, supplied?: Su
   const tagSeparator = input.tagPlacement === 'footer' ? '\n\n' : ' ';
   const words = wordSpans(optional);
 
-  const compose = (kept: number, tagOn: readonly boolean[], disclosureOn: readonly boolean[]): string => {
+  // The optional text exactly as given (`asGiven`), or its first `kept` whole words, with the omission after them when
+  // words are left out.
+  const compose = (
+    kept: number,
+    tagOn: readonly boolean[],
+    disclosureOn: readonly boolean[],
+    asGiven = false,
+  ): string => {
     let body: string;
-    if (kept === words.length) body = optional;
+    if (asGiven) body = optional;
     else if (kept === 0) body = '';
     else {
       const last = words[kept - 1];
-      const joint = omission && ADDRESS.test(optional.slice(last.start, last.end)) ? ' ' : '';
-      body = optional.slice(0, last.end) + joint + omission;
+      const cut = kept < words.length;
+      const joint = cut && omission && ADDRESS.test(optional.slice(last.start, last.end)) ? ' ' : '';
+      body = optional.slice(0, last.end) + (cut ? joint + omission : '');
     }
     let text = '';
     const add = (separator: string, piece: string) => {
@@ -502,7 +586,7 @@ export function fitText(input: FitInput, destination: Destination, supplied?: Su
   // Everything, as given.
   const allTags = tags.map(() => true);
   const allDisclosures = disclosures.map(() => true);
-  const whole = compose(words.length, allTags, allDisclosures);
+  const whole = compose(words.length, allTags, allDisclosures, true);
   const wholeCount = counter(whole);
   if (wholeCount.count <= wholeCount.limit) return answer(whole, wholeCount, leftOut(words.length, allTags, allDisclosures));
 
@@ -512,12 +596,25 @@ export function fitText(input: FitInput, destination: Destination, supplied?: Su
   const base = compose(0, tagOn, disclosureOn);
   const baseCount = counter(base);
   if (baseCount.count > baseCount.limit) {
-    return { ...answer(base, baseCount, leftOut(0, tagOn, disclosureOn)), overflow: baseCount.count - baseCount.limit };
+    return {
+      ...answer(base, baseCount, leftOut(0, tagOn, disclosureOn)),
+      overflow: baseCount.count - baseCount.limit,
+      overflows: counts(base)
+        .filter(({ count, limit }) => count > limit)
+        .map((counted) => ({ ...counted, overflow: counted.count - counted.limit })),
+    };
   }
 
-  // Every optional word, then the optional disclosures and tags in order until one does not fit.
-  const allWords = compose(words.length, tagOn, disclosureOn);
-  const allWordsCount = counter(allWords);
+  // Every optional word, as given or else without the whitespace after the last word, then the optional disclosures
+  // and tags in order until one does not fit.
+  let asGiven = true;
+  let allWords = compose(words.length, tagOn, disclosureOn, asGiven);
+  let allWordsCount = counter(allWords);
+  if (allWordsCount.count > allWordsCount.limit) {
+    asGiven = false;
+    allWords = compose(words.length, tagOn, disclosureOn, asGiven);
+    allWordsCount = counter(allWords);
+  }
   if (allWordsCount.count <= allWordsCount.limit) {
     let text = allWords;
     let counted = allWordsCount;
@@ -527,7 +624,7 @@ export function fitText(input: FitInput, destination: Destination, supplied?: Su
     ];
     for (const [on, i] of optionalItems) {
       on[i] = true;
-      const candidate = compose(words.length, tagOn, disclosureOn);
+      const candidate = compose(words.length, tagOn, disclosureOn, asGiven);
       const candidateCount = counter(candidate);
       if (candidateCount.count > candidateCount.limit) {
         on[i] = false;
