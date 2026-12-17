@@ -47,9 +47,10 @@ All extensions are published to npm under the `@framers` scope.
 | [`@framers/agentos-ext-web-scraper`](./registry/curated/research/web-scraper) | Progressive scraping with fetch, Playwright, stealth, recipes, and LLM fallback extraction | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-web-scraper)](https://www.npmjs.com/package/@framers/agentos-ext-web-scraper) |
 | [`@framers/agentos-ext-news-search`](./registry/curated/research/news-search) | News article search via NewsAPI | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-news-search)](https://www.npmjs.com/package/@framers/agentos-ext-news-search) |
 | [`@framers/agentos-ext-giphy`](./registry/curated/media/giphy) | GIF & sticker search via Giphy API | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-giphy)](https://www.npmjs.com/package/@framers/agentos-ext-giphy) |
-| [`@framers/agentos-ext-image-search`](./registry/curated/media/image-search) | Stock photo search (Pexels, Unsplash, Pixabay) | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-image-search)](https://www.npmjs.com/package/@framers/agentos-ext-image-search) |
+| [`@framers/agentos-ext-image-search`](./registry/curated/media/image-search) | Stock photo search (a stock media API, or Pexels, Unsplash, Pixabay) | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-image-search)](https://www.npmjs.com/package/@framers/agentos-ext-image-search) |
 | [`@framers/agentos-ext-letterboxd`](./registry/curated/media/letterboxd) | Letterboxd movie lookup with review extraction and direct page fallback | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-letterboxd)](https://www.npmjs.com/package/@framers/agentos-ext-letterboxd) |
 | [`@framers/agentos-ext-omdb`](./registry/curated/media/omdb) | Movie and TV metadata with IMDB, Rotten Tomatoes, and Metacritic ratings | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-omdb)](https://www.npmjs.com/package/@framers/agentos-ext-omdb) |
+| [`@framers/agentos-ext-stock-media`](./registry/curated/media/stock-media) | Licensed stock photos and clips through a stock media API, with credits, licences and schema.org fields | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-stock-media)](https://www.npmjs.com/package/@framers/agentos-ext-stock-media) |
 | [`@framers/agentos-ext-voice-synthesis`](./registry/curated/media/voice-synthesis) | Text-to-speech via ElevenLabs | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-voice-synthesis)](https://www.npmjs.com/package/@framers/agentos-ext-voice-synthesis) |
 | [`@framers/agentos-ext-cli-executor`](./registry/curated/system/cli-executor) | Shell command execution & file management | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-cli-executor)](https://www.npmjs.com/package/@framers/agentos-ext-cli-executor) |
 | [`@framers/agentos-ext-auth`](./registry/curated/auth) | JWT authentication & subscription management | [![npm](https://img.shields.io/npm/v/@framers/agentos-ext-auth)](https://www.npmjs.com/package/@framers/agentos-ext-auth) |
@@ -323,6 +324,8 @@ For the dispatcher mechanics (Phase 1 sanitizers, Phase 2 parallel classifiers, 
 | `pexels.apiKey` | `PEXELS_API_KEY` | image-search |
 | `unsplash.apiKey` | `UNSPLASH_ACCESS_KEY` | image-search |
 | `pixabay.apiKey` | `PIXABAY_API_KEY` | image-search |
+| `stock.apiUrl` | `STOCK_API_URL` | stock-media, image-search |
+| `stock.apiKey` | `STOCK_API_KEY` | stock-media, image-search |
 | `newsapi.apiKey` | `NEWSAPI_API_KEY` | news-search |
 | `telegram.botToken` | `TELEGRAM_BOT_TOKEN` | channel-telegram |
 | `discord.botToken` | `DISCORD_BOT_TOKEN` | channel-discord |
