@@ -377,6 +377,25 @@ describe('stock_search', () => {
     expect(api.asked).toHaveLength(2);
   });
 
+  it("names a question's own longer wait when the key's shorter one is answered after it", async () => {
+    const api = await serve(
+      refusal(503, { code: 'SOURCES_UNAVAILABLE' }, { 'Retry-After': '1200' }),
+      { ...refusal(429, { code: 'TOO_MANY_REQUESTS' }, { 'Retry-After': '30' }), delay: 100 },
+      page([photo]),
+    );
+    const call = tools(api.url);
+
+    // Both are on their way before either is answered, and the key's 30 seconds come after the question's 20 minutes.
+    const answers = await Promise.all([call('stock_search', { query: 'rain' }), call('stock_search', { query: 'rain' })]);
+    expect(answers.map(({ details }) => details.retryAt)).toEqual([LATER, LATER]);
+
+    // Another question waits for the key alone.
+    vi.setSystemTime(NOW.getTime() + 60_000);
+    expect((await call('stock_search', { query: 'snow' })).success).toBe(true);
+    expect(await call('stock_search', { query: 'rain' })).toMatchObject({ success: false, details: { retryAt: LATER } });
+    expect(api.asked).toHaveLength(3);
+  });
+
   it('refuses a waiting question with the wait that ends last, also when every read waits for less', async () => {
     const api = await serve(
       refusal(503, { code: 'SOURCES_UNAVAILABLE' }, { 'Retry-After': '1200' }),
