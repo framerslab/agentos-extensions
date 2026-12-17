@@ -52,12 +52,12 @@ export interface StockUse {
   hotlinkOnly?: boolean;
 }
 
-/** Where an agent is told to put an item's credit: where its terms of use say, and never on the picture of a video. */
-export const CREDIT_PLACEMENT =
+/** What an agent is told of an item's terms of use: where its credit goes, and where its file is shown from. */
+export const TERMS_OF_USE =
   "Show each item's credit, linked to its address, where its use.creditWhere puts it: beside the item for beside, and " +
   'in the credits of the programme that uses it for programme. With neither, show it beside the item, or inside a ' +
   'video in the written credits. Never put a credit on the picture of a video, and skip an item whose credit cannot ' +
-  'go where it asks.';
+  'go where it asks. Show a file marked use.hotlinkOnly from its url and never from a copy.';
 
 /** What a page that shows the item writes for search engines. Plain values: the page escapes them. */
 export interface StockSeo {

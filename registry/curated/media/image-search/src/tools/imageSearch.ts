@@ -14,6 +14,7 @@ import {
   type StockLicence,
   type StockNotice,
   type StockSeo,
+  type StockUse,
 } from '@framers/agentos-ext-stock-media';
 
 /** The width a stock photo is given at: the smallest file at least this wide, or the largest there is. */
@@ -48,6 +49,8 @@ export interface SearchImage {
   licence?: StockLicence;
   /** Alternative text and schema.org fields for the page that shows the photo. */
   seo?: StockSeo;
+  /** The photo's terms of use, when the API names them: such as whether the file may only be shown from its `url`. */
+  use?: StockUse;
 }
 
 export interface ImageSearchOutput {
@@ -71,7 +74,8 @@ export class ImageSearchTool implements ITool<ImageSearchInput, ImageSearchOutpu
   readonly description =
     'Search for stock photos from a stock media API, Pexels, Unsplash, or Pixabay. ' +
     'Returns image URLs with attribution for embedding in posts. Show the attribution, linked to credit.url when it ' +
-    'is there, with every image. An error means the search failed: never report it as no results.';
+    'is there, with every image, and follow its use when it has one: a file marked hotlinkOnly is shown from its url ' +
+    'and never from a copy. An error means the search failed: never report it as no results.';
   readonly category = 'media';
   readonly version = '1.0.0';
   readonly hasSideEffects = false;
@@ -240,5 +244,6 @@ function stockImage(item: StockItem): SearchImage {
     licence: item.licence,
     // A search engine finds the picture on the page by this address, so it is the one given to show.
     seo: { ...item.seo, jsonLd: { ...item.seo.jsonLd, contentUrl: file.url } },
+    ...(item.use && { use: item.use }),
   };
 }
