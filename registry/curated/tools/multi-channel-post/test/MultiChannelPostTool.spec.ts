@@ -782,6 +782,11 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
       body: 'Launch day\nDetails inside',
     });
 
+    const carriage = createMockExecutor();
+    tool.setToolExecutor(carriage);
+    await tool.execute({ content: 'Launch\rDetails', platforms: ['lemmy'], platformConfigs: lemmy });
+    expect(sentArgs(carriage, 'lemmyPost')).toMatchObject({ name: 'Launch Details', body: 'Launch\rDetails' });
+
     const short = createMockExecutor();
     tool.setToolExecutor(short);
     const result = await tool.execute({ content: 'Hi', platforms: ['lemmy'], platformConfigs: lemmy });
@@ -902,5 +907,26 @@ describe('MultiChannelPostTool fitting each version to its destination', () => {
     expect(result.adaptedContent!.endsWith('...')).toBe(true);
     expect(result.count).toBeLessThanOrEqual(500);
     expect(result.count).toBe(countMastodonCharacters(result.adaptedContent!, COUNTS.mastodon.limits, 'cw'));
+  });
+
+  it('reports a Mastodon content warning over the limit alone as an error when there is no content', async () => {
+    const executor = createMockExecutor();
+    tool.setToolExecutor(executor);
+    const spoilerText = 'w'.repeat(501);
+    for (const dryRun of [true, false]) {
+      const result = await tool.execute({
+        content: '', platforms: ['mastodon'], platformConfigs: { mastodon: { spoilerText } }, dryRun,
+      });
+      const mastodon = result.data!.results[0]!;
+      expect(mastodon).toMatchObject({ success: false, limit: 500 });
+      expect(mastodon.count).toBe(countMastodonCharacters('', COUNTS.mastodon.limits, spoilerText));
+      expect(mastodon.error).toMatch(/content warning/);
+    }
+    expect(executor).not.toHaveBeenCalled();
+
+    const fits = await tool.execute({
+      content: '', platforms: ['mastodon'], platformConfigs: { mastodon: { spoilerText: 'cw' } }, dryRun: true,
+    });
+    expect(fits.data!.results[0]).toMatchObject({ success: true, adaptedContent: '' });
   });
 });
