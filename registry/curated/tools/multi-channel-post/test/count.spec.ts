@@ -45,6 +45,40 @@ function blueskyTags(text: string): string[] {
     .map((feature) => String(feature.tag));
 }
 
+const twitterText: {
+  extractEntitiesWithIndices(text: string): Array<{
+    indices: [number, number];
+    url?: string;
+    screenName?: string;
+    listSlug?: string;
+    hashtag?: string;
+  }>;
+} = createRequire(import.meta.url)('twitter-text');
+
+// Keep handle resolution local and distinct for each handle. RichText still finds and resolves every facet.
+const resolver = {
+  com: { atproto: { identity: {
+    resolveHandle: async ({ handle }: { handle: string }) => ({ data: { did: `did:web:${handle}` } }),
+  } } },
+} as Parameters<RichText['detectFacets']>[0];
+
+async function entities(text: string): Promise<Set<string>> {
+  const found = new Set<string>();
+  const rich = new RichText({ text });
+  await rich.detectFacets(resolver);
+  const bytes = Buffer.from(text);
+  for (const { index, features } of rich.facets ?? []) {
+    const label = bytes.subarray(index.byteStart, index.byteEnd).toString();
+    for (const feature of features) found.add(JSON.stringify(['bluesky', label, feature]));
+  }
+  for (const { indices: [start, end], ...target } of twitterText.extractEntitiesWithIndices(text)) {
+    if (target.url || target.screenName || target.hashtag) {
+      found.add(JSON.stringify(['twitter', text.slice(start, end), target]));
+    }
+  }
+  return found;
+}
+
 /** ASCII words of exactly `n` characters, ending in a letter. ASCII counts the same in every unit. */
 function words(n: number): string {
   const text = 'word '.repeat(Math.ceil(n / 5) + 1).slice(0, n);
@@ -174,6 +208,75 @@ describe('countText', () => {
 
 describe('fitText', () => {
   const bluesky = { network: 'bluesky' } as const;
+
+  it('keeps the text and target of every detected link, mention and hashtag at every cut', { timeout: 60_000 }, async () => {
+    const japanese = '今日は新しい機能を公開しました。';
+    const chinese = '我们今天发布了新功能';
+    const thai = 'วันนี้เราเปิดตัวฟีเจอร์ใหม่ให้ทุกคนได้ลองใช้งาน';
+    const path = 'my-site.com/東京オリンピック';
+    const cases: Array<[text: string, omission: string, address?: string]> = [
+      [`${'a'.repeat(271)} \u2764\uFE0F#AI東京オリンピック`, '...'],
+      [`${'a'.repeat(283)} ${path}`, '...', path],
+      [`${'a'.repeat(287)} http.js/東京オリンピック`, '...'],
+      [`${'a'.repeat(269)} @aliceさんこんにちは`, 'etc.'],
+      [`see ${LINK} more words`, '...'],
+      ['see https://example.com/a. more words', '...'],
+      ['see example.com/a www.example.com/a/ more words', '...'],
+      ['詳しくはhttps://example.com/launchをご覧ください', '...'],
+      [`${japanese} #AI活用 #東京オリンピック #新機能`, '...'],
+      ['C#で新しいアプリを作りました。今日はNode.jsの新しい機能を公開しました。', '...'],
+      [`Thanks.${japanese}今日は@aliceさんと${japanese}`, '...'],
+      [`@aliceさん、${japanese} @alice@example.social今日の配信です。`, ''],
+      [`${japanese}#東京オリンピックの開会式を見ました。`, '…'],
+      [`example.jpの新しい機能を公開しました。 ${chinese}`, '...'],
+      [`\u2764\uFE0E#AI東京オリンピック ${FAMILY}＃新機能`, ''],
+      [`🚀#ข่าว${thai} #新功能${chinese} later`, 'etc.'],
+      [`@alice.test @alice.example.com ${ACCENT} ${FAMILY} later`, '-'],
+      [`see (${path}) ${chinese}`, '…', path],
+      [`httpnews.js/${thai} http-site.com/${chinese}`, ''],
+      [`#launch @alice #東京 @alice.example.com ${japanese}`, 'etc.'],
+    ];
+
+    let seed = 0x5eed1234;
+    const pick = (values: string[]) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return values[Math.floor((seed / 2 ** 32) * values.length)];
+    };
+    const fragments = [
+      japanese, chinese, thai, 'C#で', 'Node.jsの', 'Thanks.', FAMILY, ACCENT, '❤️', '\u2764\uFE0E',
+      '#AI東京', '＃東京オリンピック', '#ข่าว', '@alice', '@alice.test', '@alice@example.social',
+      '＠news', 'https://example.com/a?b=c#d', 'example.jp/', path, 'http.js/', 'news-site.com/ข่าว',
+    ];
+    for (let i = 0; i < 360; i++) {
+      let text = pick(fragments);
+      for (let j = 0; j < 4; j++) text += pick(['', '', ' ', '\n', '。', ' (']) + pick(fragments);
+      cases.push([text, pick(['...', 'etc.', '…', '-', ''])]);
+    }
+
+    const failures: string[] = [];
+    const show = (text: string) => text.replace(/^a{100,}/, (padding) => `a×${padding.length}`);
+    for (const [optional, omission, address] of cases) {
+      const original = await entities(optional);
+      // Sweep UTF-16 budgets with a supplied count, and exercise Bluesky's own two limits too.
+      const fitted = new Set([fitText({ optional, omission }, bluesky).text]);
+      for (let limit = 1; limit <= optional.length; limit++) {
+        const twitter = { count: (text: string) => text.length, limit };
+        fitted.add(fitText({ optional, omission }, { network: 'twitter' }, { twitter }).text);
+      }
+      for (const text of fitted) {
+        for (const entity of await entities(text)) {
+          if (!original.has(entity)) failures.push(`${show(optional)} → ${show(text)} added ${entity}`);
+        }
+        // A detector can link just the host in both strings while the cut still loses a non-ASCII path.
+        if (address && text !== optional) {
+          const start = optional.indexOf(address);
+          const cut = text.length - omission.length;
+          if (start < cut && cut < start + address.length) failures.push(`${show(text)} split ${address}`);
+        }
+      }
+    }
+    expect(failures.slice(0, 20)).toEqual([]);
+  });
 
   it('returns a text that fits exactly as given, its spacing included', () => {
     const fit = fitText({ optional: 'Hello  world ' }, bluesky);
