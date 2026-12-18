@@ -64,5 +64,20 @@ export type {
   PlatformPostResult,
   ToolExecutorFn,
 } from './MultiChannelPostTool.js';
+export { countText, fitText } from './count.js';
+export type {
+  CountUnit,
+  Destination,
+  FitInput,
+  FitItem,
+  FitOmitted,
+  FitResult,
+  MastodonCount,
+  Overflow,
+  SuppliedCount,
+  SuppliedCounts,
+  TextCount,
+  TextField,
+} from './count.js';
 
 export default createExtensionPack;
