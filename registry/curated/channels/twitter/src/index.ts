@@ -154,6 +154,10 @@ export function createExtensionPack(context: ExtensionContext): ExtensionPack {
 // ---------------------------------------------------------------------------
 
 export { TwitterService } from './TwitterService.js';
+export { weightedTweetLength } from './sendPost.js';
+export type { TwitterPost, TwitterPostOutcome } from './sendPost.js';
+export type { TwitterPostMedia } from './media.js';
+export type { TwitterPostCredentials } from './postClient.js';
 export type { TwitterConfig, TweetOptions, SearchOptions, TweetResult } from './TwitterService.js';
 export { TwitterChannelAdapter } from './TwitterChannelAdapter.js';
 export { TwitterPostTool } from './tools/post.js';

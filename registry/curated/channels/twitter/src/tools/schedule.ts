@@ -1,14 +1,17 @@
-// @ts-nocheck
 import type { TwitterService } from '../TwitterService.js';
 
+/**
+ * @deprecated Use a durable scheduler to invoke the posting API when due.
+ * Kept for callers that import the tool or look up its descriptor.
+ */
 export class TwitterScheduleTool {
   readonly id = 'twitterSchedule';
   readonly name = 'twitterSchedule';
-  readonly displayName = 'Schedule Tweet';
-  readonly description = 'Schedule a tweet for future posting. Stores the tweet and posts it at the specified time.';
+  readonly displayName = 'Schedule Tweet (disabled)';
+  readonly description = 'Scheduling is disabled. Use a durable scheduler.';
   readonly category = 'social';
   readonly version = '0.1.0';
-  readonly hasSideEffects = true;
+  readonly hasSideEffects = false;
 
   readonly inputSchema = {
     type: 'object' as const,
@@ -20,41 +23,9 @@ export class TwitterScheduleTool {
     required: ['text', 'scheduledAt'],
   };
 
-  private scheduledTweets: Map<string, { text: string; scheduledAt: string; timer: NodeJS.Timeout }> = new Map();
+  constructor(_service: TwitterService) {}
 
-  constructor(private service: TwitterService) {}
-
-  async execute(args: { text: string; scheduledAt: string; mediaPath?: string }): Promise<{ success: boolean; data?: any; error?: string }> {
-    try {
-      const delay = new Date(args.scheduledAt).getTime() - Date.now();
-      if (delay <= 0) {
-        // Post immediately if time has passed
-        const result = await this.service.postTweet({ text: args.text });
-        return { success: true, data: { ...result, scheduled: false } };
-      }
-
-      const id = `sched_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const timer = setTimeout(async () => {
-        try {
-          const mediaIds: string[] = [];
-          if (args.mediaPath) {
-            const mid = await this.service.uploadMedia(args.mediaPath);
-            mediaIds.push(mid);
-          }
-          await this.service.postTweet({
-            text: args.text,
-            mediaIds: mediaIds.length ? mediaIds : undefined,
-          });
-        } catch {
-          // Scheduled tweet failed — logged silently
-        }
-        this.scheduledTweets.delete(id);
-      }, delay);
-
-      this.scheduledTweets.set(id, { text: args.text, scheduledAt: args.scheduledAt, timer });
-      return { success: true, data: { scheduleId: id, scheduledAt: args.scheduledAt, scheduled: true } };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
+  async execute(_args: { text: string; scheduledAt: string; mediaPath?: string }): Promise<{ success: boolean; data?: any; error?: string }> {
+    return { success: false, error: 'Scheduling is disabled. Use a durable scheduler to post when due.' };
   }
 }

@@ -1,6 +1,6 @@
 # Twitter channel
 
-This pack gives an agent tweet posting, replies, quotes, threads, engagement, search, trends, direct messages, analytics and scheduling through `twitter-api-v2`.
+This pack gives an agent tweet posting, replies, quotes, threads, engagement, search, trends, direct messages and analytics. Server code can also send one standalone post with credentials supplied for that call.
 
 ## Installation
 
@@ -10,7 +10,47 @@ npm install @framers/agentos-ext-channel-twitter
 
 Peer dependency: `@framers/agentos` `>=0.10.40`.
 
-## Usage
+## Send one post
+
+`TwitterService.sendPost(credentials: TwitterPostCredentials, post: TwitterPost): Promise<TwitterPostOutcome>` is a static server API. It needs no pack or initialization. Each call uses only its own credentials. Keep them in the calling application's credential store and out of tool arguments.
+
+```ts
+import {
+  TwitterService, weightedTweetLength, type TwitterPostCredentials,
+} from '@framers/agentos-ext-channel-twitter';
+
+async function publish(userToken: string, versionKey: string) {
+  const credentials: TwitterPostCredentials = { kind: 'oauth2', accessToken: userToken };
+  const text = 'A new illustration https://example.com/gallery';
+  const length = weightedTweetLength(text);
+  const result = await TwitterService.sendPost(credentials, {
+    text,
+    idempotencyKey: versionKey,
+    madeWithAI: true,
+    paidPartnership: false,
+    media: [{ filePath: './illustration.png' }],
+  });
+  return { length, result };
+}
+```
+
+Use an OAuth 2.0 user access token with permission to post and upload any attached media. For apps with OAuth 1.0a enabled, pass `{ kind: 'oauth1', apiKey, apiSecret, accessToken, accessSecret }`. The two optional booleans map to `made_with_ai` and `paid_partnership`. Omitting a flag leaves it out of the request.
+
+`weightedTweetLength(text: string): number` uses `twitter-text` for [X's character weights](https://docs.x.com/fundamentals/counting-characters). It normalizes accents, counts recognized links as 23 and counts an emoji sequence as two. The send method refuses text over 280 weighted characters before making any request.
+
+Each `TwitterPostMedia` accepts a local `filePath` with an optional `mimeType`, or `bytes: Uint8Array` with a required `mimeType`. Use trusted paths. The method [uploads each attachment in v2 chunks](https://docs.x.com/x-api/media/quickstart/media-upload-chunked), waits for processing and attaches the IDs in order. A failed upload prevents creation. The initialized service's `uploadMedia(filePath, mimeType?)` also uses this flow.
+
+Generate and store one `idempotencyKey` per version, using 1 to 255 printable ASCII characters without spaces. The method sends it as `Idempotency-Key` on the single create request. [X may replay the stored response](https://docs.x.com/x-api/posts/create-posts) for an identical request within 24 hours when the app has this feature enabled. X ignores the key under zero data retention and for payloads over 1 MiB. Uploading media again can change the IDs and therefore the request. The method never retries.
+
+| `result.outcome` | Meaning |
+| --- | --- |
+| `confirmed` | X returned HTTP 201 and a valid `data.id`. Use `result.id` and `result.url`. |
+| `refused` | Validation or media preparation failed, or X rejected the request. Inspect `result.code` and `result.title`. Unrecognized provider errors use the HTTP status and a fixed title. |
+| `unknown` | The post may exist. Check before taking further action. Never retry automatically. |
+
+The per-call API refuses to send while HTTP, HTTPS, fetch or Undici debugging or request diagnostics could expose credentials. The initialized service and tools retain their own credential resolution and error handling.
+
+## Pack usage
 
 ```ts
 import { AgentOS } from '@framers/agentos';
@@ -60,7 +100,7 @@ Credentials resolve from options, then secrets, then the listed environment vari
 | `twitterTimeline` | Get the authenticated user's home timeline. |
 | `twitterDm` | Send or list direct messages. |
 | `twitterAnalytics` | Get likes, retweets, replies and impressions for a tweet. |
-| `twitterSchedule` | Schedule a tweet for future posting. |
+| `twitterSchedule` | Deprecated. Always returns a refusal. |
 | `twitterThread` | Post tweet texts as sequential replies. |
 
 ### `twitterPost`
@@ -137,11 +177,7 @@ Credentials resolve from options, then secrets, then the listed environment vari
 
 ### `twitterSchedule`
 
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `text` | string | Yes | Tweet text |
-| `scheduledAt` | string | Yes | ISO 8601 timestamp for when to post |
-| `mediaPath` | string | No | Optional media file path |
+The export and descriptor remain available for compatibility. The tool returns `success: false` for every timestamp, including past times. It never starts a timer or posts immediately. Use a durable scheduler to invoke the send method when due.
 
 ### `twitterThread`
 
@@ -151,19 +187,17 @@ Credentials resolve from options, then secrets, then the listed environment vari
 
 ## Channel adapter
 
-The adapter registers platform `twitter`. Sending posts the first text block, uploads image and video blocks through the SDK, attaches poll options and converts poll duration from hours to minutes. It reads `replyToMessageId` for replies and ignores `conversationId`. Failed media uploads are skipped. Reactions call the like operation regardless of the supplied reaction.
+The adapter registers platform `twitter`. Sending posts the first text block, uploads image and video blocks through v2, attaches poll options and converts poll duration from hours to minutes. It reads `replyToMessageId` for replies and ignores `conversationId`. Failed media uploads are skipped. Reactions call the like operation regardless of the supplied reaction.
 
 Activation initializes API clients. Connection status follows the service's running state, with initialization errors exposed in connection information. The adapter stores handlers but emits no inbound events. Typing indicators do nothing.
 
 ## Notes
 
-A bearer token supplies the read client. Posting, engagement, media uploads, home timeline and direct messages require `apiKey`, `apiSecret`, `accessToken` and `accessSecret` together. The service also uses that write client for reads when no bearer token is set, although the manifest declares `twitter.bearerToken` required.
+For the initialized service, a bearer token supplies the read client. Posting, engagement, media uploads, home timeline and direct messages require `apiKey`, `apiSecret`, `accessToken` and `accessSecret` together. The service also uses that write client for reads when no bearer token is set, although the manifest declares `twitter.bearerToken` required.
 
 If neither `bearerToken` nor `apiKey` is set, activation attempts to load a stored Twitter access token through `FileTokenStore` from `@framers/agentos/auth`. Initialization throws if no read or write client can be created.
 
 Write tools publish tweets, send messages or change likes and retweets. Threads post sequentially without rollback. `recipientId` is passed directly to the SDK's `sendDmInConversation` method. Timeline and direct-message listing requests are capped at `100` results; search forwards `maxResults` without a local cap and defaults to `relevancy` sorting.
-
-Scheduling stores timers in memory without persistence or cancellation. A past timestamp posts immediately and ignores `mediaPath`. Future scheduled posts upload media at execution time and silently discard failures. Pack deactivation shuts down the service but does not clear scheduled timers.
 
 ## License
 

@@ -7,6 +7,9 @@
  */
 
 import { TwitterApi } from 'twitter-api-v2';
+import { uploadTwitterMedia } from './media.js';
+import { sendPost, type TwitterPost, type TwitterPostOutcome } from './sendPost.js';
+import type { TwitterPostCredentials } from './postClient.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -104,6 +107,11 @@ export class TwitterService {
   }
 
   // ── Posting ──
+
+  /** Send one standalone post without initializing a service or using pack defaults. */
+  static sendPost(credentials: TwitterPostCredentials, post: TwitterPost): Promise<TwitterPostOutcome> {
+    return sendPost(credentials, post);
+  }
 
   async postTweet(options: TweetOptions): Promise<TweetResult> {
     const client = this.requireWriteClient();
@@ -275,8 +283,13 @@ export class TwitterService {
 
   async uploadMedia(filePath: string, mimeType?: string): Promise<string> {
     const client = this.requireWriteClient();
-    const mediaId = await client.v1.uploadMedia(filePath, { mimeType });
-    return mediaId;
+    // Use the initialized SDK transport so callers still receive its native errors.
+    const { apiKey, apiSecret, accessToken, accessSecret } = this.config;
+    return uploadTwitterMedia({
+      post: (path, body) => client.v2.post(path, body),
+      status: id => client.v2.get('media/upload', { command: 'STATUS', media_id: id }),
+      containsSecret: id => [apiKey, apiSecret, accessToken, accessSecret].some(s => s && id.includes(s)),
+    }, { filePath, mimeType });
   }
 
   // ── Bot Info ──

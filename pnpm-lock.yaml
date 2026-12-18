@@ -680,6 +680,9 @@ importers:
       twitter-api-v2:
         specifier: ^1.17.0
         version: 1.29.0
+      twitter-text:
+        specifier: ^3.1.0
+        version: 3.1.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -687,6 +690,9 @@ importers:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.32
+      '@types/twitter-text':
+        specifier: ^3.1.10
+        version: 3.1.10
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -4718,6 +4724,9 @@ packages:
 
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
+
+  '@types/twitter-text@3.1.10':
+    resolution: {integrity: sha512-+wF6TYQtvokyCc42VKF9OAvEgro0JIAEMor+A7eZsZtkgD/LPAIJx5+g7529nQUzRpas2hlmJEPfZgkzxr0xnA==}
 
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
@@ -11580,6 +11589,8 @@ snapshots:
   '@types/tmi.js@1.8.6': {}
 
   '@types/tough-cookie@4.0.5': {}
+
+  '@types/twitter-text@3.1.10': {}
 
   '@types/unist@2.0.11': {}
 

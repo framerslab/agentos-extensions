@@ -6,6 +6,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockV2 = {
+  post: vi.fn(),
+  get: vi.fn(),
   me: vi.fn().mockResolvedValue({ data: { id: '1', name: 'Test', username: 'test' } }),
   tweet: vi.fn().mockResolvedValue({ data: { id: 'tw-1', text: 'hello world' } }),
   like: vi.fn().mockResolvedValue(undefined),
@@ -75,7 +77,6 @@ const mockV1 = {
       ],
     },
   ]),
-  uploadMedia: vi.fn().mockResolvedValue('media-id-123'),
 };
 
 vi.mock('twitter-api-v2', () => ({
@@ -411,12 +412,29 @@ describe('TwitterService', () => {
   });
 
   describe('uploadMedia', () => {
-    it('should call v1.uploadMedia with filePath and mimeType', async () => {
+    it('uses v2 for local files and waits for a successful status', async () => {
       await service.initialize();
-      const mediaId = await service.uploadMedia('/tmp/photo.jpg', 'image/jpeg');
+      mockV2.post
+        .mockResolvedValueOnce({ data: { id: '456' } })
+        .mockResolvedValueOnce({ data: {} })
+        .mockResolvedValueOnce({ data: { id: '456', processing_info: { state: 'pending', check_after_secs: 0 } } });
+      mockV2.get.mockResolvedValueOnce({ data: { id: '456', processing_info: { state: 'succeeded' } } });
+      const id = await service.uploadMedia('package.json', 'image/jpeg');
+      expect(id).toBe('456');
+      expect(mockV2.post.mock.calls.map(call => call[0])).toEqual([
+        'media/upload/initialize', 'media/upload/456/append', 'media/upload/456/finalize',
+      ]);
+      expect(mockV2.post.mock.calls[0][1]).toMatchObject({ media_type: 'image/jpeg', media_category: 'tweet_image' });
+      expect(mockV2.get).toHaveBeenCalledWith('media/upload', { command: 'STATUS', media_id: '456' });
+    });
 
-      expect(mockV1.uploadMedia).toHaveBeenCalledWith('/tmp/photo.jpg', { mimeType: 'image/jpeg' });
-      expect(mediaId).toBe('media-id-123');
+    it('preserves the original SDK failure on the initialized service', async () => {
+      await service.initialize();
+      const error = new TypeError('fixture failure');
+      mockV2.post.mockRejectedValueOnce(error);
+      await expect(service.uploadMedia('package.json', 'image/png')).rejects.toBe(error);
+      mockV2.tweet.mockRejectedValueOnce(error);
+      await expect(service.postTweet({ text: 'hello' })).rejects.toBe(error);
     });
   });
 
