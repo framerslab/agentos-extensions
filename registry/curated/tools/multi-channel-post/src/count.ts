@@ -118,8 +118,8 @@ export interface FitInput {
   /** Disclosures such as `Paid partnership with Acme`. */
   readonly disclosures?: readonly FitItem[];
   /**
-   * Text put after the last kept word when words of the optional text are left out, such as `...`; counted. When the
-   * last kept word holds a web address, a space comes before it, so the address stays as it was.
+   * Text put after the last kept word when words of the optional text are left out, such as `...`. The count
+   * includes the omission and any space needed to keep it separate from a link, mention or hashtag.
    */
   readonly omission?: string;
 }
@@ -241,33 +241,21 @@ const SEPARATOR = /^[^\S   ﻿]+$/u;
 
 const wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
 
-// A web address in a word: a scheme, or a dot followed by a letter as before a domain's last label. A word that only
-// looks like one, such as `e.g.` or `Node.js`, is treated as one when a cut ends with it: it gets a space before the
-// omission.
-const ADDRESS = /:\/\/|[\p{L}\p{N}_-]\.\p{L}/u;
+// X accepts both presentation selectors as hashtag boundaries, even though they are combining marks
+// (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/regexp/hashtagBoundary.js).
+const TAG_START = /(?:(?<![\p{L}\p{M}\p{Nd}])|(?<=[\uFE0E\uFE0F]))[#＃]/u;
 
-// A character of a scheme.
+// A federated mention can run into the following script. A plain @handle ends before it.
+const DOMAIN_MENTION = /[@＠][\w.-]+[@＠]/;
+
+// Match a dotted host as a unit, including hyphens. Start only at a label boundary to avoid trying every
+// suffix of a long undotted word. A name such as Node.js need not keep a whole Japanese sentence together.
+const BARE_HOST = /(?<![\w-])[\w-]+(?:\.[\w-]+)+/g;
 const SCHEME_CHAR = /^[A-Za-z0-9+.-]$/;
 
-// A hashtag mark that may start a hashtag: one at a run's start or after a character that is not a letter, a mark or a
-// decimal digit. After one of those, no network here reads a hashtag: Bluesky needs whitespace or the text's start
-// before the mark (TAG_REGEX in https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts), X refuses a letter, a
-// mark or a digit (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/regexp/hashtagBoundary.js), and Mastodon
-// refuses \p{Alnum} (https://github.com/mastodon/mastodon/blob/v4.3.2/app/models/tag.rb#L42), which Ruby's regular
-// expressions define as a letter, a mark or a decimal digit (https://github.com/k-takata/Onigmo/blob/master/doc/RE).
-const TAG_START = /(?<![\p{L}\p{M}\p{Nd}])[#＃]/u;
-
-// A mention with a domain, @user@domain, where it may start one, as for a hashtag mark. Mastodon reads its domain part
-// as word characters, letters of any script included, so it runs on into text written without spaces
-// (https://github.com/mastodon/mastodon/blob/v4.3.2/app/models/account.rb#L71-L72). A mention without a domain is
-// ASCII on Bluesky, X and Mastodon, so it ends at the first character of such a script and no cut shortens it.
-const DOMAIN_MENTION = /(?<![\p{L}\p{M}\p{Nd}])[@＠][A-Za-z0-9_]+(?:[.-]+[A-Za-z0-9_]+)*@/u;
-
-// A host without a scheme where Bluesky may link one: at a run's start or after whitespace or "(", ASCII letters and
-// digits in labels between dots (URL_REGEX in https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts). Bluesky
-// links it only when its last label is a top-level domain (isValidDomain in
-// https://unpkg.com/@atproto/api@0.13.35/src/rich-text/detection.ts).
-const BARE_HOST = /(?:^|(?<=[\s(]))[a-z][a-z0-9]*(?:\.[a-z0-9]+)+/i;
+// Punctuation can attach to ordinary words. Even punctuation can change a link, tag or mention, and a
+// custom omission containing letters could complete a new host or handle.
+const ENTITY_IN_WORD = /[#＃@＠]|:\/\/|\.[a-z0-9]/i;
 
 // A hashtag or mention mark. A run is never split right after one, so a mark stays with the word it starts.
 const MARK = /^[#＃@＠]$/u;
@@ -474,23 +462,17 @@ function runSpans(text: string, start: number, end: number, graphemeStarts: Read
 }
 
 /**
- * Where a run written without spaces stops being split, as an offset into the run: at its first hashtag mark or mention
- * with a domain that may start one (see TAG_START and DOMAIN_MENTION), at its first web address with a scheme, or at
- * its first host without a scheme that Bluesky links (see BARE_HOST). Bluesky takes a hashtag and a link to the next
- * whitespace (TAG_REGEX and URL_REGEX in https://unpkg.com/@atproto/api@0.13.35/src/rich-text/util.ts), and Mastodon
- * takes an address with a scheme to it (valid_general_url_path_chars in
- * https://github.com/mastodon/mastodon/blob/v4.3.2/config/initializers/twitter_regex.rb#L11), so a cut after one would
- * leave a shorter tag, mention or address. Any other host is not linked by Bluesky, and X links only its ASCII host and
- * the path after it (https://github.com/twitter/twitter-text/blob/v3.1.0/js/src/extractUrlsWithIndices.js#L36-L62),
- * which hold no character of a script written without spaces, and a run is split only next to such a character. The
- * run's length when none of these is in it.
+ * Protect the union of possible entity spans in the original run, before trying any shorter prefix. Links,
+ * hashtags and federated handles can all reach the next whitespace, so their union is a single suffix.
+ * The ASCII part of a plain mention is already indivisible: runSpans only splits next to a script written
+ * without spaces, and never just after a mark.
  */
 function wholeFrom(run: string): number {
   let from = run.length;
-  const tag = run.search(TAG_START);
-  if (tag >= 0) from = tag;
-  const mention = run.search(DOMAIN_MENTION);
-  if (mention >= 0 && mention < from) from = mention;
+  for (const pattern of [TAG_START, DOMAIN_MENTION]) {
+    const start = run.search(pattern);
+    if (start >= 0) from = Math.min(from, start);
+  }
 
   const scheme = run.indexOf('://');
   if (scheme >= 0 && scheme < from) {
@@ -499,12 +481,23 @@ function wholeFrom(run: string): number {
     from = i;
   }
 
-  const hosts = new RegExp(BARE_HOST, 'gi');
-  for (let match = hosts.exec(run); match && match.index < from; match = hosts.exec(run)) {
-    const host = match[0];
-    if (TOP_LEVEL_DOMAINS.has(host.slice(host.lastIndexOf('.') + 1).toLowerCase())) return match.index;
+  for (const { 0: host, index } of run.matchAll(BARE_HOST)) {
+    if (index >= from) break;
+    // Bluesky skips domain validation for anything starting with "http". It can also link a prefix
+    // ending just before a hyphen, then consume the rest as part of the link. Keep explicit paths even
+    // when a detector recognizes only the host (https://unpkg.com/@atproto/api@0.13.35/src/rich-text/detection.ts).
+    if (host.startsWith('http') || run[index + host.length] === '/') return index;
+    for (const [, label] of host.matchAll(/\.([a-z0-9]+)/gi)) {
+      if (TOP_LEVEL_DOMAINS.has(label.toLowerCase())) return index;
+    }
   }
   return from;
+}
+
+/** Keep the omission outside the last word's entities, including when the cut is just after @handle. */
+function joinOmission(word: string, omission: string): string {
+  if (!omission || /^\s/u.test(omission)) return omission;
+  return ENTITY_IN_WORD.test(word) || !/^\p{P}+$/u.test(omission) ? ' ' + omission : omission;
 }
 
 function items(list: readonly FitItem[] | undefined, name: string): readonly FitItem[] {
@@ -559,9 +552,8 @@ export function fitText(input: FitInput, destination: Destination, supplied?: Su
     else if (kept === 0) body = '';
     else {
       const last = words[kept - 1];
-      const cut = kept < words.length;
-      const joint = cut && omission && ADDRESS.test(optional.slice(last.start, last.end)) ? ' ' : '';
-      body = optional.slice(0, last.end) + (cut ? joint + omission : '');
+      body = optional.slice(0, last.end);
+      if (kept < words.length) body += joinOmission(optional.slice(last.start, last.end), omission);
     }
     let text = '';
     const add = (separator: string, piece: string) => {
