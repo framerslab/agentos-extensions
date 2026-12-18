@@ -274,6 +274,12 @@ export class MultiChannelPostTool {
         continue;
       }
 
+      // A platform's text is always set when it has no error; a missing one is refused, never sent empty.
+      if (adaptedContent === undefined) {
+        results.push({ platform, success: false, ...counted, error: `No text was made for ${platform}.` });
+        continue;
+      }
+
       try {
         const toolName = this.getPostToolName(platform);
         const toolArgs = this.buildToolArgs(
