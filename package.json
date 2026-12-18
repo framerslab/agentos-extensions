@@ -65,13 +65,6 @@
     "email": "team@frame.dev",
     "url": "https://frame.dev"
   },
-  "contributors": [
-    {
-      "name": "Johnny Dunn",
-      "email": "johnnyfived@protonmail.com",
-      "url": "https://github.com/jddunn"
-    }
-  ],
   "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
