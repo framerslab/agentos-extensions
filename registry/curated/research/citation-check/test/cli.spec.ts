@@ -13,10 +13,12 @@ let restore: () => void;
 let folder: string;
 
 beforeAll(async () => {
+  // The command loads AgentOS on first use, inside a page's deadline here: on a busy machine the load alone can outlast it.
+  await Promise.all([import('@framers/agentos'), import('@framers/agentos/cognition/rag/citation/index')]);
   restore = guardNetwork();
   server = await startFixtureServer();
   folder = await mkdtemp(path.join(tmpdir(), 'citation-cli-'));
-});
+}, 60_000);
 
 afterAll(async () => {
   await server.close();
@@ -116,8 +118,7 @@ describe('agentos-citations verify', () => {
     expect(refused.code).toBe(2);
     expect(refused.stderr).toMatch(/OPENAI_API_KEY/u);
 
-    // The first use of embeddings loads AgentOS, which can hold a busy machine past this file's one-second page deadline.
-    const { code, stdout } = await run(['verify', file, '--embeddings', 'openai', '--json', '--timeout', '15000'], { OPENAI_API_KEY: 'fixture-key', OPENAI_BASE_URL: `${server.origin}/v1` });
+    const { code, stdout } = await run(['verify', file, '--embeddings', 'openai', '--json'], { OPENAI_API_KEY: 'fixture-key', OPENAI_BASE_URL: `${server.origin}/v1` });
     expect(code).toBe(0);
     const report = JSON.parse(stdout) as { grading: string; checks: Array<{ verdict: string; grader: string; score: number }> };
     expect(report.grading).toBe('embedding');

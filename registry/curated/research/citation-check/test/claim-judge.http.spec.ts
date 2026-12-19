@@ -75,12 +75,14 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 }
 
 beforeAll(async () => {
+  // The judge starts its deadline and then loads AgentOS on first use: on a busy machine the load alone can outlast it.
+  await import('@framers/agentos');
   server = createServer((request, response) => {
     void handle(request, response);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
+}, 60_000);
 
 afterAll(async () => {
   server.closeAllConnections();
