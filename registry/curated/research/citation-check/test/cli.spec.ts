@@ -13,10 +13,12 @@ let restore: () => void;
 let folder: string;
 
 beforeAll(async () => {
+  // The command loads AgentOS on first use, inside a page's deadline here: on a busy machine the load alone can outlast it.
+  await Promise.all([import('@framers/agentos'), import('@framers/agentos/cognition/rag/citation/index')]);
   restore = guardNetwork();
   server = await startFixtureServer();
   folder = await mkdtemp(path.join(tmpdir(), 'citation-cli-'));
-});
+}, 60_000);
 
 afterAll(async () => {
   await server.close();
