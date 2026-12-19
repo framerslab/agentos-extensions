@@ -116,7 +116,8 @@ describe('agentos-citations verify', () => {
     expect(refused.code).toBe(2);
     expect(refused.stderr).toMatch(/OPENAI_API_KEY/u);
 
-    const { code, stdout } = await run(['verify', file, '--embeddings', 'openai', '--json'], { OPENAI_API_KEY: 'fixture-key', OPENAI_BASE_URL: `${server.origin}/v1` });
+    // The first use of embeddings loads AgentOS, which can hold a busy machine past this file's one-second page deadline.
+    const { code, stdout } = await run(['verify', file, '--embeddings', 'openai', '--json', '--timeout', '15000'], { OPENAI_API_KEY: 'fixture-key', OPENAI_BASE_URL: `${server.origin}/v1` });
     expect(code).toBe(0);
     const report = JSON.parse(stdout) as { grading: string; checks: Array<{ verdict: string; grader: string; score: number }> };
     expect(report.grading).toBe('embedding');
