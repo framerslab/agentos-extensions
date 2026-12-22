@@ -195,7 +195,8 @@ export interface UnsubscribeOptions {
   readonly pageUrl: string;
   /**
    * An address at the sender that takes unsubscribe requests by mail, listed after the link in `List-Unsubscribe` as
-   * `mailto:` with the subject `unsubscribe`. Leave it out when nothing reads that mailbox.
+   * `mailto:` with the subject `unsubscribe`, on every mail but a mail of its own `list`: a request by mail names no
+   * list, so such a mail offers its link alone. Leave it out when nothing reads that mailbox.
    */
   readonly mailto?: string;
   /** Where the tokens are drawn, such as `SqlRecipientCapability`; the route finds them in the same store. */
@@ -643,10 +644,13 @@ export class Unsubscribe {
     }
     const token = (nonce === undefined ? null : await this.drawnBefore(nonce, addressHash, plan.tokenScope)) ?? (await this.draw(nonce, addressHash, plan.tokenScope));
     const url = `${this.pageUrl}?t=${token}`;
+    // A request by mail names no list, and a mail of its own list reads no list a mailbox's reader could write, so such a
+    // mail offers its link alone, which stops that list.
+    const mailto = listOfScope(plan.tokenScope) === null ? this.mailto : undefined;
     return {
       url,
       headers: {
-        'List-Unsubscribe': this.mailto === undefined ? `<${url}>` : `<${url}>, <mailto:${this.mailto}?subject=unsubscribe>`,
+        'List-Unsubscribe': mailto === undefined ? `<${url}>` : `<${url}>, <mailto:${mailto}?subject=unsubscribe>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
     };
