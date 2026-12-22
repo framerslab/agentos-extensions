@@ -64,7 +64,15 @@ export type UnsubscribeView =
       /** The link's token, only for a list's link. */
       readonly token?: string;
     }
-  | { readonly state: 'resumed'; readonly list: string; readonly token: string }
+  | {
+      readonly state: 'resumed';
+      /** Always `null`, as for every view of a list's link, so a page that reads `category` once `invalid` is set aside still reads one. */
+      readonly category: null;
+      /** The mail's own list the link turned back on. */
+      readonly list: string;
+      /** The link's token, so the page can offer the stop again. */
+      readonly token: string;
+    }
   | { readonly state: 'invalid' };
 
 /** The stores `resumeList` reads and writes: the ones the service draws its tokens in and reads before each send. */
@@ -245,10 +253,11 @@ export async function resumeList(options: ResumeListOptions, token: string, list
  *   writes `OPTIONAL_MAIL_SCOPE`. A mail's own list's link writes that list alone, whatever the form chooses, and the
  *   page after its button offers to turn the list back on when `resumable` lets it and the store has `lift`. A token
  *   that finds nothing writes nothing and gets the same blank 200, or the 404 page from a button.
- * - A POST whose form names `action=resume` turns a mail's own list back on: it lifts the list the token was drawn for,
- *   for the address the token names and nothing else, and answers the page that says so. A category's or a required
- *   mail's link, a token that finds nothing, a list `resumable` refuses and a store with no `lift` lift nothing and get
- *   the 404 page.
+ * - A POST whose form names `action=resume`, and neither the one-click marker nor a `choice`, turns a mail's own list
+ *   back on: it lifts the list the token was drawn for, for the address the token names and nothing else, and answers
+ *   the page that says so. A form that names a stop beside it is a stop. The form is read before the token is looked
+ *   up, so a token revoked while the form arrives lifts nothing. A category's or a required mail's link, a token that
+ *   finds nothing, a list `resumable` refuses and a store with no `lift` lift nothing and get the 404 page.
  * - Any other method answers 405.
  *
  * Every answer is kept by no cache and sends no referrer. Nothing is mailed, so no unsubscribe is ever confirmed by a
@@ -297,7 +306,7 @@ export function createUnsubscribeHandler(options: UnsubscribeHandlerOptions): (r
       title = 'These emails are on again';
       parts.push(
         `<h1>${title}</h1>`,
-        '<p>They come to this address again.</p>',
+        '<p>You turned these emails back on for this address.</p>',
         buttonFor(view.token, 'choice', 'this', 'Unsubscribe from these emails', false),
       );
     } else if (view.state === 'done') {
@@ -370,6 +379,8 @@ export function createUnsubscribeHandler(options: UnsubscribeHandlerOptions): (r
       return new Response(null, { status: 405, headers: { ...PRIVATE, Allow: 'GET, HEAD, POST' } });
     }
     const token = tokenOf(request);
+    // A POST's form is read before its token is looked up, so a token revoked while the form arrives is refused.
+    const form = method === 'POST' ? await formOf(request) : null;
     const link = await found(tokens, token);
     if (method !== 'POST') {
       if (link === null) return page({ state: 'invalid' }, 404, method === 'HEAD');
@@ -377,15 +388,15 @@ export function createUnsubscribeHandler(options: UnsubscribeHandlerOptions): (r
         link.list === null ? { state: 'ask', category: link.category, token } : { state: 'ask', category: null, token, list: link.list };
       return page(asked, 200, method === 'HEAD');
     }
-    const form = await formOf(request);
-    if (form !== null && form.get('action') === 'resume') {
+    // A form that also carries a stop, the one-click marker or a choice, is a stop: nothing turns mail back on.
+    if (form !== null && form.get('action') === 'resume' && !form.has('List-Unsubscribe') && !form.has('choice')) {
       // Only a mail's own list comes back on, for the address its token names, and only where the page may offer it.
       const lift = suppressions.lift;
       if (link === null || link.list === null || typeof lift !== 'function' || !mayResume(link.list)) {
         return page({ state: 'invalid' }, 404, false);
       }
       await lift.call(suppressions, link.scope, link.addressHash);
-      return page({ state: 'resumed', list: link.list, token }, 200, false);
+      return page({ state: 'resumed', category: null, list: link.list, token }, 200, false);
     }
     const choice = choiceOf(form);
     if (link === null) return choice === null ? blank() : page({ state: 'invalid' }, 404, false);
