@@ -2535,7 +2535,7 @@ importers:
     dependencies:
       plivo:
         specifier: ^4.0.0
-        version: 4.75.6
+        version: 4.79.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -5781,8 +5781,8 @@ packages:
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
 
-  es-object-atoms@1.1.1:
-    resolution: {integrity: sha512-FGgH2h8zKNim9ljj7dankFPcICIK9Cp5bm+c2gQSYePhpaG5+esrLODihIorn+Pe6FGJzWhXQotPv73jTaldXA==}
+  es-object-atoms@1.1.2:
+    resolution: {integrity: sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==}
     engines: {node: '>= 0.4'}
 
   es-set-tostringtag@2.1.0:
@@ -7522,8 +7522,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  plivo@4.75.6:
-    resolution: {integrity: sha512-F5RNEIVC5U8nHKOG/dEaqP0+67vmMfVYHid4jVf2kNo9xOhSXbaIfUxSZuSEfeCYHvT+ReYMGQICCvzmqwTH6A==}
+  plivo@4.79.0:
+    resolution: {integrity: sha512-u4plBNTNt41YeogUjBh+5W0Wuf8TFI5YEsQg/Iss567v4ZfSSVL9OG0MmsXeijPGn2Mg9GXZZShDdbiZVTHi7w==}
 
   png-js@1.1.0:
     resolution: {integrity: sha512-PM/uYGzGdNSzqeOgly68+6wKQDL1SY0a/N+OEa/+br6LnHWOAJB0Npiamnodfq3jd2LS/i2fMeOKSAILjA+m5Q==}
@@ -7935,8 +7935,8 @@ packages:
     engines: {node: '>=20.19.0'}
     hasBin: true
 
-  sax@1.4.4:
-    resolution: {integrity: sha512-1n3r/tGXO6b6VXMdFT54SHzT9ytu9yr7TaELowdYpMqY/Ao7EnlQGmAQ1+RatX7Tkkdm6hONI2owqNx2aZj5Sw==}
+  sax@1.8.1:
+    resolution: {integrity: sha512-eeTfYeNqx5qwVmnVcjreqzKR0tI7o/eTIKSEUjD3Wwje1jnjM0tJSvt4uCgn3HuXbBe7gC58sGhMklF6uCSOpQ==}
     engines: {node: '>=11.0.0'}
 
   saxes@5.0.1:
@@ -12773,7 +12773,7 @@ snapshots:
 
   es-module-lexer@2.3.2: {}
 
-  es-object-atoms@1.1.1:
+  es-object-atoms@1.1.2:
     dependencies:
       es-errors: 1.3.0
 
@@ -13211,7 +13211,7 @@ snapshots:
       call-bind-apply-helpers: 1.0.2
       es-define-property: 1.0.1
       es-errors: 1.3.0
-      es-object-atoms: 1.1.1
+      es-object-atoms: 1.1.2
       function-bind: 1.1.2
       get-proto: 1.0.1
       gopd: 1.2.0
@@ -13222,7 +13222,7 @@ snapshots:
   get-proto@1.0.1:
     dependencies:
       dunder-proto: 1.0.1
-      es-object-atoms: 1.1.1
+      es-object-atoms: 1.1.2
 
   get-stream@9.0.1:
     dependencies:
@@ -15027,10 +15027,10 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.2
 
-  plivo@4.75.6:
+  plivo@4.79.0:
     dependencies:
       '@types/node': 14.18.63
-      axios: 1.21.0
+      axios: 1.22.0
       base-64: 0.1.0
       build-url: 1.3.3
       form-data: 4.0.6
@@ -15584,7 +15584,7 @@ snapshots:
     optionalDependencies:
       '@parcel/watcher': 2.6.0
 
-  sax@1.4.4: {}
+  sax@1.8.1: {}
 
   saxes@5.0.1:
     dependencies:
@@ -16879,7 +16879,7 @@ snapshots:
 
   xml2js@0.5.0:
     dependencies:
-      sax: 1.4.4
+      sax: 1.8.1
       xmlbuilder: 11.0.1
 
   xmlbuilder@10.1.1: {}
