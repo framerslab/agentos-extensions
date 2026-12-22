@@ -195,14 +195,16 @@ describe('a mail of its own list', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.recipients).toEqual([READER]);
 
-    // It carries a link of its own and RFC 8058's two fields, as every mail does with unsubscribe on.
+    // It carries a link of its own and RFC 8058's two fields, as every mail does with unsubscribe on, and no mailto:
+    // a request by mail names no list, so only the link and its one-click POST can stop this one.
     const link = lastLink();
     expect(link).toMatch(LINK);
     const headers = standIn.received[0]?.body.headers as Record<string, string>;
-    expect(headers['List-Unsubscribe']).toBe(`<${link}>, <mailto:unsubscribe@example.com?subject=unsubscribe>`);
+    expect(headers['List-Unsubscribe']).toBe(`<${link}>`);
     expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
     expect(standIn.received[0]?.body.text).toBe(`Plain words.\n\nUnsubscribe: ${link}\n${POSTAL}\n`);
     expect(sent[0]?.message).toMatch(/^List-Unsubscribe-Post: List-Unsubscribe=One-Click$/m);
+    expect(sent[0]?.message).not.toContain('mailto:');
     // The token names the address's hash and the mail's own list, and nothing else.
     expect(await tokens.find(tokenOf(link))).toEqual({ recipient: hashOf(READER), scope: listScope('order:1042') });
 
@@ -256,6 +258,10 @@ describe("a list's link", () => {
     await resend.sendEmail(RECEIPT as never);
     expect(standIn.received).toHaveLength(4);
     expect(sent).toHaveLength(0);
+    // A category's mail and required mail still offer the mailto beside their link.
+    for (const received of standIn.received.slice(2)) {
+      expect((received.body.headers as Record<string, string>)['List-Unsubscribe']).toMatch(/>, <mailto:unsubscribe@example\.com\?subject=unsubscribe>$/);
+    }
   });
 
   it("writes its list alone from the page's button, and from a form that asks for every optional mail", async () => {
