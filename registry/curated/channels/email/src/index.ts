@@ -8,7 +8,8 @@
  * sender reads on a host's SQL database: the suppression record and
  * recipient capabilities (`./preferences`). With its `unsubscribe` option
  * every mail carries an unsubscribe link and RFC 8058's fields, and
- * `createUnsubscribeHandler` answers the link.
+ * `createUnsubscribeHandler` answers the link; a mail of its own `list` is
+ * stopped by its link alone, and `resumeList` turns that list back on.
  *
  * @module @framers/agentos-ext-channel-email
  */
@@ -247,10 +248,11 @@ export {
   OPTIONAL_MAIL_SCOPE,
   UNSUBSCRIBE_URL_MARKER,
   categoryScope,
+  listScope,
 } from './unsubscribe.js';
 export type { UnsubscribeOptions } from './unsubscribe.js';
-export { createUnsubscribeHandler } from './unsubscribeHandler.js';
-export type { UnsubscribeHandlerOptions, UnsubscribeView } from './unsubscribeHandler.js';
+export { createUnsubscribeHandler, resumeList } from './unsubscribeHandler.js';
+export type { ResumeListOptions, UnsubscribeHandlerOptions, UnsubscribeView } from './unsubscribeHandler.js';
 export {
   DEFAULT_SUPPRESSION_SCOPE,
   SUPPRESSION_REASONS,

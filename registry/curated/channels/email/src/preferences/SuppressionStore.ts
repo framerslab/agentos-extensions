@@ -53,6 +53,19 @@ export interface SuppressionStore {
    * call wrote when the database's `run` answers no count of `changes`.
    */
   suppress(scope: string, addressHash: string, reason: SuppressionReason, day: string): Promise<boolean>;
+
+  /**
+   * Removes the address from the scope's list, whatever its reason, and from no other scope: the unsubscribe route
+   * calls it to turn a mail's own list back on for the address a link's token names (`resumeList`), and an operator can
+   * lift any record with it. Optional, so a store written before it still fits: over a store without it no list is
+   * turned back on.
+   *
+   * @param scope The list: 1 to 512 UTF-16 code units, with no U+0000 and no lone surrogate.
+   * @param addressHash The address's hash as 64 lower-case hexadecimal characters.
+   * @returns `true` when this call removed the address, `false` when the scope did not hold it; `false` whatever the
+   * call removed when the database's `run` answers no count of `changes`.
+   */
+  lift?(scope: string, addressHash: string): Promise<boolean>;
 }
 
 /** An address's hash, such as its SHA-256, in lower-case hexadecimal. */
@@ -118,9 +131,9 @@ export function suppressionStoreDdl(prefix: string): string {
 
 /**
  * The suppression record on a host's SQL database, in the table `suppressionStoreDdl` makes under the same prefix. A
- * record is one `INSERT ... ON CONFLICT DO NOTHING`, so two hosts recording one address at once leave one row. Each
- * argument is checked before any statement, and an error from the database reaches the caller as it was thrown: no
- * failure is answered as `false`.
+ * record is one `INSERT ... ON CONFLICT DO NOTHING`, so two hosts recording one address at once leave one row, and a
+ * lift is one `DELETE` of the address's row in one scope. Each argument is checked before any statement, and an error
+ * from the database reaches the caller as it was thrown: no failure is answered as `false`.
  */
 export class SqlSuppressionStore implements SuppressionStore {
   private readonly table: string;
@@ -154,5 +167,12 @@ export class SqlSuppressionStore implements SuppressionStore {
       params,
     );
     return changesOf(result) === 1;
+  }
+
+  async lift(scope: string, addressHash: string): Promise<boolean> {
+    const params = [requireName('scope', scope), requireAddressHash(addressHash)];
+    // The key is the scope and the hash, so the statement removes one row at most, and none of another scope's.
+    const result = await this.db.run(`DELETE FROM ${this.table} WHERE scope = ? AND address_hash = ?`, params);
+    return changesOf(result) > 0;
   }
 }

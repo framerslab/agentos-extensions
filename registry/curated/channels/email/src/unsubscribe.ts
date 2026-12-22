@@ -3,7 +3,8 @@
  * suppression record read before the send, an opaque token drawn for the recipient's address and the kind of mail, RFC
  * 8058's `List-Unsubscribe` and `List-Unsubscribe-Post` fields, and a visible link at the foot of each part with the
  * sender's postal address. The token names the address's hash and the list its link writes to, nothing else, so a link
- * can only ever stop mail. `createUnsubscribeHandler` (`./unsubscribeHandler`) answers the link.
+ * can only ever stop mail, and turn a mail's own list back on for its own address. `createUnsubscribeHandler`
+ * (`./unsubscribeHandler`) answers the link.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { types } from 'node:util';
@@ -29,6 +30,12 @@ const CATEGORY_PREFIX = 'optional:';
 
 /** A category: a lower-case letter, then at most 63 lower-case letters, digits, hyphens or underscores. */
 const CATEGORY = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/** What every mail's own list begins with. */
+const LIST_PREFIX = 'list:';
+
+/** A mail's own list: a letter or a digit, then at most 127 letters, digits, hyphens, underscores, dots or colons. */
+const LIST = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** The most characters a page address takes, so a link with its token stays inside one line of `List-Unsubscribe`. */
 const MOST_PAGE_CHARACTERS = 900;
@@ -146,6 +153,39 @@ export function categoryOfScope(scope: string): string | null {
   return CATEGORY.test(category) ? category : null;
 }
 
+/**
+ * Returns the list when it is a letter or a digit followed by at most 127 letters, digits, hyphens, underscores, dots or
+ * colons, and otherwise throws a `TypeError` that never holds the value.
+ */
+function requireList(value: unknown): string {
+  if (typeof value === 'string' && LIST.test(value)) return value;
+  throw new TypeError(
+    'The list was refused: give a letter or a digit followed by at most 127 letters, digits, hyphens, underscores, dots or colons',
+  );
+}
+
+/**
+ * The suppression list of a mail's own list, `list:` and the list, such as `list:order:1042`: its link writes it and
+ * nothing else, every send of the list reads it, and the same link's token turns it back on.
+ *
+ * @param list A letter or a digit followed by at most 127 letters, digits, hyphens, underscores, dots or colons.
+ * @throws TypeError when the list does not fit.
+ */
+export function listScope(list: string): string {
+  return `${LIST_PREFIX}${requireList(list)}`;
+}
+
+/**
+ * The mail's own list a suppression list names, or `null` when it is no list's.
+ *
+ * @param scope A suppression list's name.
+ */
+export function listOfScope(scope: string): string | null {
+  if (!scope.startsWith(LIST_PREFIX)) return null;
+  const list = scope.slice(LIST_PREFIX.length);
+  return LIST.test(list) ? list : null;
+}
+
 /** The configuration's `unsubscribe`: what every mail the service sends then carries, and what it reads first. */
 export interface UnsubscribeOptions {
   /**
@@ -199,6 +239,8 @@ export interface UnsubscribeKind {
   readonly required?: unknown;
   /** Advertising mail: optional, and carrying the postal address. */
   readonly commercial?: unknown;
+  /** The mail's own list, which alone its link stops; never with a category, and never required or commercial. */
+  readonly list?: unknown;
 }
 
 /** The lists one send reads, in order, the list its link writes, and whether it is commercial. */
@@ -221,7 +263,10 @@ export interface UnsubscribeLink {
 export class EmailSuppressedError extends Error {
   /** Always `suppressed`. */
   readonly code = 'suppressed' as const;
-  /** The list that held the address: `DO_NOT_CONTACT_SCOPE`, `DEFAULT_SUPPRESSION_SCOPE`, `OPTIONAL_MAIL_SCOPE` or a category's list. */
+  /**
+   * The list that held the address: `DO_NOT_CONTACT_SCOPE`, `DEFAULT_SUPPRESSION_SCOPE`, `OPTIONAL_MAIL_SCOPE`, a
+   * category's list or a mail's own list (`listScope`).
+   */
   readonly scope: string;
 
   constructor(scope: string) {
@@ -531,11 +576,13 @@ export class Unsubscribe {
 
   /**
    * The plan of one send, from its kind: required mail reads the do-not-contact list alone and its link turns off every
-   * optional mail; optional mail names its category, reads the do-not-contact list, the provider's record
-   * (`DEFAULT_SUPPRESSION_SCOPE`), the list of all optional mail and its category's list, and its link stops the
-   * category. Throws before anything is read for a kind that does not fit: optional mail that names no category, a
-   * category that is not a lower-case word, required mail marked commercial, or commercial mail with no postal address
-   * configured.
+   * optional mail; mail of its own list reads the do-not-contact list, the provider's record
+   * (`DEFAULT_SUPPRESSION_SCOPE`) and that list (`listScope`), and its link stops that list alone; other optional mail
+   * names its category, reads the do-not-contact list, the provider's record, the list of all optional mail and its
+   * category's list, and its link stops the category. Throws before anything is read for a kind that does not fit:
+   * optional mail that names neither a category nor a list, a category that is not a lower-case word, a list that does
+   * not fit `listScope`, a list beside a category, a list on required or commercial mail, required mail marked
+   * commercial, or commercial mail with no postal address configured.
    *
    * @param kind What the send says of its mail.
    */
@@ -543,6 +590,19 @@ export class Unsubscribe {
     const required = requireFlag('required', kind.required);
     const commercial = requireFlag('commercial', kind.commercial);
     if (required && commercial) throw new TypeError('The send was refused: commercial mail is never required mail');
+    if (kind.list !== undefined && kind.list !== null) {
+      const scope = listScope(kind.list as string);
+      if (kind.category !== undefined && kind.category !== null) {
+        throw new TypeError('The send was refused: a mail names its category or its own list, never both');
+      }
+      if (required) throw new TypeError('The send was refused: mail of its own list is never required mail, which no link stops');
+      // CAN-SPAM lets a sender offer a menu of the kinds of mail to stop only when it also offers to stop every
+      // commercial mail (15 U.S.C. 7704(a)(3)(B)), and a list's link stops that list alone.
+      if (commercial) {
+        throw new TypeError("The send was refused: commercial mail names a category, whose page also offers to turn off every optional mail; a list's link stops that list alone");
+      }
+      return { reads: [DO_NOT_CONTACT_SCOPE, DEFAULT_SUPPRESSION_SCOPE, scope], tokenScope: scope, commercial: false };
+    }
     if (commercial && this.postalAddress === undefined) {
       throw new Error("The send was refused: commercial mail carries the sender's postal address; give the unsubscribe configuration a postalAddress");
     }
@@ -551,7 +611,9 @@ export class Unsubscribe {
       return this.replyPlan();
     }
     if (kind.category === undefined || kind.category === null) {
-      throw new TypeError('The send was refused: optional mail names its category, which its unsubscribe link stops; mark mail a person cannot turn off as required');
+      throw new TypeError(
+        'The send was refused: optional mail names its category, or its own list, which its unsubscribe link stops; mark mail a person cannot turn off as required',
+      );
     }
     const scope = categoryScope(kind.category as string);
     return { reads: [DO_NOT_CONTACT_SCOPE, DEFAULT_SUPPRESSION_SCOPE, OPTIONAL_MAIL_SCOPE, scope], tokenScope: scope, commercial };
