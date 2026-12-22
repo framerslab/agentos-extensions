@@ -339,6 +339,9 @@ describe('turning a list back on', () => {
     expect(done).toContain('Turn these emails back on');
     const resumed = await (await handler(posted(link, 'action=resume'))).text();
     expect(resumed).toContain('name="choice" value="this"');
+    // It says what the person changed, and promises no delivery that another list could still hold.
+    expect(resumed).toContain('You turned these emails back on for this address.');
+    expect(resumed).not.toContain('They come to this address again');
     expect(await listsHolding()).toEqual([]);
     expect((await handler(posted(link, 'choice=this'))).status).toBe(200);
     expect(await listsHolding()).toEqual([listScope('order:1042')]);
@@ -370,6 +373,48 @@ describe('turning a list back on', () => {
     // A list already on stays on, and the token still proves it.
     expect(await resumeList(stores, token, 'order:1042')).toBe(true);
     expect(await listsHolding()).toEqual(left);
+  });
+
+  it('is never done by a form that also carries a stop, which stops the list', async () => {
+    await resend.sendEmail(ORDER as never);
+    const link = lastLink();
+    expect((await handler(oneClick(link))).status).toBe(200);
+
+    const clicked = await handler(posted(link, 'List-Unsubscribe=One-Click&action=resume'));
+    expect(clicked.status).toBe(200);
+    expect(await clicked.text()).toBe('');
+    expect(await listsHolding()).toEqual([listScope('order:1042')]);
+
+    for (const form of ['choice=this&action=resume', 'action=resume&choice=all']) {
+      const chosen = await handler(posted(link, form));
+      expect(chosen.status).toBe(200);
+      expect(await chosen.text()).toContain('No more of these emails go to this address.');
+      expect(await listsHolding()).toEqual([listScope('order:1042')]);
+    }
+  });
+
+  it('refuses a token revoked while its form is still arriving, and lifts nothing', async () => {
+    await resend.sendEmail(ORDER as never);
+    const link = lastLink();
+    expect((await handler(oneClick(link))).status).toBe(200);
+    let arrive: (text: string) => void = () => undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        arrive = (text) => {
+          controller.enqueue(new TextEncoder().encode(text));
+          controller.close();
+        };
+      },
+    });
+    const answering = handler(new Request(link, { method: 'POST', headers: FORM, body, duplex: 'half' } as RequestInit));
+    // Whatever the route reads before the form has arrived, it has read by now.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await tokens.revoke(hashOf(READER))).toBe(1);
+    arrive('action=resume');
+    const answer = await answering;
+    expect(answer.status).toBe(404);
+    expect(await answer.text()).toContain('This link does not work');
+    expect(await listsHolding()).toEqual([listScope('order:1042')]);
   });
 
   it("is refused through the route for a category's or a required mail's link and for a token that finds nothing, which lift nothing", async () => {
@@ -441,8 +486,10 @@ describe('turning a list back on', () => {
     expect(views).toStrictEqual([
       { state: 'ask', category: null, token, list: 'order:1042' },
       { state: 'done', category: null, all: false, list: 'order:1042', resumable: true, token },
-      { state: 'resumed', list: 'order:1042', token },
+      { state: 'resumed', category: null, list: 'order:1042', token },
     ]);
+    // Every view but `invalid` carries `category`, so a page that reads it once it has set `invalid` aside still reads it.
+    for (const view of views) expect(view.state === 'invalid' ? null : view.category).toBeNull();
 
     views.length = 0;
     await resend.sendEmail(WEEKLY as never);
@@ -501,6 +548,7 @@ describe('a send the list refuses', () => {
   it('names a list by listScope, which refuses a list that does not fit', () => {
     expect(listScope('order:1042')).toBe('list:order:1042');
     expect(listScope('Ticket.7_A-1')).toBe('list:Ticket.7_A-1');
+    expect(listScope('thread:abc')).toBe('list:thread:abc');
     expect(listScope(`o${'r'.repeat(127)}`)).toBe(`list:o${'r'.repeat(127)}`);
     for (const wrong of ['', ' order', 'order 1042', ':order', '-order', `o${'r'.repeat(128)}`, 'order\n1042', 1042, null, undefined]) {
       expect(() => listScope(wrong as string)).toThrow(TypeError);
