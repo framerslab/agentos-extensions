@@ -243,6 +243,56 @@ describe.each(backends)('the preference stores on $name', ({ open, keepsSqliteNa
       expect(await capability.find(token)).toBeNull();
     });
 
+    it('lifts an address from the one scope asked, and keeps it in every other scope and every other address in that one', async () => {
+      const store = new SqlSuppressionStore(handles.db, first);
+      const hash = hashOf('lifted@example.com');
+      const other = hashOf('still-stopped@example.com');
+      expect(await store.suppress('list:order:1042', hash, 'manual', '2026-12-01')).toBe(true);
+      expect(await store.suppress('list:order:1043', hash, 'manual', '2026-12-01')).toBe(true);
+      expect(await store.suppress(DEFAULT_SUPPRESSION_SCOPE, hash, 'bounce', '2026-12-01')).toBe(true);
+      expect(await store.suppress('list:order:1042', other, 'manual', '2026-12-01')).toBe(true);
+
+      expect(await store.lift('list:order:1042', hash)).toBe(true);
+      expect(await store.isSuppressed('list:order:1042', hash)).toBe(false);
+      expect(await store.isSuppressed('list:order:1043', hash)).toBe(true);
+      expect(await store.isSuppressed(DEFAULT_SUPPRESSION_SCOPE, hash)).toBe(true);
+      expect(await store.isSuppressed('list:order:1042', other)).toBe(true);
+      // A second lift, and a lift of a scope that never held the address, remove nothing.
+      expect(await store.lift('list:order:1042', hash)).toBe(false);
+      expect(await store.lift('list:never-held', hash)).toBe(false);
+
+      // A lifted address is recorded again by the next suppression, with that suppression's reason and day.
+      expect(await store.suppress('list:order:1042', hash, 'manual', '2026-12-02')).toBe(true);
+      const held = await handles.db.all<{ scope: string; reason: string; suppressed_on: string }>(
+        `SELECT scope, reason, suppressed_on FROM ${first}_suppressions WHERE address_hash = ?`,
+        [hash],
+      );
+      expect([...held].sort((a, b) => (a.scope < b.scope ? -1 : 1))).toEqual([
+        { scope: 'list:order:1042', reason: 'manual', suppressed_on: '2026-12-02' },
+        { scope: 'list:order:1043', reason: 'manual', suppressed_on: '2026-12-01' },
+        { scope: DEFAULT_SUPPRESSION_SCOPE, reason: 'bounce', suppressed_on: '2026-12-01' },
+      ]);
+    });
+
+    it("lifts through another host's pool on the same database, from the table of its own prefix alone", async () => {
+      const ours = new SqlSuppressionStore(handles.db, first);
+      const theirs = new SqlSuppressionStore(handles.peer, second);
+      const hash = hashOf('two-hosts-lift@example.com');
+      expect(await ours.suppress('list:order:1042', hash, 'manual', '2026-12-01')).toBe(true);
+      expect(await theirs.suppress('list:order:1042', hash, 'manual', '2026-12-01')).toBe(true);
+      expect(await new SqlSuppressionStore(handles.peer, first).lift('list:order:1042', hash)).toBe(true);
+      expect(await ours.isSuppressed('list:order:1042', hash)).toBe(false);
+      expect(await theirs.isSuppressed('list:order:1042', hash)).toBe(true);
+    });
+
+    it.each(NOT_A_COUNT)('lifts through a handle whose run answers $name for changes, and answers false for the call that lifted', async ({ name, answer }) => {
+      const hash = hashOf(`quiet-lift-${name}@example.com`);
+      expect(await new SqlSuppressionStore(handles.db, first).suppress('list:order:1042', hash, 'manual', '2026-12-01')).toBe(true);
+      const store = new SqlSuppressionStore(answering(handles.db, answer), first);
+      expect(await store.lift('list:order:1042', hash)).toBe(false);
+      expect(await store.isSuppressed('list:order:1042', hash)).toBe(false);
+    });
+
     it.each(NOT_A_COUNT)(
       'records through a handle whose run answers $name for changes, and answers false for the call that recorded',
       async ({ name, answer }) => {

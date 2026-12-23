@@ -62,8 +62,8 @@ export interface EmailConfig {
    * An unsubscribe link on every mail the service sends, replies included: the suppression record read before each
    * send, an opaque token drawn for the recipient and the kind of mail, RFC 8058's `List-Unsubscribe` and
    * `List-Unsubscribe-Post` fields, and a visible link at the foot of each part with the sender's postal address. With
-   * it, a send names its `category`, or is marked `required`, and goes to one recipient with no cc or bcc. Each option
-   * is checked when the service is made, and a `TypeError` names the first one at fault.
+   * it, a send names its `category` or its own `list`, or is marked `required`, and goes to one recipient with no cc or
+   * bcc. Each option is checked when the service is made, and a `TypeError` names the first one at fault.
    */
   unsubscribe?: UnsubscribeOptions;
 }
@@ -102,9 +102,19 @@ export interface SendEmailOptions {
   /**
    * With `unsubscribe` configured, the category of optional mail, such as `weekly-summary`: a lower-case letter, then at
    * most 63 lower-case letters, digits, hyphens or underscores. Its link stops the category, and the send reads the
-   * category's list first. Required for mail that is not `required`; refused without `unsubscribe`.
+   * category's list first. Required for mail that is neither `required` nor of its own `list`; refused without
+   * `unsubscribe`.
    */
   category?: string;
+  /**
+   * With `unsubscribe` configured, the mail's own list, such as `order:1042` for the updates of one order: a letter or a
+   * digit, then at most 127 letters, digits, hyphens, underscores, dots or colons. Only the do-not-contact list, the
+   * provider's record (`DEFAULT_SUPPRESSION_SCOPE`) and this list (`listScope(list)`) hold the mail, so it still goes to
+   * an address that turned off every optional mail or a category; its link stops this list and nothing else, and the
+   * same token turns it back on. Never beside a `category`, and never `required` or `commercial`; refused without
+   * `unsubscribe`.
+   */
+  list?: string;
   /**
    * With `unsubscribe` configured, mail a person cannot turn off: sign-in codes, receipts, security and legal notices.
    * Only the do-not-contact list stops it, and its link turns off every optional mail. Refused without `unsubscribe`.
@@ -731,15 +741,16 @@ export class EmailService {
    * end, or `undefined` or `null` for none; any other key throws an `Error` that holds none of it before anything is
    * read, drawn or sent. Through SMTP no key is sent.
    *
-   * With `unsubscribe` configured, the send names its `category` or is marked `required` (and `commercial` for
-   * advertising), goes to one recipient with no cc or bcc, and adds no `List-Unsubscribe` or `List-Unsubscribe-Post` of
-   * its own: anything else throws before anything is read or sent. The suppression record is then read for the
-   * recipient (the do-not-contact list for every send; for optional mail also the provider's record, the list of all
+   * With `unsubscribe` configured, the send names its `category` or its own `list`, or is marked `required` (and
+   * `commercial` for advertising, which names a category), goes to one recipient with no cc or bcc, and adds no
+   * `List-Unsubscribe` or `List-Unsubscribe-Post` of its own: anything else throws before anything is read or sent. The
+   * suppression record is then read for the recipient (the do-not-contact list for every send; for mail of its own list
+   * also the provider's record and that list; for other optional mail also the provider's record, the list of all
    * optional mail and the category's), and an address on one of them rejects with `EmailSuppressedError` before a token
    * is drawn or anything is sent. Otherwise the token is drawn, under the send's `idempotencyKey` when it has one so a
    * retry carries the same link, the two fields are added, and each part gets its link: where it holds
    * `UNSUBSCRIBE_URL_MARKER`, in place of each, and otherwise in a footer with the postal address. Without
-   * `unsubscribe`, a `category`, a `required: true` or a `commercial: true` throws.
+   * `unsubscribe`, a `category`, a `list`, a `required: true` or a `commercial: true` throws.
    */
   async sendEmail(options: SendEmailOptions): Promise<{ messageId: string }> {
     this.requireRunning();
@@ -754,7 +765,7 @@ export class EmailService {
     // Through Resend the key is checked here, before a token is drawn under it; SMTP sends no key.
     const idempotencyKey = this.resend ? requireIdempotencyKey(options.idempotencyKey) : options.idempotencyKey;
     let { cc, bcc } = options;
-    const kind = { category: options.category, required: options.required, commercial: options.commercial };
+    const kind = { category: options.category, required: options.required, commercial: options.commercial, list: options.list };
     if (this.unsubscribe) {
       refuseCopies(cc, bcc);
       // An empty list passes the check above but is still the caller's array, which it could fill while the send
@@ -771,10 +782,11 @@ export class EmailService {
       headers = requireAddedHeaders({ ...(headers ?? {}), ...link.headers });
     } else if (
       (kind.category !== undefined && kind.category !== null) ||
+      (kind.list !== undefined && kind.list !== null) ||
       kind.required === true ||
       kind.commercial === true
     ) {
-      throw new Error('The send was refused: category, required and commercial need the unsubscribe configuration');
+      throw new Error('The send was refused: category, list, required and commercial need the unsubscribe configuration');
     }
     if (this.resend) {
       return this.resend.send({

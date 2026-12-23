@@ -105,6 +105,18 @@ describe('the suppression record refuses before any statement', () => {
     expect(refusal).toBeInstanceOf(TypeError);
     expect((refusal as TypeError).message).not.toMatch(/reader|example/);
   });
+
+  it('a lift of anything but a hash, or from a scope a text column cannot hold as given, and names none of it', async () => {
+    for (const wrong of ['reader@example.com', HASH.toUpperCase(), HASH.slice(1), `${HASH}0`, '', 42, null]) {
+      await expect(store.lift('list:order:1042', wrong as string)).rejects.toThrow(TypeError);
+    }
+    for (const scope of ['', 'x'.repeat(513), 'list:order\u0000', 'list:order\uD800', 7, undefined]) {
+      await expect(store.lift(scope as string, HASH)).rejects.toThrow(TypeError);
+    }
+    const refusal: unknown = await store.lift('list:order:1042', 'reader@example.com').catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(TypeError);
+    expect((refusal as TypeError).message).not.toMatch(/reader|example/);
+  });
 });
 
 describe('the recipient capability refuses before any statement', () => {
