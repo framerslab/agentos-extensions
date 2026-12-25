@@ -276,7 +276,7 @@ class Listener {
   }
 }
 
-function newRun(runId, livekitToken, { platform = 'google_meet', meetingUrl = MEETING_URL, limits = LIMITS } = {}) {
+function newRun(runId, livekitToken, { platform = 'google_meet', meetingUrl = MEETING_URL, limits = LIMITS, onParticipantStop } = {}) {
   const workerToken = randomBytes(24).toString('hex');
   const request = {
     runId,
@@ -285,6 +285,7 @@ function newRun(runId, livekitToken, { platform = 'google_meet', meetingUrl = ME
     botName: BOT_NAME,
     notice: NOTICE,
     stopPhrase: STOP_PHRASE,
+    ...(onParticipantStop === undefined ? {} : { onParticipantStop }),
     limits,
     livekit: { url: LIVEKIT_IN_STACK, token: livekitToken, identity: BOT_IDENTITY },
     workerToken,
@@ -327,13 +328,13 @@ async function countReports(runId, event, { after, want, timeoutMs, match = () =
  * admission and the notice. `count` is the number of others the in_call report must count, or null when the page draws
  * no count and the report must carry none. Returns the room's name.
  */
-async function admitRun(runId, platform, meetingUrl, { limits = LIMITS, count = 1 } = {}) {
+async function admitRun(runId, platform, meetingUrl, { limits = LIMITS, count = 1, onParticipantStop } = {}) {
   const room = `bot-${runId}`;
   await roomService.createRoom({ name: room, emptyTimeout: 60, maxParticipants: 2 });
   const publish = await mintToken(BOT_IDENTITY, room, { canPublish: true, canSubscribe: false });
   const reset = await http('POST', `${FIXTURE}/reset`);
   check(reset.status === 204, `the fixture answered ${reset.status} to its reset`);
-  const started = await scheduler('POST', '/runs', newRun(runId, publish, { platform, meetingUrl, limits }));
+  const started = await scheduler('POST', '/runs', newRun(runId, publish, { platform, meetingUrl, limits, onParticipantStop }));
   check(started.status === 201, `POST /runs for ${runId} answered ${started.status}`);
   await waitForReport(runId, 'joining', { timeoutMs: 180_000 });
   runs.get(runId).inspect = inspectContainer(runId);
@@ -630,10 +631,12 @@ async function main() {
   //    "Send a message to everyone" label (step 13). The notice is posted through it and read back, a participant's
   //    message is reported as typed, and the stop phrase gives the farewell, through the same composer, Leave, left and
   //    done. Before the adapter read these shapes, each run here ended as the nightly check's Meet run of 24 October
-  //    2026 did: notice_failed with "notice: TimeoutError", thirty seconds after in_call.
-  for (const [step, runId, shape] of [[12, 'ci-6', 'history'], [13, 'ci-7', 'nested']]) {
+  //    2026 did: notice_failed with "notice: TimeoutError", thirty seconds after in_call. Step 12's run is sent with no
+  //    rule for a participant's stop, whose farewell says what it took is being deleted; step 13's is sent to keep what
+  //    it took, and its farewell says only that it leaves.
+  for (const [step, runId, shape, onParticipantStop] of [[12, 'ci-6', 'history', undefined], [13, 'ci-7', 'nested', 'leave']]) {
     await scenario(step, runId, async () => {
-      await admitRun(runId, 'google_meet', `http://fixture:8787/?platform=google_meet&people=1&chat=${shape}`);
+      await admitRun(runId, 'google_meet', `http://fixture:8787/?platform=google_meet&people=1&chat=${shape}`, { onParticipantStop });
       const helloAt = Date.now();
       await control({ type: 'chat', sender: 'Sam', text: 'hello' });
       const hello = await waitForReport(runId, 'chat_message', { after: helloAt, timeoutMs: 15_000 });
@@ -649,9 +652,10 @@ async function main() {
         const state = await fixtureState();
         return state.left > 0 ? state : undefined;
       }, 10_000, `the bot of ${runId} did not press Leave`);
-      check(end.posted.at(-1) === FAREWELL_STOPPED, `the last text ${runId} posted is not the farewell after a stop`);
+      const farewell = onParticipantStop === 'leave' ? FAREWELL : FAREWELL_STOPPED;
+      check(end.posted.at(-1) === farewell, `the last text ${runId} posted is not the farewell after a stop on a run sent with ${onParticipantStop ?? 'no rule'}`);
       await waitGone(runId);
-      return `Google Meet with ${shape === 'history' ? 'Google Chat\'s editable, a textbox named History is on,' : 'the editable under a wrapper that carries the Send a message label,'} as the chat's composer and no textarea: the notice posted and read back, a participant's message reported as typed, and the stop phrase gave the farewell, Leave, left and done`;
+      return `Google Meet with ${shape === 'history' ? 'Google Chat\'s editable, a textbox named History is on,' : 'the editable under a wrapper that carries the Send a message label,'} as the chat's composer and no textarea: the notice posted and read back, a participant's message reported as typed, and the stop phrase gave the farewell of a run sent with ${onParticipantStop ?? 'no rule'}, Leave, left and done`;
     });
   }
 

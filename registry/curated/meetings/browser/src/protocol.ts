@@ -10,6 +10,14 @@ export const PLATFORMS = ['google_meet', 'microsoft_teams'] as const;
  */
 const StopPhrase = z.string().min(2).max(80).refine((phrase) => phrase.replace(/\s+/g, ' ').trim().length >= 2, 'the stop phrase is blank');
 
+/**
+ * What a participant's stop does to what the run took, as the product sent the run: `purge` deletes it, `leave` keeps what
+ * the run keeps. The bot leaves at once on either and deletes nothing itself; the rule decides what it says as it goes
+ * (`image/src/farewell.ts`). Absent from a product, a scheduler or a state file older than the field, when every stop
+ * purged its run.
+ */
+const OnParticipantStop = z.enum(['purge', 'leave']).optional();
+
 /** The job the scheduler sends a container as the channel's first message. */
 export const JobMessage = z.object({
   type: z.literal('job'),
@@ -19,6 +27,8 @@ export const JobMessage = z.object({
   botName: z.string().min(1).max(80),
   notice: z.object({ text: z.string().min(1).max(2000), version: z.string(), lateArrivalText: z.string().min(1).max(500) }),
   stopPhrase: StopPhrase,
+  /** What a participant's stop does to what the run took. */
+  onParticipantStop: OnParticipantStop,
   limits: z.object({ waitingRoomMs: z.number().int().positive(), aloneMs: z.number().int().positive(), totalMs: z.number().int().positive() }),
   livekit: z.object({ url: z.string().url(), token: z.string().min(1), identity: z.string().min(1) }),
   /** The profile directory inside the container (Meet), absent for a guest join (Teams). */
@@ -88,6 +98,8 @@ export const StartRunRequest = z.object({
   botName: z.string().min(1).max(80),
   notice: JobMessage.shape.notice,
   stopPhrase: StopPhrase,
+  /** What a participant's stop does to what the run took; the scheduler hands it to the bot in its job. */
+  onParticipantStop: OnParticipantStop,
   limits: JobMessage.shape.limits,
   livekit: JobMessage.shape.livekit,
   /** The per-run bearer the container presents and the scheduler forwards on every report. */

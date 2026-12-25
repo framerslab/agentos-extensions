@@ -147,6 +147,14 @@ describe('Scheduler', () => {
     expect(docker.created).toHaveLength(1);
   });
 
+  it("hands the bot the run's rule for a participant's stop in its job", async () => {
+    await post('/runs', { ...job('r1'), onParticipantStop: 'leave' });
+    const ws = new WebSocket(`${scheduler.wsUrl}/channel`, { headers: { authorization: 'Bearer tok-tok-tok-tok-tok-tok' } });
+    const first = await new Promise<string>((r) => ws.once('message', (m) => r(m.toString())));
+    expect(JSON.parse(first)).toMatchObject({ type: 'job', runId: 'r1', onParticipantStop: 'leave' });
+    ws.close();
+  });
+
   it('sends the job as the first channel message, relays commands with acks, forwards reports with the run token', async () => {
     await post('/runs', job('r1'));
     const ws = new WebSocket(`${scheduler.wsUrl}/channel`, { headers: { authorization: 'Bearer tok-tok-tok-tok-tok-tok' } });

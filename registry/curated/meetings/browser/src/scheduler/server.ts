@@ -408,7 +408,7 @@ export class Scheduler {
       identity = named;
     }
     const profileDir = identity && profilesRoot ? join(profilesRoot, identity) : undefined;
-    const job: JobMessage = { type: 'job', runId, platform: request.platform, meetingUrl: request.meetingUrl, botName: request.botName, notice: request.notice, stopPhrase: request.stopPhrase, limits: request.limits, livekit: request.livekit, profileDir: profileDir ? PROFILE_MOUNT : undefined, adapter: checked.testHost ? 'fixture' : undefined };
+    const job: JobMessage = { type: 'job', runId, platform: request.platform, meetingUrl: request.meetingUrl, botName: request.botName, notice: request.notice, stopPhrase: request.stopPhrase, onParticipantStop: request.onParticipantStop, limits: request.limits, livekit: request.livekit, profileDir: profileDir ? PROFILE_MOUNT : undefined, adapter: checked.testHost ? 'fixture' : undefined };
     const run: LeasedRun = { job, workerToken: request.workerToken, reportUrl: request.reportUrl, state: 'starting', startedAt: this.now(), reportSeq: 0, identity };
     if (!this.runs.lease(run)) return this.json(res, 409, { error: 'no slot' });
     try {
