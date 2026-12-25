@@ -487,6 +487,15 @@ describe('ZoomMediaWorker', () => {
     expect(product.events().slice(reason === 8 ? -4 : -3)).toEqual([...(reason === 8 ? ['stop_command'] : []), 'usage', 'left', 'done']);
   });
 
+  it("keeps Zoom's word that it revoked the stream when the session's stop follows it and names no reason", async () => {
+    await streaming();
+    fake.closeAnsweredWithStop = 8;
+    fake.sessionStopAfterEnd = true;
+    await call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_participant' });
+    await until(() => product.events().includes('done'));
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+  });
+
   it('says once that Zoom revoked the stream when the connection and then the webhook tell of the same stop', async () => {
     await streaming();
     // the host does not take the run's last report yet, so the worker still holds the run when Zoom's webhook comes
@@ -514,6 +523,55 @@ describe('ZoomMediaWorker', () => {
     await until(() => !existsSync(join(folder, 'run-1.json')));
     expect(stopsTaken()).toEqual([{ revoked: true }]);
   }, 20_000);
+
+  // the worker closed the stream itself, so nothing on its connection gave a reason, and it forgot the run once the host
+  // had its reports: Zoom's webhook alone tells of the revocation, and the worker has no token left to report it under
+  it("names the run to the provider when Zoom's webhook says that the stream of a run it has forgotten was revoked, however often it is asked, after a restart too", async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-late-')); folders.push(folder);
+    const lines: Array<Record<string, unknown>> = [];
+    await worker.stop(); worker = make({ stateDir: folder, logger: logInto(lines) }); await worker.start();
+    await streaming();
+    expect(await (await call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_participant' })).json()).toMatchObject({ closed: true });
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    const posted = product.posts.length;
+    const told = async (): Promise<unknown> => (await fromZoom(stoppedBody(8))).json();
+    // the provider hands the delivery over again until its host has deleted what the run took: the answer stays the same
+    expect([await told(), await told()]).toEqual([{ matched: false, revokedRun: 'run-1' }, { matched: false, revokedRun: 'run-1' }]);
+    await worker.stop(); worker = make({ stateDir: folder, logger: logInto(lines) }); await worker.start();
+    expect(await told()).toEqual({ matched: false, revokedRun: 'run-1' });
+    expect(product.posts.length).toBe(posted);
+    expect(readdirSync(folder)).toEqual(['receipts']);
+    const line = { level: 'warn', event: 'zoom_media', state: 'revoked_after_end', run: 'run-1' };
+    expect(lines.filter((candidate) => candidate.state === 'revoked_after_end')).toEqual([line, line, line]);
+    // a stop of the same stream for another reason names no run, and neither does a revoked stream no run here held
+    expect(await (await fromZoom(stoppedBody(1))).json()).toEqual({ matched: false });
+    expect(await (await fromZoom(stoppedBody(8).replace('"s-1"', '"s-2"'))).json()).toEqual({ matched: false });
+    expect(lines.filter((candidate) => candidate.state === 'revoked_after_end')).toHaveLength(3);
+  }, 20_000);
+
+  it('names no run in that answer when the host was told already', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-told-')); folders.push(folder);
+    const lines: Array<Record<string, unknown>> = [];
+    await worker.stop(); worker = make({ stateDir: folder, logger: logInto(lines) }); await worker.start();
+    await streaming();
+    fake.terminate(8); // the connection tells it, the host takes the report, and the worker forgets the run
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false });
+    expect(lines.map((line) => line.state)).not.toContain('revoked_after_end');
+  });
+
+  it("leaves no state file behind when the stream's own connection tells a stop once Zoom's webhook has and the run is forgotten", async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-forgotten-')); folders.push(folder);
+    await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
+    await streaming();
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    fake.terminate(8); // on the connection the worker still holds
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(readdirSync(folder)).toEqual(['receipts']);
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+  });
 
   it.each([
     [2, 'left', 'stopped_by_owner'],
@@ -587,6 +645,8 @@ describe('ZoomMediaWorker', () => {
     expect(product.posts.length).toBe(posted);
     expect(product.events().filter((event) => event === 'left' || event === 'done' || event === 'crashed')).toEqual([]);
     expect(publishers[0].closed).toBe(true);
+    // nor is the run named to the provider when Zoom revokes that attempt's stream: it may be on its next attempt by then
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false });
   });
 
   it('retains closure recovery material after a refused close until REST confirmation arrives', async () => {

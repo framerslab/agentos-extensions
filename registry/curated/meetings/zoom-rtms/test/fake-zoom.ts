@@ -47,6 +47,8 @@ export class FakeRtms {
   closeWithoutResponse = false;
   /** A close request is answered with the stream's end for this reason and no close response: Zoom ended the stream itself as the request came. */
   closeAnsweredWithStop: number | undefined;
+  /** The session's stop follows that end in the same turn, and names no reason. */
+  sessionStopAfterEnd = false;
   /** The close response comes too, after that end. */
   closeResponseAfterStop = false;
   /** Every message of Zoom's side goes in a binary frame, as Zoom's media connection sends its JSON. */
@@ -104,6 +106,7 @@ export class FakeRtms {
       if (message.msg_type === 21) {
         const stopped = this.closeAnsweredWithStop;
         if (stopped !== undefined) socket.send(JSON.stringify({ msg_type: 8, state: 4, reason: stopped, timestamp: Date.now() }));
+        if (stopped !== undefined && this.sessionStopAfterEnd) socket.send(JSON.stringify({ msg_type: 9, state: 5, timestamp: Date.now(), rtms_session_id: 'x' }));
         if (stopped === undefined ? !this.closeWithoutResponse : this.closeResponseAfterStop) socket.send(JSON.stringify({ msg_type: 22, rtms_stream_id: message.rtms_stream_id, status_code: this.closeStatus, reason: '', timestamp: Date.now() }));
         setTimeout(() => {
           socket.close();

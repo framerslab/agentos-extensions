@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { DispatchRefusedError, NoCapacityError, MemoryDurableInbox, hashWorkerToken, type MeetingRunRecord } from '@framers/agentos/io/channels/meetings';
 import { ZoomApi } from '../src/api.js';
 import { InMemoryZoomTokenStore, ZoomTokenKeeper } from '../src/tokens.js';
-import { ZOOM_WEBHOOK_MAX_BYTES, zoomWebhookSignature } from '../src/webhook.js';
-import { ZoomRtmsProvider, type ZoomInboxValue } from '../src/ZoomRtmsProvider.js';
+import { ZOOM_WEBHOOK_MAX_BYTES, zoomDeliveryId, zoomWebhookSignature } from '../src/webhook.js';
+import { ZoomRtmsProvider, type ZoomInboxValue, type ZoomRtmsProviderOptions } from '../src/ZoomRtmsProvider.js';
 
 const SECRET = 'not-a-real-secret';
 const STARTED = '{"event":"meeting.rtms_started","event_ts":1739923528000,"payload":{"meeting_uuid":"m-uuid","operator_id":"u-1","rtms_stream_id":"s-1","meeting_id":81234567890,"account_id":"a-1","is_original_host":true,"server_urls":"wss://rtms.example.test/signaling"}}';
@@ -404,6 +404,59 @@ describe('ZoomRtmsProvider', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+    describe('a stream Zoom revoked whose run the media worker has forgotten', () => {
+      /** A provider whose worker names run r1 in its answer to the revoked stop, with these webhooks in its inbox. */
+      async function late(over: Partial<ZoomRtmsProviderOptions>, bodies: string[]) {
+        const h = await setup();
+        h.provider.close();
+        const handed: string[] = [];
+        const warned: string[] = [];
+        const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+          if (String(url) !== 'https://worker.test/zoom/webhook') return h.impl(url, init);
+          handed.push(String(init?.body));
+          return json(200, init?.body === stopped(8) ? { matched: false, revokedRun: 'r1' } : { matched: true });
+        }) as typeof fetch;
+        const inbox = new MemoryDurableInbox<ZoomInboxValue>();
+        for (const rawBody of bodies) await inbox.accept({ id: zoomDeliveryId(rawBody), acceptedAt: 1_739_923_528_000, value: { headers: signed(rawBody), rawBody } });
+        const provider = new ZoomRtmsProvider({
+          clientId: 'client-id-1', webhookSecret: SECRET, workerUrl: 'https://worker.test', workerToken: 'client-credential', workerId: 'w1',
+          tokens: h.tokens, inbox, fetchImpl, clock: () => 1_739_923_528_000, logger: { warn: (message) => { warned.push(message); } }, ...over,
+        });
+        const waiting = async (): Promise<string[]> => (await inbox.pending()).map((entry) => entry.value.rawBody);
+        return { provider, handed, warned, waiting };
+      }
+
+      it('has the host delete what the run took, asks again until it has, and holds back no other webhook meanwhile', async () => {
+        const asked: string[] = [];
+        let down = true;
+        const h = await late({
+          onRevoked: async ({ runId }) => {
+            asked.push(runId);
+            if (down) throw new Error('the session store is down');
+          },
+        }, [stopped(8), STARTED]);
+        await expect(h.provider.drainInbox()).rejects.toThrow('the deletion of a revoked run failed (Error)');
+        expect(asked).toEqual(['r1']);
+        // a run waits two minutes for its stream: the start that came after the stop has gone to the worker all the same
+        expect(h.handed).toEqual([stopped(8), STARTED]);
+        expect(await h.waiting()).toEqual([stopped(8)]);
+        down = false;
+        await h.provider.drainInbox();
+        expect(asked).toEqual(['r1', 'r1']);
+        expect(await h.waiting()).toEqual([]);
+        expect(h.warned).toEqual(['[ZoomRtmsProvider] webhook deliveries pending: the deletion of a revoked run failed (Error); next attempt in 1000 ms']);
+        h.provider.close();
+      });
+
+      it('says in a line that nothing of the run was deleted when the host gave no hook for it, and takes the next webhook', async () => {
+        const h = await late({}, [stopped(8), STARTED]);
+        await h.provider.drainInbox();
+        expect(h.warned).toEqual(['[ZoomRtmsProvider] Zoom revoked the stream of run r1 and the media worker holds the run no more: with no onRevoked, what the run took is not deleted']);
+        expect(h.handed).toEqual([stopped(8), STARTED]);
+        expect(await h.waiting()).toEqual([]);
+        h.provider.close();
+      });
     });
     it("removes a user's connections when Zoom says the app was removed, and tells the host whose they were", async () => {
       const { provider, tokens, store, deauthorized } = await setup();
