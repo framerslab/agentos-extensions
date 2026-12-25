@@ -121,6 +121,8 @@ export const ZoomReportPost = z.object({
       supplierUsage: ZoomSupplierUsage.optional(),
       /** A word of {@link ZOOM_END_WORDS}, and nothing else: never a word of the meeting. */
       message: z.enum(ZOOM_END_WORDS).optional(),
+      /** On `stop_command`: Zoom revoked the stream, so what the run took is deleted whatever the host keeps on a stop. */
+      revoked: z.literal(true).optional(),
     })
     .optional(),
 });

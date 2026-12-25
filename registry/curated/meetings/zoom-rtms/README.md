@@ -150,7 +150,7 @@ The provider writes its warnings through `context.logger` (the `logger` option w
 
 | What happened | The run |
 |---|---|
-| The host stops the app from Zoom's controls, ejects its user, disables the app or all apps; a participant has the stream cancelled; Zoom revokes it; an admin disables the app | a stop command: your manager purges everything the run took |
+| The host stops the app from Zoom's controls, ejects its user, disables the app or all apps; a participant has the stream cancelled; Zoom revokes it; an admin disables the app | a stop command: your manager purges everything the run took, or leaves what the run keeps when you sent it with AgentOS's `onParticipantStop: 'leave'`. For a stream Zoom revokes (its stop reason 8, "assets must be deleted immediately") the command carries `revoked: true`, and a run is purged whatever it was sent with |
 | The app's user stops it from Zoom | leaves, `stopped_by_owner` |
 | The app's user leaves, the meeting ends, or Zoom ends the stream for a reason no other row names | leaves, `ended` |
 | Your manager tells it to leave | the worker sends Zoom's close request on the stream's signaling connection; when Zoom does not confirm the close, the worker knows no stream for the run, or the worker cannot be reached, the provider stops the stream through Zoom's API, and the run ends once the closure is confirmed |

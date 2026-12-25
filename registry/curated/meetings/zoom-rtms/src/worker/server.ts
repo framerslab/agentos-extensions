@@ -13,7 +13,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { ZoomCommand, ZoomStartRun, type ZoomCapacity, type ZoomReportPost, type ZoomRunStatus } from '../protocol.js';
 import { RtmsStream, closeStreamAtOnce, type RtmsStreamOptions, type RtmsStreamReport } from '../rtms/session.js';
-import { ZOOM_SIGNATURE_HEADER, ZOOM_TIMESTAMP_HEADER, endOfStop, headerOf, readZoomWebhook, verifyZoomWebhook, verifyFreshZoomWebhook, zoomDeliveryId, type HeaderBag, type ZoomWebhook } from '../webhook.js';
+import { STREAM_REVOKED, ZOOM_SIGNATURE_HEADER, ZOOM_TIMESTAMP_HEADER, endOfStop, headerOf, readZoomWebhook, verifyZoomWebhook, verifyFreshZoomWebhook, zoomDeliveryId, type HeaderBag, type ZoomWebhook } from '../webhook.js';
 import type { ZoomMediaLogFields, ZoomMediaLogger } from './log.js';
 import type { PublisherLike } from './publisher-like.js';
 import { RUN_ID, RunStateFiles, type StreamRef, type PendingPost, type RunEnd } from './runs.js';
@@ -556,8 +556,10 @@ export class ZoomMediaWorker {
     const end = stopReason === undefined ? ({ kind: 'crashed' } as const) : endOfStop(stopReason);
     switch (end.kind) {
       case 'purge':
-        // the host, a participant's cancellation, a revocation: everything the run took is to be deleted
-        this.report(run, 'stop_command');
+        // the host, a participant's cancellation, a revocation: the run stops, and its host deletes what it took by its own
+        // rule; what a revoked stream carried goes always, and this report says so, since the run is forgotten here before
+        // Zoom's webhook of a stop its own connection told first
+        this.report(run, 'stop_command', stopReason === STREAM_REVOKED ? { revoked: true } : undefined);
         await this.endRun(run, { event: 'left', reason: 'stopped_by_participant' });
         return;
       case 'left':
