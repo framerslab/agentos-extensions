@@ -567,8 +567,8 @@ const AUDIO_URL_TYPES = [
  * and hand what that answers to a transcription provider.
  *
  * @throws When the installed AgentOS has no `guardedFetch` (before 0.13.35;
- *   the peer range asks for 0.13.44, whose guard counts bytes on the wire and
- *   reads the network's NAT64 prefixes),
+ *   from 0.13.44 its guard counts bytes on the wire and reads the network's
+ *   NAT64 prefixes, and the peer range starts above that release),
  *   and when the read is refused or fails. An address that is not public and
  *   one that does not resolve get the same message, so the tool's error does
  *   not tell which internal names exist.

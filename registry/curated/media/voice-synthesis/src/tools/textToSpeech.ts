@@ -5,11 +5,17 @@
  * `audioFiles.ts`) and the output carries its URL, never the audio itself:
  * AgentOS sends a tool's output to the model as text, and base64 audio there
  * is hundreds of kilobytes in the next request.
+ *
+ * OpenAI speaks through its Realtime API unless a model of its speech
+ * endpoint is named: OpenAI removes those models on 6 January 2027, and the
+ * replacement it names is served on the Realtime API alone (`openaiSpeech.ts`).
  */
 
 import type { ITool, JSONSchemaObject, ToolExecutionContext, ToolExecutionResult } from '@framers/agentos';
 
 import { audioStore, checkAudioStore, describeError, storeAudio, type AudioStore, type SaveAudio } from '../audioFiles.js';
+import { REALTIME_SAMPLE_RATE, WAV_HEADER_BYTES, speakOnce, wavFromPcm } from './openaiRealtimeSpeech.js';
+import { DEFAULT_REALTIME_MODEL, assertSpeechEndpointServes, realtimeUrl, realtimeVoice, speechTransport } from './openaiSpeech.js';
 
 /** A provider name as a caller gives it; `ollama` is the old name of `openai-compatible`. */
 export type TTSProvider = 'auto' | 'deepgram' | 'openai' | 'elevenlabs' | 'openai-compatible' | 'ollama';
@@ -31,7 +37,7 @@ export interface TTSInput {
   stability?: number;
   /** ElevenLabs only. */
   similarity_boost?: number;
-  /** OpenAI's gpt-4o-mini-tts models, and a compatible server. */
+  /** A speech-endpoint model that takes them: OpenAI's gpt-4o-mini-tts models, and a compatible server. Not sent on OpenAI's Realtime API. */
   instructions?: string;
 }
 
@@ -40,15 +46,26 @@ export interface TTSOutput {
   audioUrl: string;
   bytes: number;
   contentType: string;
+  /** The format of the saved audio. OpenAI's Realtime API makes `wav` alone, whatever was asked. */
   format: TTSFormat;
   provider: Provider;
   model: string;
   voice: string;
   /** The length of the text spoken, in characters. */
   characters: number;
+  /** At 150 words a minute; on OpenAI's Realtime API, the clip's own length, from its samples. */
   durationEstimateMs: number;
   /** Settings given that the provider used does not take, and that were not sent. */
   notSent?: string[];
+  /** OpenAI's Realtime API: the model's own transcript of the audio it made. */
+  transcript?: string;
+  /**
+   * OpenAI's Realtime API: whether the transcript's words equal the text's (`match`), and the share of words the two
+   * hold in common, in order (`ratio`, 0 to 1). A reply under one half fails the call and is never returned.
+   */
+  verdict?: { match: boolean; ratio: number };
+  /** OpenAI's Realtime API: set when the transcript holds at least half of the text's words but not all of them. */
+  partialMatch?: true;
 }
 
 export interface TTSConfig {
@@ -56,8 +73,15 @@ export interface TTSConfig {
   /** An API base: requests go to `{base}/speak`. */
   deepgramBaseUrl?: string;
   openaiApiKey?: string;
-  /** An API base: requests go to `{base}/audio/speech`. */
+  /** An API base: a Realtime session opens at `{base}/realtime` (as `ws` or `wss`), and a speech-endpoint model posts to `{base}/audio/speech`. */
   openaiBaseUrl?: string;
+  /**
+   * A connecting socket for OpenAI's Realtime API, handed to AgentOS's `OpenAIRealtimeTTS` in place of the one it
+   * opens with the key. The function carries the authentication of its own upgrade.
+   */
+  openaiRealtimeSocket?: (url: string) => unknown;
+  /** The clock the shutdown day of an OpenAI speech-endpoint model is read against, in milliseconds since the epoch. Default `Date.now`. */
+  now?: () => number;
   elevenLabsApiKey?: string;
   /** An API base: requests go to `{base}/text-to-speech/{voice_id}`. */
   elevenLabsBaseUrl?: string;
@@ -80,7 +104,10 @@ export interface TTSConfig {
 const PROVIDERS: Provider[] = ['deepgram', 'openai', 'elevenlabs', 'openai-compatible'];
 const PROVIDER_NAMES = ['auto', ...PROVIDERS, 'ollama'];
 
-/** OpenAI's built-in voices (openai-node 7.32.0 `resources/audio/speech.d.ts`). */
+/**
+ * OpenAI's built-in voices (openai-node 7.32.0 `resources/audio/speech.d.ts`): the names that pick OpenAI under
+ * `auto`. The Realtime API lacks three of them, which read there as stand-ins (`openaiSpeech.ts`).
+ */
 const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'onyx', 'nova', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
 
 /** ElevenLabs voice names and their ids. */
@@ -97,11 +124,14 @@ const ELEVENLABS_VOICES: Record<string, string> = {
 
 const DEFAULT_MODELS: Record<Provider, string> = {
   deepgram: 'aura-2-thalia-en',
-  openai: 'gpt-4o-mini-tts',
+  openai: DEFAULT_REALTIME_MODEL,
   elevenlabs: 'eleven_multilingual_v2',
+  // The name a server that speaks OpenAI's speech API answers to. The request goes to that server, never to OpenAI,
+  // so OpenAI's removal of its own tts-1 on 6 January 2027 does not reach it.
   'openai-compatible': 'tts-1',
 };
 
+/** OpenAI's is the voice of its speech endpoint; on the Realtime API `realtimeVoice` names the default. */
 const DEFAULT_VOICES: Record<Exclude<Provider, 'deepgram'>, string> = {
   openai: 'nova',
   elevenlabs: 'rachel',
@@ -156,6 +186,12 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 300_000;
 /** How much of a provider's error body is read, and how much of it is shown. */
 const ERROR_BODY_BYTES = 4096;
 const ERROR_TEXT_LENGTH = 300;
+
+/**
+ * How much of the error of an OpenAI Realtime session is shown. It holds what OpenAI's server said, or the start of a
+ * transcript, so it has a limit as an error body has.
+ */
+const REALTIME_ERROR_LENGTH = 800;
 
 /**
  * Where the audio of `bytes` starts: past an ID3v2 tag when they begin with
@@ -231,7 +267,8 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
     "Speak text: makes an audio file of it with Deepgram, OpenAI or ElevenLabs (or an OpenAI-compatible speech server) and returns the file's URL in audioUrl, never the audio itself. " +
     'With provider auto, a voice name picks its provider (OpenAI: alloy, ash, ballad, coral, echo, fable, onyx, nova, sage, shimmer, verse, marin, cedar; ' +
     'ElevenLabs: rachel, domi, bella, antoni, josh, arnold, adam, sam; Deepgram: an aura- model id such as aura-2-thalia-en); ' +
-    'otherwise Deepgram, then OpenAI, then ElevenLabs, whichever has a key.';
+    'otherwise Deepgram, then OpenAI, then ElevenLabs, whichever has a key. ' +
+    'OpenAI speaks through its Realtime API: the file is wav, and the output carries the transcript of what was said and whether it matches the text.';
   readonly category = 'media';
   readonly version = '3.0.0';
   // One new file in a directory private to the service's user, never an
@@ -255,25 +292,32 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
       voice: {
         type: 'string',
         description:
-          'OpenAI: alloy, ash, ballad, coral, echo, fable, onyx, nova (default), sage, shimmer, verse, marin, cedar, or a custom voice id. ' +
+          'OpenAI: alloy, ash, ballad, coral, echo, sage, shimmer, verse, marin (default), cedar; nova, onyx and fable read as marin, cedar and ballad, and any other id as marin. ' +
           'ElevenLabs: rachel (default), domi, bella, antoni, josh, arnold, adam, sam, or a voice id. ' +
           'Deepgram: an Aura model id such as aura-2-thalia-en (default), or a voice name such as thalia.',
       },
       model: {
         type: 'string',
         description:
-          'Deepgram: an Aura model (default aura-2-thalia-en). OpenAI: gpt-4o-mini-tts (default), tts-1-hd. ' +
+          'Deepgram: an Aura model (default aura-2-thalia-en). OpenAI: gpt-realtime-2.1-mini (default) or another Realtime model; ' +
+          'tts-1, tts-1-hd and gpt-4o-mini-tts only until OpenAI removes them on 6 January 2027. ' +
           'ElevenLabs: eleven_multilingual_v2 (default), eleven_v3, eleven_flash_v2_5, eleven_flash_v2.',
       },
       format: {
         type: 'string',
         enum: Object.keys(FORMATS),
-        description: 'mp3 (default), opus, aac, flac or wav. ElevenLabs makes no aac or flac.',
+        description: 'mp3 (default), opus, aac, flac or wav. ElevenLabs makes no aac or flac. OpenAI through its Realtime API makes wav alone.',
       },
-      speed: { type: 'number', description: 'Speaking rate: OpenAI 0.25 to 4, Deepgram 0.7 to 1.5, ElevenLabs 0.7 to 1.2.' },
+      speed: {
+        type: 'number',
+        description: "Speaking rate: OpenAI 0.25 to 4, Deepgram 0.7 to 1.5, ElevenLabs 0.7 to 1.2. OpenAI's Realtime API has no speed: there the value is checked against the range and not sent.",
+      },
       stability: { type: 'number', minimum: 0, maximum: 1, description: 'ElevenLabs only: voice stability, 0 to 1.' },
       similarity_boost: { type: 'number', minimum: 0, maximum: 1, description: 'ElevenLabs only: similarity boost, 0 to 1.' },
-      instructions: { type: 'string', description: "OpenAI's gpt-4o-mini-tts only: how to speak, such as 'warm and unhurried'." },
+      instructions: {
+        type: 'string',
+        description: "How to speak, such as 'warm and unhurried', for a speech-endpoint model that takes it: OpenAI's gpt-4o-mini-tts, or a compatible server. Not sent on OpenAI's Realtime API.",
+      },
     },
     required: ['text'],
   };
@@ -284,6 +328,8 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
   private readonly store: AudioStore;
   private readonly maxAudioBytes: number;
   private readonly requestTimeoutMs: number;
+  /** The clock the shutdown day of an OpenAI speech-endpoint model is read against. */
+  private readonly now: () => number;
 
   /**
    * @throws When `maxAudioBytes` or `requestTimeoutMs` is given and is not a
@@ -308,6 +354,7 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
     this.store = audioStore({ audioDir: config?.audioDir, saveAudio: config?.saveAudio });
     this.maxAudioBytes = limitOption('maxAudioBytes', config?.maxAudioBytes, DEFAULT_MAX_AUDIO_BYTES);
     this.requestTimeoutMs = limitOption('requestTimeoutMs', config?.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS);
+    this.now = typeof config?.now === 'function' ? config.now : Date.now;
   }
 
   async execute(args: TTSInput, context?: ToolExecutionContext): Promise<ToolExecutionResult<TTSOutput>> {
@@ -451,8 +498,20 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
     const voiceArg = present(args.voice);
     const provider = this.provider(args.provider, voiceArg);
     const model = present(args.model) ?? (provider === 'deepgram' && voiceArg ? deepgramModel(voiceArg) : DEFAULT_MODELS[provider]);
+    // OpenAI speaks on its Realtime API unless the model is one of its speech endpoint, and that endpoint refuses a
+    // model OpenAI has removed: nothing is sent for one.
+    const realtime = provider === 'openai' && speechTransport(model) === 'realtime';
+    if (provider === 'openai' && !realtime) {
+      try {
+        assertSpeechEndpointServes(model, this.now());
+      } catch (error) {
+        throw new TTSError(describeError(error));
+      }
+    }
+    // The Realtime API speaks a voice of its own list: one it lacks reads as its stand-in.
+    const spoken = realtime ? realtimeVoice(voiceArg) : undefined;
     // Deepgram's voice is its model; an OpenAI built-in goes in lower case, as OpenAI names it.
-    let voice = provider === 'deepgram' ? model : (voiceArg ?? DEFAULT_VOICES[provider]);
+    let voice = spoken ? spoken.voice : provider === 'deepgram' ? model : (voiceArg ?? DEFAULT_VOICES[provider]);
     if (provider === 'openai' && OPENAI_VOICES.includes(voice.toLowerCase())) voice = voice.toLowerCase();
 
     if (provider === 'elevenlabs' && ELEVENLABS_DIALOGUE_MODELS.includes(model)) {
@@ -479,12 +538,18 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
     const notSent = [
       // Deepgram's voice is its model, so a model given beside another voice is the one that speaks.
       ...(provider === 'deepgram' && voiceArg && deepgramModel(voiceArg) !== model ? ['voice'] : []),
+      // The Realtime API takes a voice of its own, makes WAV alone and has no speed.
+      ...(spoken?.standIn ? ['voice'] : []),
+      ...(realtime && args.format !== undefined && format !== 'wav' ? ['format'] : []),
+      ...(realtime && args.speed !== undefined ? ['speed'] : []),
       ...(provider !== 'elevenlabs' ? (['stability', 'similarity_boost'] as const).filter((field) => args[field] !== undefined) : []),
       ...(args.instructions !== undefined && !takesInstructions ? ['instructions'] : []),
     ];
 
     // A directory the default saver would refuse costs no synthesis.
     await checkAudioStore(this.store, context);
+
+    if (realtime) return this.speakRealtime({ text, model, voice, characters, notSent }, context);
 
     const { url, init } = this.request(provider, { text, model, voice, format, args, takesInstructions });
     const bytes = await this.fetchAudio(provider, url, init);
@@ -504,6 +569,53 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
       characters,
       durationEstimateMs: Math.round((text.trim().split(/\s+/).length / 150) * 60 * 1000),
       ...(notSent.length ? { notSent } : {}),
+    };
+  }
+
+  /**
+   * Speech from OpenAI's Realtime API: one session, one reply, saved as a WAV file of its 24 kHz mono 16-bit PCM.
+   * The output carries the model's own transcript and its verdict, and `partialMatch` when the transcript holds at
+   * least half of the text's words but not all. A reply that holds under half fails the call (`speakOnce`).
+   */
+  private async speakRealtime(
+    call: { text: string; model: string; voice: string; characters: number; notSent: string[] },
+    context?: ToolExecutionContext,
+  ): Promise<TTSOutput> {
+    let clip;
+    try {
+      clip = await speakOnce({
+        apiKey: this.config.openaiApiKey,
+        model: call.model,
+        voice: call.voice,
+        text: call.text,
+        url: realtimeUrl(this.config.openaiBaseUrl),
+        timeoutMs: this.requestTimeoutMs,
+        maxBytes: this.maxAudioBytes - WAV_HEADER_BYTES,
+        maxBytesName: 'maxAudioBytes',
+        socketFactory: this.config.openaiRealtimeSocket,
+      });
+    } catch (error) {
+      // Keys are found in the error as it came, before it is cut, so no part of one is left at the cut.
+      const said = describeError(error);
+      throw new TTSError(this.redactedHead(said.slice(0, ERROR_BODY_BYTES), REALTIME_ERROR_LENGTH, said.length > ERROR_BODY_BYTES));
+    }
+    const bytes = wavFromPcm(clip.pcm);
+    const container = { contentType: 'audio/wav', ext: 'wav' };
+    const audioUrl = await storeAudio(bytes, container, this.name, this.store, context);
+    return {
+      audioUrl,
+      bytes: bytes.length,
+      contentType: container.contentType,
+      format: 'wav',
+      provider: 'openai',
+      model: call.model,
+      voice: call.voice,
+      characters: call.characters,
+      durationEstimateMs: Math.round((clip.pcm.length / (REALTIME_SAMPLE_RATE * 2)) * 1000),
+      transcript: clip.transcript,
+      verdict: clip.verdict,
+      ...(clip.verdict.match ? {} : { partialMatch: true as const }),
+      ...(call.notSent.length ? { notSent: call.notSent } : {}),
     };
   }
 
