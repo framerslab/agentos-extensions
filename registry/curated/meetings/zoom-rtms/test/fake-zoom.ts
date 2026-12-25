@@ -45,6 +45,8 @@ export class FakeRtms {
   readonly handshakeDelayMs = { signaling: 0, media: 0 };
   closeStatus = 0;
   closeWithoutResponse = false;
+  /** A close request is answered with the stream's end for this reason and no close response: Zoom ended the stream itself as the request came. */
+  closeAnsweredWithStop: number | undefined;
   /** Every message of Zoom's side goes in a binary frame, as Zoom's media connection sends its JSON. */
   binaryFrames = false;
   port = 0;
@@ -98,7 +100,8 @@ export class FakeRtms {
         this.answer(socket, this.handshakeDelayMs.signaling, JSON.stringify({ msg_type: 2, protocol_version: 1, sequence: 0, status_code: status, reason: status === 0 ? '' : 'refused', media_server: { server_urls: { audio: 'wss://fake-rtms.test/media', all: 'wss://fake-rtms.test/media' } } }));
       }
       if (message.msg_type === 21) {
-        if (!this.closeWithoutResponse) socket.send(JSON.stringify({ msg_type: 22, rtms_stream_id: message.rtms_stream_id, status_code: this.closeStatus, reason: '', timestamp: Date.now() }));
+        if (this.closeAnsweredWithStop !== undefined) socket.send(JSON.stringify({ msg_type: 8, state: 4, reason: this.closeAnsweredWithStop, timestamp: Date.now() }));
+        else if (!this.closeWithoutResponse) socket.send(JSON.stringify({ msg_type: 22, rtms_stream_id: message.rtms_stream_id, status_code: this.closeStatus, reason: '', timestamp: Date.now() }));
         setTimeout(() => {
           socket.close();
           this.media?.close();

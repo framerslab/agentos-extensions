@@ -186,6 +186,31 @@ describe('ZoomMediaWorker', () => {
     await until(() => product.events().includes('monitor_heartbeat'));
   }
 
+  /** Tells the run to leave and holds its end at its first step, the publisher's close: the run is ending and its stream is still open. */
+  async function heldWhileLeaving(): Promise<{ release: () => void; leaving: Promise<Response> }> {
+    let release!: () => void;
+    let closing = false;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const publisher = publishers[0];
+    const close = publisher.close.bind(publisher);
+    publisher.close = async () => { closing = true; await held; await close(); };
+    const leaving = call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_participant' });
+    await until(() => closing);
+    return { release, leaving };
+  }
+  /** Resolves once the worker counts the stream of a run it holds as closed, which it does as it reads Zoom's word of the stream's end. */
+  async function closureConfirmed(runId = 'run-1'): Promise<void> {
+    const started = Date.now();
+    for (;;) {
+      const held = await (await call('GET', '/runs')).json() as Array<{ runId: string; supplierUsage?: { final?: boolean } }>;
+      if (held.some((run) => run.runId === runId && run.supplierUsage?.final === true)) return;
+      if (Date.now() - started > 15_000) throw new Error('timed out waiting');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  /** What the stop commands the host took carried, in order. */
+  const stopsTaken = (): unknown[] => product.posts.filter((post) => post.status === 200 && post.body.event === 'stop_command').map((post) => post.body.data);
+
   it.each(['suspendCapture', 'leave', 'kill'] as const)('fences a start paused before publication when %s arrives', async (name) => {
     await streaming();
     let resume!: () => void;
@@ -431,6 +456,64 @@ describe('ZoomMediaWorker', () => {
     const events = product.events();
     expect(events.slice(events.indexOf('zoom:meeting.rtms_stopped'))).toEqual(['zoom:meeting.rtms_stopped', 'stop_command', 'usage', 'left', 'done']);
   });
+
+  // a run told to leave keeps what it took when its host sent it so: a stream Zoom revokes meanwhile is deleted all the same
+  it.each(["the stream's connection", "Zoom's webhook"] as const)('says that Zoom revoked the stream when %s tells it while the run is already ending', async (source) => {
+    await streaming();
+    const { release, leaving } = await heldWhileLeaving();
+    if (source === "Zoom's webhook") expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    else fake.terminate(8);
+    await closureConfirmed();
+    release();
+    await leaving;
+    await until(() => product.events().includes('done'));
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+    // it leaves before the run's end, so the host deletes what the run took before it settles the run
+    const events = product.events();
+    expect(events.slice(events.indexOf('stop_command'))).toEqual(['stop_command', 'usage', 'left', 'done']);
+    expect(product.reports().find((report) => report.event === 'left')).toMatchObject({ data: { reason: 'stopped_by_participant' } });
+  });
+
+  // Zoom may end the stream itself while the worker's close request is on its way: its reason then comes with no end of the stream's own
+  it.each<[number, unknown[]]>([
+    [8, [{ revoked: true }]],
+    [6, []],
+  ])("says that Zoom revoked the stream, and that alone, when its close request is answered with the stream's end for stop reason %i", async (reason, stops) => {
+    await streaming();
+    fake.closeAnsweredWithStop = reason;
+    expect(await (await call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_participant' })).json()).toMatchObject({ closed: true });
+    await until(() => product.events().includes('done'));
+    expect(stopsTaken()).toEqual(stops);
+    expect(product.events().slice(reason === 8 ? -4 : -3)).toEqual([...(reason === 8 ? ['stop_command'] : []), 'usage', 'left', 'done']);
+  });
+
+  it('says once that Zoom revoked the stream when the connection and then the webhook tell of the same stop', async () => {
+    await streaming();
+    // the host does not take the run's last report yet, so the worker still holds the run when Zoom's webhook comes
+    product.answer = (body) => (body.event === 'done' ? 503 : undefined);
+    fake.terminate(8);
+    await until(() => product.posts.some((post) => post.body.event === 'done'));
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    product.answer = undefined;
+    await until(() => product.events().includes('zoom:meeting.rtms_stopped'));
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+  });
+
+  it('says it once when it starts again between the two, with the run in its state files', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-revoked-')); folders.push(folder);
+    await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
+    await streaming();
+    product.answer = (body) => (body.event === 'done' ? 503 : undefined);
+    fake.terminate(8);
+    await until(() => product.posts.some((post) => post.body.event === 'done'));
+    // the run's last report is still owed when the worker stops, and Zoom's webhook of the stop comes to the one that starts
+    await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    product.answer = undefined;
+    await until(() => product.events().includes('zoom:meeting.rtms_stopped'));
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+  }, 20_000);
 
   it.each([
     [2, 'left', 'stopped_by_owner'],
