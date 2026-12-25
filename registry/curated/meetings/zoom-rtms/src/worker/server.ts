@@ -7,13 +7,13 @@
  * and codes, never a word, a name or an address of a meeting.
  *
  * A stream Zoom revokes (its stop reason 8) is said to the host once for a run, in a stop command marked `revoked`,
- * whichever of the stream's connection and Zoom's webhook tells it and whatever the run was doing: streaming, already
- * ending, or ended with reports still to deliver. The worker holds a run until its stream's closure is confirmed and its
- * reports are delivered. Then it forgets the run and removes its state file, the run's token and report address with
- * it, and keeps of the stream a binding that names no run. A stop webhook that comes after that matches no run here: it
- * is acknowledged as unmatched and not forwarded, whatever its reason, since nothing here can tell the host which run
- * the stream was. A host that has to delete a revoked stream's assets in that order acts on Zoom's own webhook, which
- * its route receives before the worker does.
+ * whichever of the stream's connection and Zoom's webhook tells it and whatever the run was doing: streaming, ending (one
+ * found after a restart included), or ended with reports left to deliver. The worker holds a run until its stream's
+ * closure is confirmed and its reports are delivered. Then it forgets the run and removes its state file, the run's token
+ * and report address with it, and keeps of the stream a binding that names no run. A stop webhook that comes after that
+ * matches no run here: it is acknowledged as unmatched and not forwarded, whatever its reason, since nothing here can
+ * tell the host which run the stream was. A host that has to delete a revoked stream's assets in that order acts on
+ * Zoom's own webhook, which its route receives before the worker does.
  *
  * @module
  */
@@ -609,17 +609,18 @@ export class ZoomMediaWorker {
     run.endingOperation = run.lifecycle.run(async () => {
       await closingPublisher;
       run.latestSpeaker = undefined;
+      let stopReason: number | undefined;
       if (!run.closureConfirmed) {
         const closed = run.stream !== undefined
           ? await run.stream.close()
           : run.streamRef !== undefined
-            ? await closeStreamAtOnce(this.streamOptions(run.streamRef))
+            ? await closeStreamAtOnce(this.streamOptions(run.streamRef), undefined, (reason) => { stopReason = reason; })
             : false;
         // a confirmation that arrived while this attempt was out stands, whatever the attempt found
         if (closed) run.closureConfirmed = true;
       }
-      // Zoom's reason may come while the close request is out, where the stream raises no end of its own
-      if (run.stream?.zoomStopReason === STREAM_REVOKED) this.reportRevoked(run);
+      // Zoom's reason may come while a close request is out, where the stream raises no end of its own
+      if ((run.stream?.zoomStopReason ?? stopReason) === STREAM_REVOKED) this.reportRevoked(run);
       this.save(run);
       if (!run.closureConfirmed) {
         run.closureFailures += 1;
