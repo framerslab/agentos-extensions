@@ -5,6 +5,8 @@ import { TelephonyStreamTransport, TwilioMediaStreamParser } from '@framers/agen
 import type { TelephonyAudioChunk } from '@framers/agentos/io/channels/telephony/TelephonyStreamTransport';
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const response = (marker: number) => new Response(new Uint8Array([marker, 0]), { status: 200 });
+// The speech endpoint needs its model named, and takes one OpenAI removes only before 6 January 2027: the clock is set.
+const ENDPOINT = { apiKey: 'fixture', model: 'tts-1', now: () => Date.parse('2027-01-05T00:00:00Z') };
 afterEach(() => vi.unstubAllGlobals());
 describe('ordered core synthesis events', () => {
   it('derives WAV duration from returned samples and reaches acknowledged core playback', async () => {
@@ -23,7 +25,7 @@ describe('ordered core synthesis events', () => {
       new TwilioMediaStreamParser({ protocol: 'carrier' }), { protocol: 'carrier', authorizeStart: () => true });
     socket.emit('message', JSON.stringify({ event: 'start', streamSid: 's', start: { callSid: 'c',
       customParameters: { token: 'fixture' }, mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000, channels: 1 } } }));
-    const session = new OpenAITTSSession({ apiKey: 'fixture', format: 'wav' }, {});
+    const session = new OpenAITTSSession({ ...ENDPOINT, format: 'wav' }, {});
     const chunks: TelephonyAudioChunk[] = []; const errors = vi.fn(); let acknowledged = false;
     let playback: Promise<void> = Promise.resolve();
     session.on('error', errors); session.on('audio', (chunk: TelephonyAudioChunk) => {
@@ -42,7 +44,7 @@ describe('ordered core synthesis events', () => {
     let first!: (r: Response) => void;
     const fetcher = vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { first = resolve; })).mockResolvedValue(response(2));
     vi.stubGlobal('fetch', fetcher);
-    const session = new OpenAITTSSession({ apiKey: 'fixture', format: 'pcm' }, {});
+    const session = new OpenAITTSSession({ ...ENDPOINT, format: 'pcm' }, {});
     const core = vi.fn(), legacy = vi.fn(); const order: string[] = [];
     session.on('audio', (chunk) => { core(chunk); order.push(`audio:${chunk.audio[0]}`); });
     session.on('audio_chunk', legacy); session.on('flush_complete', () => order.push('flush'));
@@ -56,7 +58,7 @@ describe('ordered core synthesis events', () => {
   });
   it('does not emit completion for a failed synthesis batch', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('private upstream body', { status: 429 })));
-    const session = new OpenAITTSSession({ apiKey: 'fixture' }, {}); const error = vi.fn(), done = vi.fn();
+    const session = new OpenAITTSSession({ ...ENDPOINT }, {}); const error = vi.fn(), done = vi.fn();
     session.on('error', error); session.on('flush_complete', done);
     session.pushTokens('Failed sentence. '); await session.flush();
     expect(error).toHaveBeenCalledOnce(); expect(error.mock.calls[0]![0].message).toContain('429');
@@ -65,7 +67,7 @@ describe('ordered core synthesis events', () => {
   it('cancels queued requests and suppresses an already admitted response', async () => {
     let first!: (r: Response) => void;
     const fetcher = vi.fn(() => new Promise<Response>((resolve) => { first = resolve; })); vi.stubGlobal('fetch', fetcher);
-    const session = new OpenAITTSSession({ apiKey: 'fixture' }, {}); const emitted = vi.fn();
+    const session = new OpenAITTSSession({ ...ENDPOINT }, {}); const emitted = vi.fn();
     session.on('audio', emitted); session.on('audio_chunk', emitted); session.on('flush_complete', emitted);
     session.pushTokens('First sentence. Second sentence. '); const drained = session.flush(); await tick();
     session.cancel(); first(response(1)); await drained;
@@ -73,16 +75,16 @@ describe('ordered core synthesis events', () => {
   });
   it('retains legacy extra codecs and refuses them when a core audio consumer is present', async () => {
     const fetcher = vi.fn().mockResolvedValue(response(1)); vi.stubGlobal('fetch', fetcher);
-    const legacy = new OpenAITTSSession({ apiKey: 'fixture', format: 'flac' }, {}); const audio = vi.fn();
+    const legacy = new OpenAITTSSession({ ...ENDPOINT, format: 'flac' }, {}); const audio = vi.fn();
     legacy.on('audio_chunk', audio); legacy.pushTokens('Legacy. '); await legacy.flush(); expect(audio.mock.calls[0]![0].format).toBe('flac'); legacy.close();
-    const core = new OpenAITTSSession({ apiKey: 'fixture', format: 'flac' }, {}); const error = vi.fn(), done = vi.fn();
+    const core = new OpenAITTSSession({ ...ENDPOINT, format: 'flac' }, {}); const error = vi.fn(), done = vi.fn();
     core.on('audio', audio); core.on('error', error); core.on('flush_complete', done); core.pushTokens('Core. '); await core.flush();
     expect(error).toHaveBeenCalledOnce(); expect(done).not.toHaveBeenCalled(); expect(fetcher).toHaveBeenCalledOnce(); core.close();
   });
   it('keeps synthesizing after error delivery throws and rejects one flush with that exception', async () => {
     const fetcher = vi.fn().mockImplementationOnce(async () => new Response('upstream', { status: 500 })).mockImplementation(async () => response(2));
     vi.stubGlobal('fetch', fetcher);
-    const session = new OpenAITTSSession({ apiKey: 'fixture', format: 'pcm' }, {}); const audio = vi.fn(), done = vi.fn();
+    const session = new OpenAITTSSession({ ...ENDPOINT, format: 'pcm' }, {}); const audio = vi.fn(), done = vi.fn();
     session.on('audio_chunk', audio); session.on('flush_complete', done);
     session.pushTokens('Failed sentence. '); await expect(session.flush()).rejects.toThrow('OpenAI TTS request failed (500)');
     session.pushTokens('Next sentence. '); await session.flush();
@@ -91,7 +93,7 @@ describe('ordered core synthesis events', () => {
   it('reports a failed drained batch to every flush that awaited it', async () => {
     let answer!: (r: Response) => void;
     const fetcher = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })); vi.stubGlobal('fetch', fetcher);
-    const session = new OpenAITTSSession({ apiKey: 'fixture' }, {}); const error = vi.fn(), done = vi.fn();
+    const session = new OpenAITTSSession({ ...ENDPOINT }, {}); const error = vi.fn(), done = vi.fn();
     session.on('error', error); session.on('flush_complete', done);
     session.pushTokens('Failed sentence. '); const first = session.flush(), second = session.flush();
     await tick(); expect(fetcher).toHaveBeenCalledOnce();

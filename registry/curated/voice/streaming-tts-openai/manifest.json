@@ -1,7 +1,7 @@
 {
   "name": "@framers/agentos-ext-streaming-tts-openai",
   "version": "0.2.5",
-  "description": "Streaming TTS via OpenAI Audio Speech API with adaptive sentence chunking",
+  "description": "Streaming TTS via OpenAI's Realtime API with adaptive sentence chunking",
   "kind": "streaming-tts-provider",
   "extensionId": "streaming-tts-openai",
   "entryPoint": "./dist/index.js"

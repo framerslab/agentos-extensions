@@ -11,6 +11,15 @@
  * https://elevenlabs.io/docs/api-reference/text-to-speech/convert. A run
  * against the vendors themselves needs live keys and bills per call, so it is
  * not in CI.
+ *
+ * OpenAI is asked here at its speech endpoint, for a model that is named, with
+ * the clock set before 6 January 2027, the day OpenAI removes those models.
+ * With no model named OpenAI speaks through its Realtime API, on a scripted
+ * socket in textToSpeech.realtime.spec.ts.
+ *
+ * No request of this file can leave the machine: global `fetch` passes a
+ * request on to the real one only when it goes to the stand-in server, and a
+ * call that asks for a Realtime socket fails.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -19,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createExtensionPack } from '../src/index.js';
 
@@ -31,6 +40,14 @@ const WAV = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WA
 const OGG = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(252, 9)]);
 
 const SECRETS = { 'deepgram.apiKey': 'dg-secret-key', 'openai.apiKey': 'sk-openai-secret', 'elevenlabs.apiKey': 'el-secret-key' };
+
+/** The last millisecond before 6 January 2027, the day OpenAI removes the models of its speech endpoint. */
+const DAY_BEFORE = Date.parse('2027-01-05T23:59:59.999Z');
+
+/** No test of this file opens a Realtime session: a call that asks for a socket fails, and reaches no network. */
+const noRealtimeSocket = () => {
+  throw new Error('this test opens no Realtime session');
+};
 
 const ENV = ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY', 'DEEPGRAM_API_KEY', 'OPENAI_BASE_URL', 'DEEPGRAM_BASE_URL', 'OLLAMA_BASE_URL', 'TTS_PROVIDER', 'AGENTOS_AUDIO_DIR'];
 const savedEnv: Record<string, string | undefined> = {};
@@ -87,9 +104,17 @@ afterAll(async () => {
   rmSync(AUDIO, { recursive: true, force: true });
 });
 
+/** The real fetch, which only a request to the stand-in server reaches. */
+const realFetch = globalThis.fetch;
+
 beforeEach(() => {
   requests = [];
   answer = () => ({});
+  vi.stubGlobal('fetch', async (input: unknown, init?: RequestInit) => {
+    const address = typeof input === 'string' ? input : String((input as { url?: string })?.url ?? input);
+    if (!address.startsWith(`${BASE}/`)) throw new Error(`this test asks its own server alone, not ${address}`);
+    return realFetch(input as string, init);
+  });
   for (const name of ENV) {
     savedEnv[name] = process.env[name];
     delete process.env[name];
@@ -97,6 +122,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const name of ENV) {
     if (savedEnv[name] === undefined) delete process.env[name];
     else process.env[name] = savedEnv[name];
@@ -108,6 +134,8 @@ function tts(options: Record<string, unknown> = {}, secrets: Record<string, stri
   const pack = createExtensionPack({
     options: {
       audioDir: AUDIO,
+      now: () => DAY_BEFORE,
+      openaiRealtimeSocket: noRealtimeSocket,
       deepgramBaseUrl: `${BASE}/deepgram/v1`,
       // A trailing slash, which the tool strips.
       openaiBaseUrl: `${BASE}/openai/v1/`,
@@ -172,10 +200,10 @@ describe('a request to each provider, and the audio it saves', () => {
     expect(basename(fileURLToPath(result.output.audioUrl))).toMatch(/\.wav$/);
   });
 
-  it('asks OpenAI with a custom voice as its id, the speed and the instructions', async () => {
+  it("asks OpenAI's speech endpoint, for a model named, with a custom voice as its id, the speed and the instructions", async () => {
     answer = () => ({ body: WAV });
     const result = await tts().execute(
-      { text: 'Hi', provider: 'openai', voice: 'voice_custom1', format: 'wav', speed: 1.5, instructions: 'calm' },
+      { text: 'Hi', provider: 'openai', model: 'gpt-4o-mini-tts', voice: 'voice_custom1', format: 'wav', speed: 1.5, instructions: 'calm' },
       {},
     );
 
@@ -195,7 +223,7 @@ describe('a request to each provider, and the audio it saves', () => {
   });
 
   it("lets a voice name pick its provider under auto: OpenAI's coral, ElevenLabs' josh", async () => {
-    await tts().execute({ text: 'Hi', voice: 'Coral' }, {});
+    await tts().execute({ text: 'Hi', voice: 'Coral', model: 'gpt-4o-mini-tts' }, {});
     answer = () => ({ body: OGG });
     const eleven = await tts().execute({ text: 'Hi', voice: 'josh', format: 'opus', speed: 1.1, stability: 0.4 }, {});
 

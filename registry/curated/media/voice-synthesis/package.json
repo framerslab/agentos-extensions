@@ -62,7 +62,7 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@framers/agentos": ">=0.13.44"
+    "@framers/agentos": ">=0.23.1"
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",

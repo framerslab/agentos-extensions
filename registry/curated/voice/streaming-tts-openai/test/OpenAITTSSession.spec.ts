@@ -66,15 +66,21 @@ function mockFetchAbort(): ReturnType<typeof vi.fn> {
 // Factory
 // ---------------------------------------------------------------------------
 
-/** Create a session with minimal provider config. */
+/**
+ * Create a session with minimal provider config.
+ *
+ * The session posts to the speech endpoint, so its model is named, and the
+ * clock is set before 6 January 2027, the day OpenAI removes that model.
+ */
 function makeSession(overrides?: { apiKey?: string; baseUrl?: string; voice?: string; model?: string; format?: string }): OpenAITTSSession {
   return new OpenAITTSSession(
     {
       apiKey:  overrides?.apiKey  ?? 'test-api-key',
       baseUrl: overrides?.baseUrl,
       voice:   overrides?.voice,
-      model:   overrides?.model,
+      model:   overrides?.model   ?? 'tts-1',
       format:  overrides?.format,
+      now:     () => Date.parse('2027-01-05T00:00:00Z'),
     },
     {},
   );

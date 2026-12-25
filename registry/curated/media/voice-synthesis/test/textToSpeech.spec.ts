@@ -2,7 +2,9 @@
 /**
  * @fileoverview text_to_speech's rules, with fetch stubbed: the formats an
  * answer is taken as, and every refusal, each made before any request. The
- * requests themselves run against a local server in textToSpeech.http.spec.ts.
+ * requests themselves run against a local server in textToSpeech.http.spec.ts,
+ * and OpenAI's Realtime path on a scripted socket in
+ * textToSpeech.realtime.spec.ts.
  */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,8 +49,19 @@ afterEach(() => {
   }
 });
 
-/** A tool with these keys and options, saving under this file's directory. */
-const tool = (config = {}) => new TextToSpeechTool({ audioDir: AUDIO, ...config });
+/** The last millisecond before 6 January 2027, the day OpenAI removes the models of its speech endpoint. */
+const DAY_BEFORE = Date.parse('2027-01-05T23:59:59.999Z');
+
+/** No test of this file opens a Realtime session: a call that asks for a socket fails, and reaches no network. */
+const noRealtimeSocket = () => {
+  throw new Error('this test opens no Realtime session');
+};
+
+/**
+ * A tool with these keys and options, saving under this file's directory. Its clock is set to the day before the
+ * shutdown, so a test that names a speech-endpoint model does not depend on the day it runs.
+ */
+const tool = (config = {}) => new TextToSpeechTool({ audioDir: AUDIO, now: () => DAY_BEFORE, openaiRealtimeSocket: noRealtimeSocket, ...config });
 
 /** Runs a call that must be refused before any request, and returns its error. */
 async function refused(config, args) {
@@ -207,9 +220,9 @@ describe('the arguments', () => {
     expect(result.output).toMatchObject({ model: 'aura-2-orion-en', voice: 'aura-2-orion-en', notSent: ['voice'] });
   });
 
-  it('turns no voice into another: an OpenAI voice it does not know goes as a custom voice', async () => {
+  it("turns no voice into another on OpenAI's speech endpoint: a voice it does not know goes as a custom voice", async () => {
     mockFetch.mockResolvedValueOnce(new Response(MP3));
-    const result = await tool(keys).execute({ text: 'Hello', provider: 'openai', voice: 'novaa' }, {});
+    const result = await tool(keys).execute({ text: 'Hello', provider: 'openai', model: 'gpt-4o-mini-tts', voice: 'novaa' }, {});
     expect(JSON.parse(mockFetch.mock.calls[0][1].body).voice).toEqual({ id: 'novaa' });
     expect(result.output.voice).toBe('novaa');
   });
@@ -295,7 +308,7 @@ describe('the answer', () => {
 
   it('gives a network failure as an error', async () => {
     mockFetch.mockRejectedValueOnce(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }));
-    const result = await tool({ openaiApiKey: 'sk-openai-key' }).execute({ text: 'Hello' }, {});
+    const result = await tool({ openaiApiKey: 'sk-openai-key' }).execute({ text: 'Hello', model: 'gpt-4o-mini-tts' }, {});
     expect(result).toEqual({ success: false, error: 'openai request failed: fetch failed (ECONNREFUSED)' });
   });
 });
