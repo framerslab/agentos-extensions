@@ -163,6 +163,9 @@ describe('ZoomRtmsProvider', () => {
     expect(provider.parseEvent(ctx(STARTED)).events).toEqual([{ eventId: 'zoom-rtms:r1:s-1:started:1739923528000', runId: 'r1', type: 'joining', at: 1739923528000 }]);
     expect(provider.parseEvent(ctx(stopped(1))).events).toEqual([{ eventId: 'zoom-rtms:r1:s-1:stopped:1739923528000', runId: 'r1', type: 'stop_command', at: 1739923528000 }]);
     expect(provider.parseEvent(ctx(stopped(6))).events).toEqual([]);
+    // a stream Zoom revoked says so to the manager, from the forwarded webhook and from the worker's own report
+    expect(provider.parseEvent(ctx(stopped(8))).events).toMatchObject([{ type: 'stop_command', data: { revoked: true } }]);
+    expect(provider.parseEvent(ctx(JSON.stringify({ type: 'report', runId: 'r1', workerId: 'w1', seq: 6, event: 'stop_command', at: 5, data: { revoked: true } }))).events).toEqual([{ eventId: 'zoom-rtms:r1:6:stop_command', runId: 'r1', type: 'stop_command', at: 5, data: { revoked: true } }]);
     expect(() => provider.parseEvent(ctx('{"type":"report"}'))).toThrow();
     // a report's reason and word come from fixed lists: anything else does not reach the manager
     expect(() => provider.parseEvent(ctx(JSON.stringify({ type: 'report', runId: 'r1', workerId: 'w1', seq: 8, event: 'left', at: 5, data: { reason: 'ended', message: 'the host said so' } })))).toThrow();

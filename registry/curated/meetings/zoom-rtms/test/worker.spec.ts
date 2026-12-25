@@ -412,6 +412,18 @@ describe('ZoomMediaWorker', () => {
     expect(product.posts.length).toBe(before);
   });
 
+  // the stream's own connection tells the worker, which forgets the run before Zoom's webhook of the same stop comes
+  it.each([
+    [8, { revoked: true }],
+    [1, undefined],
+    [7, undefined],
+  ])('says in its stop command whether Zoom revoked the stream, for stop reason %i', async (reason, data) => {
+    await streaming();
+    fake.terminate(reason);
+    await until(() => product.events().includes('done'));
+    expect(product.reports().filter((report) => report.event === 'stop_command').map((report) => report.data)).toEqual([data]);
+  });
+
   it("forwards Zoom's signed stop before its own reports when the webhook is the first to tell it", async () => {
     await streaming();
     expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
