@@ -397,7 +397,8 @@ export class RtmsStream extends EventEmitter<RtmsStreamEvents> {
         return;
       case 'session_state':
         if (message.state === SESSION_STATE.STOPPED) {
-          this.stopReason = message.reason;
+          // the stream's own end may be read in the same turn, just before this: its reason stands, a revocation above all
+          this.stopReason ??= message.reason;
           this.closureConfirmed = true;
           if (this.state === 'closing') this.closeWaiter?.(true);
           else this.end();

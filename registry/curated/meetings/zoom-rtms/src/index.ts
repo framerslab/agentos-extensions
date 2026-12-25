@@ -19,6 +19,7 @@ export interface ZoomRtmsPackOptions {
   tokenStore?: IZoomTokenStore;
   runOf?: (runId: string) => Promise<MeetingRunRecord | undefined>;
   onDeauthorized?: ZoomRtmsProviderOptions['onDeauthorized'];
+  onRevoked?: ZoomRtmsProviderOptions['onRevoked'];
   inbox?: ZoomRtmsProviderOptions['inbox'];
   bindConnection?: ZoomRtmsProviderOptions['bindConnection'];
   recordUsage?: ZoomRtmsProviderOptions['recordUsage'];
@@ -50,6 +51,7 @@ export function createExtensionPack(context: ExtensionPackContext): ExtensionPac
     api: new ZoomApi({ baseUrl: options.apiBaseUrl }),
     runOf: options.runOf,
     onDeauthorized: options.onDeauthorized,
+    onRevoked: options.onRevoked,
     inbox: options.inbox,
     bindConnection: options.bindConnection,
     recordUsage: options.recordUsage,
