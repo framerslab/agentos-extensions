@@ -9,6 +9,7 @@ import { aloneSinceAfter } from './alone.js';
 import { AudioPublisher } from './audio.js';
 import { BotChannel } from './channel.js';
 import { chatReport } from './chat-report.js';
+import { farewellFor } from './farewell.js';
 import { countAtJoin } from './join-count.js';
 import { errorCode, log } from './log.js';
 import { installNetworkPolicy } from './network-policy.js';
@@ -33,9 +34,6 @@ const MONITOR_FAIL_CLOSED_MS = 30_000;
 const NEEDS_REAUTH = 'needs_reauth';
 /** The protocol's ceiling on an error report's message: a longer one would make the scheduler drop the whole report. */
 const MAX_MESSAGE = 2000;
-/** The farewell after a participant's stop, and after every other leave. */
-const FAREWELL_STOPPED = 'Leaving now; everything I took is being deleted.';
-const FAREWELL = 'Leaving now.';
 /**
  * How long the farewell may take before the bot presses Leave: a bot told to leave is killed thirty seconds after the
  * command, so a farewell the chat is slow to take, or sends again, never keeps the Leave key unpressed past it.
@@ -121,7 +119,7 @@ async function main(): Promise<void> {
     return posted.some((own) => read === own || read.includes(own));
   };
 
-  const leave = async (reason: string, farewell: string): Promise<void> => {
+  const leave = async (reason: string): Promise<void> => {
     if (leaving || exiting) return;
     leaving = true;
     if (heartbeat) clearInterval(heartbeat);
@@ -130,7 +128,7 @@ async function main(): Promise<void> {
     if (page && adapter) {
       // the farewell for FAREWELL_MS at most, then Leave, whether the chat took the farewell or not
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const said = say(farewell).catch((err: unknown) => log.warn('step_failed', { phase: 'leave', reason: 'farewell', code: errorCode(err) }));
+      const said = say(farewellFor(reason, job?.onParticipantStop)).catch((err: unknown) => log.warn('step_failed', { phase: 'leave', reason: 'farewell', code: errorCode(err) }));
       const timeUp = new Promise<void>((resolve) => {
         timer = setTimeout(() => {
           log.warn('step_failed', { phase: 'leave', reason: 'farewell', code: 'farewell_timeout' });
@@ -168,7 +166,7 @@ async function main(): Promise<void> {
         await say(command.text ?? '');
         return;
       case 'leave':
-        void leave(command.reason ?? 'ended', command.reason === 'stopped_by_participant' ? FAREWELL_STOPPED : FAREWELL);
+        void leave(command.reason ?? 'ended');
         return;
       case 'kill':
         log.warn('exiting', { reason: 'kill', exitCode: 137 });
@@ -193,7 +191,7 @@ async function main(): Promise<void> {
   usage = setInterval(reportUsage, USAGE_MS);
   adapter = adapterFor(job);
   publisher = new AudioPublisher(job.livekit);
-  const totalTimer = setTimeout(() => void leave('cap', FAREWELL), job.limits.totalMs);
+  const totalTimer = setTimeout(() => void leave('cap'), job.limits.totalMs);
   totalTimer.unref();
   try {
     phase = 'livekit';
@@ -266,7 +264,7 @@ async function main(): Promise<void> {
         // the phrase alone: another bot's notice in the chat names the phrase too, and is a chat message like any other
         if (report.stop) {
           channel.report('stop_command', { sender: report.sender });
-          void leave('stopped_by_participant', FAREWELL_STOPPED);
+          void leave('stopped_by_participant');
         }
       });
     } catch {
@@ -307,7 +305,7 @@ async function main(): Promise<void> {
         // the tiles serve the alone timer alone and are never reported: a client pages them out in a large call, and a false participant_joined posts the late notice
         const tiles = n === undefined ? await adapter!.othersShownByTiles?.(page!) : undefined;
         aloneSince = aloneSinceAfter(aloneSince, { count: n, tiles }, Date.now());
-        if (aloneSince !== undefined && Date.now() - aloneSince > job!.limits.aloneMs) void leave('alone', FAREWELL);
+        if (aloneSince !== undefined && Date.now() - aloneSince > job!.limits.aloneMs) void leave('alone');
       })()
         .catch((err: unknown) => log.warn('step_failed', { phase: 'call', reason: 'tick', code: errorCode(err) }))
         .finally(() => {
