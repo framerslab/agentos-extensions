@@ -229,7 +229,8 @@ describe('with no model named: a Realtime session', () => {
   });
 
   it('opens a named Realtime model at the Realtime address of the base URL', async () => {
-    const tts = provider({ model: 'gpt-realtime-2.1', baseUrl: 'http://127.0.0.1:8787/' });
+    // Every trailing slash of the base is left out, not the last alone.
+    const tts = provider({ model: 'gpt-realtime-2.1', baseUrl: 'http://127.0.0.1:8787//' });
     const session = await tts.startSession();
 
     expect(sockets[0]!.url).toBe('ws://127.0.0.1:8787/v1/realtime?model=gpt-realtime-2.1');

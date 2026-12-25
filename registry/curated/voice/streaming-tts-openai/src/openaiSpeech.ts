@@ -95,10 +95,15 @@ export function realtimeVoice(voice: string | undefined): { voice: string; stand
 /**
  * The Realtime WebSocket address under an API root.
  *
+ * The root's trailing slashes are counted from its end, with no pattern: one anchored at the end is tried again from
+ * every slash of a long run that does not reach it, which takes time that grows with the run's square.
+ *
  * @param baseUrl - The API root, such as `https://api.openai.com`; OpenAI's when not given.
  * @returns The address, without a query: `wss://api.openai.com/v1/realtime` for OpenAI's root.
  */
 export function realtimeUrl(baseUrl: string | undefined): string {
-  const root = (baseUrl ?? 'https://api.openai.com').replace(/\/+$/, '');
-  return `${root.replace(/^http/i, 'ws')}/v1/realtime`;
+  const given = baseUrl ?? 'https://api.openai.com';
+  let end = given.length;
+  while (end > 0 && given[end - 1] === '/') end -= 1;
+  return `${given.slice(0, end).replace(/^http/i, 'ws')}/v1/realtime`;
 }
