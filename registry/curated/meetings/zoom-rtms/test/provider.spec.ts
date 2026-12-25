@@ -427,26 +427,41 @@ describe('ZoomRtmsProvider', () => {
         return { provider, handed, warned, waiting };
       }
 
-      it('has the host delete what the run took, asks again until it has, and holds back no other webhook meanwhile', async () => {
-        const asked: string[] = [];
-        let down = true;
-        const h = await late({
-          onRevoked: async ({ runId }) => {
-            asked.push(runId);
-            if (down) throw new Error('the session store is down');
-          },
-        }, [stopped(8), STARTED]);
-        await expect(h.provider.drainInbox()).rejects.toThrow('the deletion of a revoked run failed (Error)');
-        expect(asked).toEqual(['r1']);
-        // a run waits two minutes for its stream: the start that came after the stop has gone to the worker all the same
-        expect(h.handed).toEqual([stopped(8), STARTED]);
-        expect(await h.waiting()).toEqual([stopped(8)]);
-        down = false;
-        await h.provider.drainInbox();
-        expect(asked).toEqual(['r1', 'r1']);
-        expect(await h.waiting()).toEqual([]);
-        expect(h.warned).toEqual(['[ZoomRtmsProvider] webhook deliveries pending: the deletion of a revoked run failed (Error); next attempt in 1000 ms']);
-        h.provider.close();
+      it('has the host delete what the run took and asks again until it has, while no other webhook waits for that', async () => {
+        vi.useFakeTimers();
+        try {
+          const asked: string[] = [];
+          let down = true;
+          const h = await late({
+            onRevoked: async ({ runId }) => {
+              asked.push(runId);
+              if (down) throw new Error('the session store is down');
+            },
+          }, [stopped(8), STARTED]);
+          await h.provider.drainInbox();
+          expect(asked).toEqual(['r1']);
+          // a run waits two minutes for its stream: the start behind the stop has gone to the worker all the same
+          expect(h.handed).toEqual([stopped(8), STARTED]);
+          expect(await h.waiting()).toEqual([stopped(8)]);
+          expect(h.warned).toEqual(['[ZoomRtmsProvider] the deletion of run r1, whose stream Zoom revoked, failed (Error); next attempt in 1000 ms']);
+          // and so has a webhook that comes before the deletion is tried again
+          expect((await h.provider.handleWebhook({ headers: signed(stopped(6)), rawBody: stopped(6) })).status).toBe(200);
+          await vi.advanceTimersByTimeAsync(0);
+          expect(h.handed).toEqual([stopped(8), STARTED, stopped(6)]);
+          expect(asked).toEqual(['r1']);
+          // the pause doubles while the deletion keeps failing, and the webhook goes once it is done
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(asked).toEqual(['r1', 'r1']);
+          expect(h.warned.at(-1)).toMatch(/failed \(Error\); next attempt in 2000 ms$/);
+          down = false;
+          await vi.advanceTimersByTimeAsync(2_000);
+          expect(asked).toEqual(['r1', 'r1', 'r1']);
+          expect(await h.waiting()).toEqual([]);
+          expect(h.warned).toHaveLength(2);
+          h.provider.close();
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('says in a line that nothing of the run was deleted when the host gave no hook for it, and takes the next webhook', async () => {
