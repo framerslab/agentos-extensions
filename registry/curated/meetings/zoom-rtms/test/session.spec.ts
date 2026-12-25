@@ -275,6 +275,14 @@ describe('RtmsStream against a local server', () => {
     fake.refuseSignalingWith = 3;
     expect(await closeStreamAtOnce(options())).toBe(false);
   });
+
+  it("takes Zoom's word that the stream is over as its closure, and tells the reason Zoom gave, when that answers its close request", async () => {
+    const reasons: number[] = [];
+    fake.closeAnsweredWithStop = 8;
+    expect(await closeStreamAtOnce(options(), undefined, (reason) => reasons.push(reason))).toBe(true);
+    expect(reasons).toEqual([8]);
+  });
+
   describe('says where a stream that failed died, and why', () => {
     const fast = { handshakeMs: 25, keepAliveSilenceMs: 1_000, reconnect: { baseMs: 5, maxMs: 10, signalingWindowMs: 100, mediaWindowMs: 100 } };
     const reports = (s: RtmsStream) => {

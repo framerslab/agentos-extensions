@@ -953,6 +953,24 @@ describe('ZoomMediaWorker', () => {
     expect(await (await call('GET', '/runs')).json()).toEqual([]);
   }, 20_000);
 
+  // the run's own connection went with the worker that stopped: its stream is closed over one made for that alone, and
+  // Zoom's reason may come there, before the close response that lets the worker forget the run
+  it.each<[number, string[], unknown[]]>([
+    [8, ['stop_command', 'usage', 'crashed'], [{ revoked: true }]],
+    [6, ['usage', 'crashed'], []],
+  ])('after a restart, says that Zoom revoked the stream, and that alone, when Zoom gives stop reason %i as the stream of a run it finds is closed', async (reason, events, stops) => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-revoked-')); folders.push(folder);
+    await worker.stop();
+    writeFileSync(join(folder, 'run-9.json'), JSON.stringify({ start: startBody('run-9'), acceptedAt: 5, stream: { meetingUuid: 'm-uuid', streamId: 's-1', serverUrls: fake.serverUrls } }));
+    fake.closeAnsweredWithStop = reason;
+    fake.closeResponseAfterStop = true;
+    worker = make({ stateDir: folder });
+    await worker.start();
+    await until(() => !existsSync(join(folder, 'run-9.json')), 10_000);
+    expect(stopsTaken()).toEqual(stops);
+    expect(product.events()).toEqual(events);
+  }, 20_000);
+
   it('keeps a closure the provider confirms while an attempt of its own is still out, and ends the run', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'zoom-media-')); folders.push(folder);
     await worker.stop();
