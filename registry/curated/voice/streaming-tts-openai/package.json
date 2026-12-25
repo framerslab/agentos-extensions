@@ -1,7 +1,7 @@
 {
   "name": "@framers/agentos-ext-streaming-tts-openai",
   "version": "0.2.5",
-  "description": "Streaming TTS via OpenAI Audio Speech API with adaptive sentence chunking for AgentOS voice pipeline",
+  "description": "Streaming TTS via OpenAI's Realtime API with adaptive sentence chunking for the AgentOS voice pipeline",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -25,7 +25,7 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@framers/agentos": ">=0.10.40"
+    "@framers/agentos": ">=0.23.1"
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",

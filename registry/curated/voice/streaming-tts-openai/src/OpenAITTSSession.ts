@@ -1,7 +1,13 @@
 // @ts-nocheck
 /**
  * @file OpenAITTSSession.ts
- * @description Active TTS session backed by the OpenAI Audio Speech API.
+ * @description Active TTS session backed by the OpenAI Audio Speech API, `/v1/audio/speech`.
+ *
+ * The session speaks a model that is named. It has none of its own: OpenAI
+ * removes `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` and its dated snapshots from
+ * the endpoint on 6 January 2027, and their replacement speaks through the
+ * Realtime API, which {@link OpenAIRealtimeSession} serves. From that day a
+ * session that names one of them is refused when it is made.
  *
  * {@link OpenAITTSSession} implements the `StreamingTTSSession` interface
  * (EventEmitter) and provides the following events:
@@ -29,6 +35,7 @@
 
 import { EventEmitter } from 'node:events';
 import { AdaptiveSentenceChunker } from './AdaptiveSentenceChunker.js';
+import { assertSpeechEndpointServes } from './openaiSpeech.js';
 import type { OpenAIStreamingTTSConfig, StreamingTTSConfig, EncodedAudioChunk } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -107,7 +114,7 @@ function wavMetadata(audio: Buffer): { sampleRate: number; durationMs: number } 
  * @example
  * ```ts
  * const session = new OpenAITTSSession(
- *   { apiKey: process.env.OPENAI_API_KEY! },
+ *   { apiKey: process.env.SPEECH_SERVER_KEY!, baseUrl: 'http://localhost:8880', model: 'kokoro' },
  *   {},
  * );
  *
@@ -175,9 +182,12 @@ export class OpenAITTSSession extends EventEmitter {
   // -------------------------------------------------------------------------
 
   /**
-   * @param providerConfig - OpenAI-specific configuration (apiKey required).
+   * @param providerConfig - OpenAI-specific configuration (`apiKey` and
+   *   `model` required).
    * @param _sessionConfig - Generic voice-pipeline session config (currently
    *   used only for future `language` forwarding).
+   * @throws When no model is named, and from 6 January 2027, by the
+   *   config's clock, when the model is one OpenAI removed from the endpoint.
    */
   constructor(
     private readonly providerConfig: OpenAIStreamingTTSConfig,
@@ -185,9 +195,17 @@ export class OpenAITTSSession extends EventEmitter {
   ) {
     super();
 
+    const model = typeof providerConfig.model === 'string' ? providerConfig.model.trim() : '';
+    if (!model) {
+      throw new Error(
+        'OpenAITTSSession posts to /v1/audio/speech and needs its model named: with no model, OpenAIStreamingTTS speaks through the Realtime API.',
+      );
+    }
+    assertSpeechEndpointServes(model, (providerConfig.now ?? Date.now)());
+
     // Apply defaults.
     this.baseUrl = (providerConfig.baseUrl ?? 'https://api.openai.com').replace(/\/$/, '');
-    this.model   = providerConfig.model   ?? 'tts-1';
+    this.model   = model;
     this.voice   = providerConfig.voice   ?? 'nova';
     this.format  = providerConfig.format  ?? 'opus';
 

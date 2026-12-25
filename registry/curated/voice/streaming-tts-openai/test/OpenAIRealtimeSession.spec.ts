@@ -7,11 +7,12 @@
  * Nothing of AgentOS is mocked. The provider hands `OpenAIRealtimeTTS` a scripted socket through its `socketFactory`
  * option, and the script answers as OpenAI's Realtime API does: `session.created`, `session.updated`, then for each
  * `response.create` a `response.created`, the `response.output_audio.delta` frames, the transcript and
- * `response.done`. Global `fetch` is a stub, so a request to the speech endpoint is seen and never leaves the test.
+ * `response.done`. Global `fetch` is a stub in every test, so a request to the speech endpoint is seen and never
+ * leaves the test, and every provider is made with a scripted socket, so none opens a real one.
  */
 
 import { EventEmitter } from 'node:events';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OpenAIStreamingTTS } from '../src/OpenAIStreamingTTS.js';
 import { OpenAITTSSession } from '../src/OpenAITTSSession.js';
 import { createExtensionPack } from '../src/index.js';
@@ -143,12 +144,13 @@ function provider(
   });
 }
 
-/** A `fetch` stub that answers every request with two bytes of audio. */
-function stubFetch(): ReturnType<typeof vi.fn> {
-  const fetchMock = vi.fn(async () => new Response(new Uint8Array([7, 0]), { status: 200 }));
+/** The `fetch` stub of the test that runs: it answers every request with two bytes of audio. */
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  fetchMock = vi.fn(async () => new Response(new Uint8Array([7, 0]), { status: 200 }));
   vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
+});
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -165,7 +167,6 @@ afterEach(() => {
 
 describe('with no model named: a Realtime session', () => {
   it('opens one session on gpt-realtime-2.1-mini, speaks each sentence as one out-of-band reply, and never posts to the speech endpoint', async () => {
-    const fetchMock = stubFetch();
     const tts = provider();
 
     const session = await tts.startSession();
@@ -241,6 +242,8 @@ describe('with no model named: a Realtime session', () => {
     ['onyx', 'cedar', ['voice']],
     ['fable', 'ballad', ['voice']],
     ['voice_custom1', 'marin', ['voice']],
+    // A name every object inherits is no stand-in.
+    ['constructor', 'marin', ['voice']],
     ['Coral', 'coral', []],
     ['cedar', 'cedar', []],
   ])('speaks the voice %s as %s', async (asked, spoken, notSent) => {
@@ -400,7 +403,6 @@ describe('with no model named: a Realtime session', () => {
   });
 
   it('is what the pack registers: the same descriptor, on the Realtime path', async () => {
-    const fetchMock = stubFetch();
     const pack = createExtensionPack({
       getSecret: () => 'fixture',
       options: {
@@ -428,7 +430,6 @@ describe('with no model named: a Realtime session', () => {
 
 describe('a model OpenAI removes from the speech endpoint on 6 January 2027', () => {
   it.each(ENDING_MODELS)('posts %s to the speech endpoint the day before, and opens no socket', async (model) => {
-    const fetchMock = stubFetch();
     const tts = provider({ model, now: () => DAY_BEFORE });
 
     const session = await tts.startSession();
@@ -445,7 +446,6 @@ describe('a model OpenAI removes from the speech endpoint on 6 January 2027', ()
   });
 
   it.each(ENDING_MODELS)('refuses %s from the shutdown day, naming the day, its source and the replacement, and sends nothing', async (model) => {
-    const fetchMock = stubFetch();
     const tts = provider({ model, now: () => SHUTDOWN_DAY });
 
     const error = await tts.startSession().then(
@@ -463,7 +463,6 @@ describe('a model OpenAI removes from the speech endpoint on 6 January 2027', ()
   });
 
   it("reads a model named in a session's providerOptions the same way", async () => {
-    const fetchMock = stubFetch();
     const tts = provider({ now: () => SHUTDOWN_DAY });
 
     await expect(tts.startSession({ providerOptions: { model: 'tts-1-hd' } })).rejects.toThrow('OpenAI removed tts-1-hd');
@@ -476,7 +475,6 @@ describe('a model OpenAI removes from the speech endpoint on 6 January 2027', ()
   });
 
   it('keeps another named model on the speech endpoint, such as the model of a compatible server', async () => {
-    const fetchMock = stubFetch();
     const tts = provider({ model: 'kokoro', baseUrl: 'http://127.0.0.1:8880', now: () => SHUTDOWN_DAY });
 
     const session = await tts.startSession();
