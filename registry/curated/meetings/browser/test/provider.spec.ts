@@ -43,6 +43,16 @@ describe('BrowserMeetingProvider', () => {
     const body = JSON.parse(post.init.body as string);
     expect(body).toMatchObject({ runId: 'r1', platform: 'google_meet', livekit: { url: 'wss://lk.test', token: 'jwt', identity: 'bot' }, workerToken: 'tok-tok-tok-tok-tok', reportUrl: 'https://product.test/events/browser/r1' });
   });
+  it("sends the scheduler the run's rule for a participant's stop, and no rule for a run that carries none", async () => {
+    const room = { url: 'wss://lk.test', name: 'bot-r1', publishToken: 'jwt' };
+    const sent = async (record: ReturnType<typeof run> & { onParticipantStop?: 'purge' | 'leave' }) => {
+      await provider().dispatch({ run: record, room, workerToken: 'tok-tok-tok-tok-tok', reportUrl: 'https://product.test/events/browser/r1' });
+      return JSON.parse(calls.at(-1)!.init.body as string) as Record<string, unknown>;
+    };
+    expect(await sent({ ...run('h'), onParticipantStop: 'leave' })).toMatchObject({ onParticipantStop: 'leave' });
+    expect(await sent({ ...run('h'), onParticipantStop: 'purge' })).toMatchObject({ onParticipantStop: 'purge' });
+    expect(await sent(run('h'))).not.toHaveProperty('onParticipantStop');
+  });
   it('throws NoCapacityError on a 409 from the scheduler', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"no slot"}', { status: 409 })));
     await expect(provider().dispatch({ run: run('h'), room: { url: 'wss://lk.test', name: 'bot-r1', publishToken: 'jwt' }, workerToken: 'tok-tok-tok-tok-tok', reportUrl: 'https://product.test/e' })).rejects.toMatchObject({ name: 'NoCapacityError', message: 'no slot' });
