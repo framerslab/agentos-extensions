@@ -36,6 +36,8 @@ export interface PersistedRun {
   terminalQueued?: boolean;
   /** The provider took the run back after its start failed: nothing more of it is posted, its end included. */
   withdrawn?: boolean;
+  /** The host was told that Zoom revoked the run's stream: a worker that starts again does not say it a second time. */
+  revokedReported?: boolean;
   streamStartedAt?: number;
   endedSeconds?: number;
   captureMs?: number;

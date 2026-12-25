@@ -222,6 +222,14 @@ export class RtmsStream extends EventEmitter<RtmsStreamEvents> {
     return (this.options.clock ?? Date.now)();
   }
 
+  /**
+   * Zoom's reason for the stream's end, once Zoom gave one: the reason `ended` carries, and the one place to read a
+   * reason that came while a close request was out, where no `ended` follows.
+   */
+  get zoomStopReason(): number | undefined {
+    return this.stopReason;
+  }
+
   /** True while a signaling connection is open and Zoom accepted its handshake. */
   get signalingOpen(): boolean {
     return this.signalingReady && this.signaling?.readyState === WebSocket.OPEN;
