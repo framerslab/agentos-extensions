@@ -102,6 +102,16 @@ export const ZoomCapacity = z.object({ workerId: z.string(), slots: z.number().i
 /** A worker's capacity, as {@link ZoomCapacity} parses it. */
 export type ZoomCapacity = z.infer<typeof ZoomCapacity>;
 
+/**
+ * The answer to `POST /zoom/webhook`, an event of Zoom's as the provider hands it over. `matched` is whether the event
+ * concerns a run the worker holds, or was acted on before. `revokedRun` comes with the stop of a stream Zoom revoked whose
+ * run has ended and gone from the worker with no one told of it: that run's id, by which the provider has the host delete
+ * what the run took.
+ */
+export const ZoomWebhookAnswer = z.object({ matched: z.boolean(), revokedRun: z.string().min(1).max(64).optional() });
+/** An answer to an event handed over, as {@link ZoomWebhookAnswer} parses it. */
+export type ZoomWebhookAnswer = z.infer<typeof ZoomWebhookAnswer>;
+
 /** The events the worker reports. It reports no participant and no chat: it reads neither. */
 export const ZOOM_REPORT_EVENTS = ['in_call', 'notice_posted', 'monitor_heartbeat', 'capture_started', 'capture_suspended', 'stop_command', 'left', 'done', 'crashed', 'usage', 'error'] as const;
 
@@ -121,6 +131,8 @@ export const ZoomReportPost = z.object({
       supplierUsage: ZoomSupplierUsage.optional(),
       /** A word of {@link ZOOM_END_WORDS}, and nothing else: never a word of the meeting. */
       message: z.enum(ZOOM_END_WORDS).optional(),
+      /** On `stop_command`: Zoom revoked the stream, so what the run took is deleted whatever the host keeps on a stop. */
+      revoked: z.literal(true).optional(),
     })
     .optional(),
 });

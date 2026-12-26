@@ -13,8 +13,9 @@ import type { RtmsStreamCause, RtmsStreamStage } from '../rtms/session.js';
 /**
  * What a line says happened: the worker listens, stopped, or could not start; a run's stream is connected, or failed
  * (Zoom refused a handshake, or the stream was lost without Zoom's reason); a run's reports wait for the host, flow
- * again, or one was refused for good; a run's closure could not be proved yet, or now is; a receipt file it could not
- * read was set aside; receipts past their time were dropped.
+ * again, or one was refused for good; a run's closure could not be proved yet, or now is; Zoom's webhook said that it
+ * revoked the stream of a run the worker had forgotten, which the provider has the host delete; a receipt file it could
+ * not read was set aside; receipts past their time were dropped.
  */
 export type ZoomMediaLogState =
   | 'listening'
@@ -27,6 +28,7 @@ export type ZoomMediaLogState =
   | 'report_refused'
   | 'closure_pending'
   | 'closure_confirmed'
+  | 'revoked_after_end'
   | 'receipt_quarantined'
   | 'receipts_trimmed';
 

@@ -2,8 +2,8 @@
  * The worker's state files: one small file a run it holds, with what a worker that starts after a crash needs to close
  * the run's stream at Zoom and tell the run's host: the run as it was accepted, and the stream once Zoom named it. A
  * file holds the run's own tokens, so the folder is private. Closure must be confirmed and every queued report
- * acknowledged before the file is removed; receipt tombstones retain only digests, opaque generations and the time each
- * was written, and are dropped a day after that.
+ * acknowledged before the file is removed; receipt tombstones retain only digests, opaque generations, the id of a run
+ * the worker has forgotten and the time each was written, and are dropped a day after that.
  *
  * @module
  */
@@ -36,6 +36,8 @@ export interface PersistedRun {
   terminalQueued?: boolean;
   /** The provider took the run back after its start failed: nothing more of it is posted, its end included. */
   withdrawn?: boolean;
+  /** The host was told that Zoom revoked the run's stream: a worker that starts again does not say it a second time. */
+  revokedReported?: boolean;
   streamStartedAt?: number;
   endedSeconds?: number;
   captureMs?: number;
@@ -60,14 +62,15 @@ export interface RunStateFilesOptions {
   onQuarantined?: (file: string) => void;
 }
 
-/** A receipt file's contents: a delivery's id, or a stream binding's id with its generation, and when it was written. */
-interface ReceiptFile { id: string; generation?: string; at?: number }
+/** A receipt file's contents: a delivery's id, or a stream binding's id with its generation and the run it names once that run is forgotten, and when it was written. */
+interface ReceiptFile { id: string; generation?: string; run?: string; at?: number }
 
 /** Whether a receipt file's contents are a receipt. */
 function isReceipt(value: unknown): value is ReceiptFile {
   if (typeof value !== 'object' || value === null) return false;
-  const { id, generation, at } = value as Record<string, unknown>;
+  const { id, generation, run, at } = value as Record<string, unknown>;
   return typeof id === 'string' && (generation === undefined || typeof generation === 'string')
+    && (run === undefined || typeof run === 'string')
     && (at === undefined || (typeof at === 'number' && Number.isFinite(at)));
 }
 
@@ -75,8 +78,8 @@ function isReceipt(value: unknown): value is ReceiptFile {
 export class RunStateFiles {
   /** Delivery receipts by id: when each was written, and its file. */
   private readonly receipts = new Map<string, { at: number; file: string }>();
-  /** Stream bindings by id: the generation each holds, when it was written, and its file. */
-  private readonly bindings = new Map<string, { generation: string; at: number; file: string }>();
+  /** Stream bindings by id: the generation each holds, the run it names once that run is forgotten, when it was written, and its file. */
+  private readonly bindings = new Map<string, { generation: string; run?: string; at: number; file: string }>();
   private readonly clock: () => number;
   constructor(private readonly dir: string | undefined, private readonly options: RunStateFilesOptions = {}) {
     this.clock = options.clock ?? Date.now;
@@ -93,7 +96,7 @@ export class RunStateFiles {
   /** Reads one receipt file. One it cannot read is set aside under its name with `.corrupt` added, so the worker still starts. */
   private readReceipt(folder: string, name: string): void {
     const path = join(folder, name);
-    let receipt: { id: string; generation?: string; at: number };
+    let receipt: { id: string; generation?: string; run?: string; at: number };
     try {
       const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
       if (!isReceipt(value)) throw new Error('not a receipt');
@@ -111,7 +114,7 @@ export class RunStateFiles {
       return;
     }
     if (receipt.generation === undefined) this.receipts.set(receipt.id, { at: receipt.at, file: name });
-    else this.bindings.set(receipt.id, { generation: receipt.generation, at: receipt.at, file: name });
+    else this.bindings.set(receipt.id, { generation: receipt.generation, run: receipt.run, at: receipt.at, file: name });
   }
 
   /** Whether a delivery with this id was acted on, as its receipt says. */
@@ -133,6 +136,18 @@ export class RunStateFiles {
     this.bindings.set(id, { generation, at, file });
     return true;
   }
+  /**
+   * Writes on a stream's binding the run it was bound to, as the worker forgets that run: the run's state file goes, its
+   * token and report address with it, and the binding alone then says which run the stream was.
+   */
+  nameRun(id: string, runId: string): void {
+    const held = this.bindings.get(id);
+    if (held === undefined || held.run === runId) return;
+    if (this.dir !== undefined) writeDurableJson(join(this.dir, 'receipts', held.file), { id, generation: held.generation, run: runId, at: held.at });
+    this.bindings.set(id, { ...held, run: runId });
+  }
+  /** The run a stream's binding names, which {@link nameRun} wrote on it. */
+  runNamed(id: string): string | undefined { return this.bindings.get(id)?.run; }
 
   /**
    * Drops the receipts written more than {@link RECEIPT_KEEP_MS} before `now`, but the bindings `held` names, and

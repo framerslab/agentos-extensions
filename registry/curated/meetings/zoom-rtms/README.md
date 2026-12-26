@@ -35,7 +35,7 @@ your events route <--- reports, under the run's token --- media worker
         |--- startCapture ------------> media worker --- audio ---> the run's LiveKit room
 ```
 
-**The provider** runs in your host's process. It checks who may start a stream, registers the run with the worker, starts the stream at Zoom with the run owner's token, relays the manager's commands, verifies what reaches your events route, and takes Zoom's webhooks from your route. This wiring uses your existing `manager`, database `db`, encryption `key` and app credentials. Supply `bindConnection(runId, generation): Promise<void>` to persist provenance, `recordUsage(runId, usage: SupplierUsage): Promise<void>` to settle supplier cost, and `onDeauthorized({ zoomUserId, connections }): Promise<void>` for a person's removal of the app: it finishes the closure of the active runs of the connections it names and erases their retained content, as the example below does with the host's own `purgeConnection(ownerRef, generation)`. It must reject while any closure or erasure remains pending: the removal then stays in the inbox, its connections keep their credentials, and it is tried again. Apply `zoomTokenStoreDdl('acme_zoom')` and `durableInboxDdl('acme_zoom')` in the host's migration before constructing these stores.
+**The provider** runs in your host's process. It checks who may start a stream, registers the run with the worker, starts the stream at Zoom with the run owner's token, relays the manager's commands, verifies what reaches your events route, and takes Zoom's webhooks from your route. This wiring uses your existing `manager`, database `db`, encryption `key` and app credentials. Supply `bindConnection(runId, generation): Promise<void>` to persist provenance, `recordUsage(runId, usage: SupplierUsage): Promise<void>` to settle supplier cost, and `onDeauthorized({ zoomUserId, connections }): Promise<void>` for a person's removal of the app: it finishes the closure of the active runs of the connections it names and erases their retained content, as the example below does with the host's own `purgeConnection(ownerRef, generation)`. It must reject while any closure or erasure remains pending: the removal then stays in the inbox, its connections keep their credentials, and it is tried again. Supply `onRevoked({ runId }): Promise<void>` to delete what a run took, whatever it keeps, when Zoom revoked its stream and says so only once the run is over ([below](#how-a-run-ends)): it resolves once that is deleted, as the manager's `purgeRun` does, and rejects to be asked again. Apply `zoomTokenStoreDdl('acme_zoom')` and `durableInboxDdl('acme_zoom')` in the host's migration before constructing these stores.
 
 `db` is a Postgres database that answers `run`, `get`, `all` and `transaction` with `?` placeholders, as `createPostgresAdapter` of `@framers/sql-storage-adapter` does. `key` is the 32-byte key of AgentOS's `SecretBox`, which seals both of a person's tokens and every webhook waiting in the inbox.
 
@@ -60,6 +60,9 @@ const zoom = new ZoomRtmsProvider({
   recordUsage,
   onDeauthorized: async ({ connections }) => {
     for (const connection of connections) await purgeConnection(connection.ownerRef, connection.generation);
+  },
+  onRevoked: async ({ runId }) => {
+    await manager.purgeRun(runId, 'stopped_by_participant');
   },
 });
 manager.registerProvider(zoom);
@@ -134,23 +137,23 @@ The publisher's token needs LiveKit's data grant (`canPublishData`) for the topi
 | `workerToken` | `zoom.workerToken` | `ZOOM_MEDIA_WORKER_TOKEN` | Yes | None |
 | `tokenStore` | None | None | No | In memory, which keeps no connection across a restart |
 | `inbox` | None | None | No | In memory |
-| `runOf`, `onDeauthorized`, `bindConnection`, `recordUsage` | None | None | No | None |
+| `runOf`, `onDeauthorized`, `onRevoked`, `bindConnection`, `recordUsage` | None | None | No | None |
 | `oauthBaseUrl`, `apiBaseUrl` | None | None | No | `https://zoom.us`, `https://api.zoom.us/v2` |
 | `priority` | None | None | No | `50` |
 
-Without `runOf`, a stream the worker cannot close is never stopped through Zoom's API. Without `onDeauthorized`, a removal of the app that names a stored connection stays pending, and every webhook after it waits behind it.
+Without `runOf`, a stream the worker cannot close is never stopped through Zoom's API. Without `onDeauthorized`, a removal of the app that names a stored connection stays pending, and every webhook after it waits behind it. Without `onRevoked`, what a run took stays when Zoom says only after the run that it revoked its stream, and a warning line names the run.
 
 `handleWebhook` takes the body as your route read it and refuses one of more than `ZOOM_WEBHOOK_MAX_BYTES` (1 MiB, far above any event the pack reads) with 413 and a warning line before it verifies or keeps it, so your route needs to read no more than that many bytes and one more. It answers 401 to a body without Zoom's signature, and to one whose signing time or event time is more than 90 minutes old, which covers Zoom's retries 5, 20 and 60 minutes apart, or more than a minute ahead.
 
-The provider keeps each of Zoom's webhooks in its inbox until it has acted on it, and acts on them in the order they came. A stream event the media worker refuses for good, with a 4xx answer other than 408 and 429 (a 409 for a stream it has fenced, for one), is dropped with a warning line that names the answer, and the next webhook is taken. Any other failure keeps that webhook and every one after it for the next attempt, which comes one second after the first failure and twice as long after each further one, up to thirty seconds; a removal of the app is never dropped.
+The provider keeps each of Zoom's webhooks in its inbox until it has acted on it, and acts on them in the order they came. A stream event the media worker refuses for good, with a 4xx answer other than 408 and 429 (a 409 for a stream it has fenced, for one), is dropped with a warning line that names the answer, and the next webhook is taken. Any other failure keeps that webhook and every one after it for the next attempt, which comes one second after the first failure and twice as long after each further one, up to thirty seconds; a removal of the app is never dropped. An `onRevoked` that rejects keeps its own webhook alone, and is asked again after a pause of its own, as long as those: no other webhook waits for it.
 
-The provider writes its warnings through `context.logger` (the `logger` option when you construct it yourself), each with a run's id, the first twelve characters of a webhook's digest (its key in the inbox) or the limit a refused body was past, and a reason of its own: one line for each failed attempt at the inbox, one for each webhook it drops and one for each body it refuses as too large. One is a run whose closure cannot be proved yet: `usage` answers it as alive, answers every other run as the worker lists it, and tries the closure again on the next pass.
+The provider writes its warnings through `context.logger` (the `logger` option when you construct it yourself), each with a run's id, the first twelve characters of a webhook's digest (its key in the inbox) or the limit a refused body was past, and a reason of its own: one line for each failed attempt at the inbox, one for each webhook it drops, one for each body it refuses as too large, and one for each `onRevoked` that rejects or that it needs and does not have. One is a run whose closure cannot be proved yet: `usage` answers it as alive, answers every other run as the worker lists it, and tries the closure again on the next pass.
 
 ## How a run ends
 
 | What happened | The run |
 |---|---|
-| The host stops the app from Zoom's controls, ejects its user, disables the app or all apps; a participant has the stream cancelled; Zoom revokes it; an admin disables the app | a stop command: your manager purges everything the run took |
+| The host stops the app from Zoom's controls, ejects its user, disables the app or all apps; a participant has the stream cancelled; Zoom revokes it; an admin disables the app | a stop command: your manager purges everything the run took, or leaves what the run keeps when you sent it with AgentOS's `onParticipantStop: 'leave'`. For a stream Zoom revokes (its stop reason 8, "assets must be deleted immediately") the command carries `revoked: true`, and a run is purged whatever it was sent with |
 | The app's user stops it from Zoom | leaves, `stopped_by_owner` |
 | The app's user leaves, the meeting ends, or Zoom ends the stream for a reason no other row names | leaves, `ended` |
 | Your manager tells it to leave | the worker sends Zoom's close request on the stream's signaling connection; when Zoom does not confirm the close, the worker knows no stream for the run, or the worker cannot be reached, the provider stops the stream through Zoom's API, and the run ends once the closure is confirmed |
@@ -162,6 +165,10 @@ The provider writes its warnings through `context.logger` (the `logger` option w
 | Zoom refuses the start, or fails it for a moment, after the worker took the run | the provider takes the run back with the worker's `withdraw`: the worker closes what the run opened and posts nothing of its end, and your manager tries the dispatch again or ends the run as the two rows below say |
 | Zoom will never start it (the person is not the host, an alternative host or an invitee; the account's setting; the app not allowed; the meeting does not support it, is not found or has not started), or the person's connection to Zoom is gone | the dispatch is refused for good: `permission_denied`, with a word from `ZOOM_START_REFUSALS` |
 | Zoom refuses the start with its error 2310 (no active Developer Pack), or the worker has no free slot | the dispatch is refused for good: `no_capacity`, with the word `no_credits` for the first |
+
+The worker sends the stop command of a revoked stream once for a run, whichever of the stream's connection and Zoom's webhook says so first, and whatever the run was doing. A run that is streaming, or one that is ending and has not queued its end (told to leave, or found by a worker that starts again), reports it before its `left` or `crashed`. A run whose end is queued reports it after that end, so the command then reaches your manager for a run that is over. A manager that reads `revoked` deletes what the run took in either order.
+
+The worker holds a run until its stream's closure is confirmed and its reports are delivered. Then it forgets the run and removes the run's state file, which held the run's token and report address, so it can report nothing more of it. One order comes after that: the worker closed the stream itself, or lost it, without reading Zoom's reason 8 on a connection of its own, and Zoom's `meeting.rtms_stopped` with `stop_reason` 8 reaches it once the run is forgotten. For that order the binding of the stream, which the worker keeps for a day after the stream started, names the run from then on, unless your host was told of the revocation already. The worker writes a warning line, `revoked_after_end`, and answers the webhook with the run's id, and the provider calls your `onRevoked({ runId })`, which deletes what the run took. The webhook stays in the inbox until the hook resolves. Any other stop of a run the worker has forgotten is acknowledged and changes nothing.
 
 A report's `reason` is one of the meeting channel's leave reasons (`ZOOM_LEAVE_REASONS`, every `MeetingLeaveReason`) and its `message` one of the five words above (`ZOOM_END_WORDS`). The worker refuses a leave whose reason is not one of them, and the provider refuses a report that carries anything else.
 

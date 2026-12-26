@@ -145,7 +145,10 @@ export function readZoomWebhook(rawBody: string): ZoomWebhook {
 
 /** How a stream's end ends its run. */
 export type StreamEnd =
-  /** Someone other than the app's user stopped it, or Zoom revoked it: everything the run took is deleted. */
+  /**
+   * Someone other than the app's user stopped it, or Zoom revoked it: a participant's stop, which deletes everything the
+   * run took unless the host sent the run to keep it, and a revoked stream ({@link STREAM_REVOKED}) deletes it always.
+   */
   | { kind: 'purge' }
   /** The app's user stopped it, left, or the meeting ended: the run ends and keeps what its owner chose to keep. */
   | { kind: 'left'; reason: 'stopped_by_owner' | 'ended' }
@@ -154,12 +157,24 @@ export type StreamEnd =
   /** The receiver's own close request: the run ends with the reason it was told to leave with. */
   | { kind: 'closed_by_receiver' };
 
+/**
+ * Zoom's stop reason for a stream it revoked: "Stopped when stream is revoked and assets must be deleted immediately"
+ * (https://developers.zoom.us/docs/rtms/data-types/, read on 25 December 2026).
+ */
+export const STREAM_REVOKED = 8;
+
+/**
+ * What the `stop_command` of a revoked stream carries, by which the manager purges the run whatever it does on a
+ * participant's stop. Written as the event's data by a cast, since an AgentOS released before the field does not name it.
+ */
+const REVOKED = { revoked: true } as NormalizedMeetingEvent['data'];
+
 const PURGING_STOPS: ReadonlySet<number> = new Set([
   1, // the host
   4, // the app's user ejected by the host
   5, // the host disabled the app
   7, // the stream cancelled at a participant's request
-  8, // the stream revoked: "assets must be deleted immediately"
+  STREAM_REVOKED,
   9, // the host disabled all apps
   23, // an admin disabled the app
 ]);
@@ -175,15 +190,16 @@ export function endOfStop(stopReason: number): StreamEnd {
 
 /**
  * The run's events a verified webhook stands for: a start is the run's `joining`; a stop that purges is its
- * `stop_command`, so the purge rests on a body Zoom signed. Every other end is the worker's own report, which carries
- * the reason and the seconds.
+ * `stop_command`, so the purge rests on a body Zoom signed, and says so when Zoom revoked the stream. Every other end is
+ * the worker's own report, which carries the reason and the seconds.
  */
 export function eventsOfWebhook(runId: string, webhook: ZoomWebhook): NormalizedMeetingEvent[] {
   if (webhook.kind === 'rtms_started') {
     return [{ eventId: zoomWebhookEventId(runId, webhook.payload.rtms_stream_id, 'started', webhook.at), runId, type: 'joining', at: webhook.at }];
   }
   if (webhook.kind === 'rtms_stopped' && endOfStop(webhook.payload.stop_reason).kind === 'purge') {
-    return [{ eventId: zoomWebhookEventId(runId, webhook.payload.rtms_stream_id, 'stopped', webhook.at), runId, type: 'stop_command', at: webhook.at }];
+    const stop: NormalizedMeetingEvent = { eventId: zoomWebhookEventId(runId, webhook.payload.rtms_stream_id, 'stopped', webhook.at), runId, type: 'stop_command', at: webhook.at };
+    return [webhook.payload.stop_reason === STREAM_REVOKED ? { ...stop, data: REVOKED } : stop];
   }
   return [];
 }

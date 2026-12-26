@@ -6,14 +6,23 @@
  * and `suspendCapture`. A stream Zoom starts that no waiting run matches is closed at once. Its lines name runs, states
  * and codes, never a word, a name or an address of a meeting.
  *
+ * A stream Zoom revokes (its stop reason 8) is said to the host once for a run, in a stop command marked `revoked`,
+ * whichever of the stream's connection and Zoom's webhook tells it and whatever the run was doing: streaming, ending (one
+ * found after a restart included), or ended with reports left to deliver. The worker holds a run until its stream's
+ * closure is confirmed and its reports are delivered. Then it forgets the run and removes its state file, the run's token
+ * and report address with it, so it can report nothing more of it. Where the host was not told of a revocation by then,
+ * the stream's binding names the run from there on: a webhook that says so later is answered with the run's id
+ * (`revokedRun`), by which the provider has the host delete what the run took. Any other stop of a run it has forgotten
+ * is acknowledged as unmatched, and changes nothing.
+ *
  * @module
  */
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ZoomCommand, ZoomStartRun, type ZoomCapacity, type ZoomReportPost, type ZoomRunStatus } from '../protocol.js';
+import { ZoomCommand, ZoomStartRun, type ZoomCapacity, type ZoomReportPost, type ZoomRunStatus, type ZoomWebhookAnswer } from '../protocol.js';
 import { RtmsStream, closeStreamAtOnce, type RtmsStreamOptions, type RtmsStreamReport } from '../rtms/session.js';
-import { ZOOM_SIGNATURE_HEADER, ZOOM_TIMESTAMP_HEADER, endOfStop, headerOf, readZoomWebhook, verifyZoomWebhook, verifyFreshZoomWebhook, zoomDeliveryId, type HeaderBag, type ZoomWebhook } from '../webhook.js';
+import { STREAM_REVOKED, ZOOM_SIGNATURE_HEADER, ZOOM_TIMESTAMP_HEADER, endOfStop, headerOf, readZoomWebhook, verifyZoomWebhook, verifyFreshZoomWebhook, zoomDeliveryId, type HeaderBag, type ZoomWebhook } from '../webhook.js';
 import type { ZoomMediaLogFields, ZoomMediaLogger } from './log.js';
 import type { PublisherLike } from './publisher-like.js';
 import { RUN_ID, RunStateFiles, type StreamRef, type PendingPost, type RunEnd } from './runs.js';
@@ -26,7 +35,7 @@ const CLOSURE_RETRY_MAX_TICKS = 60;
 const RECEIPT_TRIM_EVERY_MS = 60 * 60_000;
 
 /** The id of a stream's binding among the receipts. */
-function streamBinding(ref: StreamRef): string {
+function streamBinding(ref: Pick<StreamRef, 'meetingUuid' | 'streamId'>): string {
   return zoomDeliveryId(`${ref.meetingUuid}:${ref.streamId}`);
 }
 
@@ -88,6 +97,8 @@ interface LiveRun {
   terminalQueued: boolean;
   /** The provider took the run back after its start failed: nothing more of it is posted, its end included. */
   withdrawn: boolean;
+  /** The host was told that Zoom revoked the run's stream: it is told once. */
+  revokedReported: boolean;
   captureMs: number;
   captureAt?: number;
   latestSpeaker?: string;
@@ -227,7 +238,8 @@ export class ZoomMediaWorker {
         endedSeconds: left.endedSeconds, captureMs: left.captureMs ?? 0,
         seq: left.seq ?? 0, pending: left.pending ?? [], chain: Promise.resolve(), timers: [],
         closureConfirmed: left.closureConfirmed ?? false, terminalQueued: left.terminalQueued ?? false,
-        withdrawn: left.withdrawn ?? false, closureFailures: 0, closureWait: 0, reportsPending: false,
+        withdrawn: left.withdrawn ?? false, revokedReported: left.revokedReported ?? false,
+        closureFailures: 0, closureWait: 0, reportsPending: false,
         end: left.end ?? { event: 'crashed', message: 'worker_restarted' },
       };
       this.runs.set(run.start.runId, run);
@@ -304,7 +316,7 @@ export class ZoomMediaWorker {
     this.files.write({ start: run.start, acceptedAt: run.acceptedAt, stream: run.streamRef,
       seq: run.seq, pending: run.pending, ending: run.lifecycle.ended, end: run.end,
       closureConfirmed: run.closureConfirmed, terminalQueued: run.terminalQueued, withdrawn: run.withdrawn,
-      streamStartedAt: run.streamStartedAt, endedSeconds: run.endedSeconds,
+      revokedReported: run.revokedReported, streamStartedAt: run.streamStartedAt, endedSeconds: run.endedSeconds,
       captureMs: run.captureMs + (run.captureAt === undefined ? 0 : Math.max(0, this.now() - run.captureAt)) });
   }
 
@@ -334,7 +346,8 @@ export class ZoomMediaWorker {
     const publisher = this.options.makePublisher({ ...start.livekit, url: this.options.livekitUrl ?? start.livekit.url });
     const run: LiveRun = { start, acceptedAt: this.now(), state: 'waiting', publisher, seq: 0,
       lifecycle: new LifecycleSerial(), pending: [], closureConfirmed: false, terminalQueued: false, withdrawn: false,
-      closureFailures: 0, closureWait: 0, reportsPending: false, captureMs: 0, chain: Promise.resolve(), timers: [] };
+      revokedReported: false, closureFailures: 0, closureWait: 0, reportsPending: false, captureMs: 0,
+      chain: Promise.resolve(), timers: [] };
     // The slot and shared registration exist before any external work yields.
     this.runs.set(start.runId, run);
     const registration = (async () => {
@@ -466,6 +479,17 @@ export class ZoomMediaWorker {
     if (webhook.kind === 'rtms_stopped') {
       const run = this.byStream(webhook.payload.rtms_stream_id);
       if (run === undefined || run.streamRef?.meetingUuid !== webhook.payload.meeting_uuid) {
+        // Zoom revoked the stream of a run that has ended and gone from here with no one told: there is no token left to
+        // report it under, so the answer names the run. No receipt is written, so the delivery is answered the same when
+        // it is handed over again, after an answer that was lost or a deletion of the host's that failed
+        const revokedRun = webhook.payload.stop_reason === STREAM_REVOKED
+          ? this.files.runNamed(streamBinding({ meetingUuid: webhook.payload.meeting_uuid, streamId: webhook.payload.rtms_stream_id }))
+          : undefined;
+        if (revokedRun !== undefined) {
+          this.log('warn', { state: 'revoked_after_end', run: revokedRun });
+          const answer: ZoomWebhookAnswer = { matched: false, revokedRun };
+          return send(response, 200, answer);
+        }
         this.files.acknowledgeDelivery(deliveryId);
         return send(response, 200, { matched: false });
       }
@@ -543,12 +567,18 @@ export class ZoomMediaWorker {
     });
   }
 
-  /** The stream ended on Zoom's side, as the connection or Zoom's webhook told it, whichever was first. */
+  /**
+   * The stream ended on Zoom's side, as the connection or Zoom's webhook told it, whichever was first. A stream Zoom
+   * revoked is said to the host whatever the run was doing: a run already ending, told to leave say, would otherwise end
+   * with what its host keeps on a leave.
+   */
   private async streamEnded(run: LiveRun, stopReason: number | undefined): Promise<void> {
-    if (stopReason !== undefined) {
+    // the second of the two to tell it may come once the run is forgotten: a save then would bring its state file back
+    if (stopReason !== undefined && !run.closureConfirmed) {
       run.closureConfirmed = true;
       this.save(run);
     }
+    if (stopReason === STREAM_REVOKED) this.reportRevoked(run);
     if (run.state === 'ending' || run.state === 'ended') {
       if (run.closureConfirmed) await this.endRun(run, run.end);
       return;
@@ -556,8 +586,10 @@ export class ZoomMediaWorker {
     const end = stopReason === undefined ? ({ kind: 'crashed' } as const) : endOfStop(stopReason);
     switch (end.kind) {
       case 'purge':
-        // the host, a participant's cancellation, a revocation: everything the run took is to be deleted
-        this.report(run, 'stop_command');
+        // the host, a participant's cancellation, a revocation: the run stops, and its host deletes what it took by its own
+        // rule; what a revoked stream carried goes always, which the stop command above said, since the run is forgotten
+        // here before Zoom's webhook of a stop its own connection told first
+        if (stopReason !== STREAM_REVOKED) this.report(run, 'stop_command');
         await this.endRun(run, { event: 'left', reason: 'stopped_by_participant' });
         return;
       case 'left':
@@ -587,15 +619,18 @@ export class ZoomMediaWorker {
     run.endingOperation = run.lifecycle.run(async () => {
       await closingPublisher;
       run.latestSpeaker = undefined;
+      let stopReason: number | undefined;
       if (!run.closureConfirmed) {
         const closed = run.stream !== undefined
           ? await run.stream.close()
           : run.streamRef !== undefined
-            ? await closeStreamAtOnce(this.streamOptions(run.streamRef))
+            ? await closeStreamAtOnce(this.streamOptions(run.streamRef), undefined, (reason) => { stopReason = reason; })
             : false;
         // a confirmation that arrived while this attempt was out stands, whatever the attempt found
         if (closed) run.closureConfirmed = true;
       }
+      // Zoom's reason may come while a close request is out, where the stream raises no end of its own
+      if ((run.stream?.zoomStopReason ?? stopReason) === STREAM_REVOKED) this.reportRevoked(run);
       this.save(run);
       if (!run.closureConfirmed) {
         run.closureFailures += 1;
@@ -646,6 +681,17 @@ export class ZoomMediaWorker {
     this.save(run);
   }
 
+  /**
+   * Tells the host that Zoom revoked the run's stream (its stop reason 8): a stop command marked `revoked`, on which the
+   * host deletes what the run took whatever it keeps on a stop. Said once for a run, whichever of the stream's connection
+   * and Zoom's webhook tells it and however often; the run's state file keeps that it was said.
+   */
+  private reportRevoked(run: LiveRun): void {
+    if (run.revokedReported) return;
+    run.revokedReported = true;
+    this.report(run, 'stop_command', { revoked: true });
+  }
+
   private report(run: LiveRun, event: ZoomReportPost['event'], data?: ZoomReportPost['data']): void {
     if (run.withdrawn) return;
     run.seq += 1;
@@ -677,6 +723,9 @@ export class ZoomMediaWorker {
         this.log('info', { state: 'reports_delivered', run: run.start.runId });
       }
       if (run.closureConfirmed && run.terminalQueued) {
+        // Zoom may say only after this that it revoked the stream: its binding keeps which run it was, unless the host was
+        // told already or the provider took the run back, which may be on another attempt by then
+        if (run.streamRef !== undefined && !run.revokedReported && !run.withdrawn) this.files.nameRun(streamBinding(run.streamRef), run.start.runId);
         this.files.remove(run.start.runId);
         this.runs.delete(run.start.runId);
       }

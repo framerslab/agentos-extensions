@@ -222,6 +222,14 @@ export class RtmsStream extends EventEmitter<RtmsStreamEvents> {
     return (this.options.clock ?? Date.now)();
   }
 
+  /**
+   * Zoom's reason for the stream's end, once Zoom gave one: the reason `ended` carries, and the one place to read a
+   * reason that came while a close request was out, where no `ended` follows.
+   */
+  get zoomStopReason(): number | undefined {
+    return this.stopReason;
+  }
+
   /** True while a signaling connection is open and Zoom accepted its handshake. */
   get signalingOpen(): boolean {
     return this.signalingReady && this.signaling?.readyState === WebSocket.OPEN;
@@ -389,7 +397,8 @@ export class RtmsStream extends EventEmitter<RtmsStreamEvents> {
         return;
       case 'session_state':
         if (message.state === SESSION_STATE.STOPPED) {
-          this.stopReason = message.reason;
+          // the stream's own end may be read in the same turn, just before this: its reason stands, a revocation above all
+          this.stopReason ??= message.reason;
           this.closureConfirmed = true;
           if (this.state === 'closing') this.closeWaiter?.(true);
           else this.end();
@@ -651,10 +660,11 @@ export class RtmsStream extends EventEmitter<RtmsStreamEvents> {
 }
 
 /**
- * Closes a stream nobody here asked for: a signaling connection, its handshake, the close request, and nothing else.
- * True when Zoom confirmed.
+ * Closes a stream nobody here holds a connection to, one no run asked for or one of a run found after a restart: a
+ * signaling connection, its handshake, the close request, and nothing else. True when Zoom confirmed, by its answer or by
+ * its word that the stream is over. `onStopReason` is told the reason Zoom gives with that word.
  */
-export function closeStreamAtOnce(options: RtmsStreamOptions, waitMs = 5_000): Promise<boolean> {
+export function closeStreamAtOnce(options: RtmsStreamOptions, waitMs = 5_000, onStopReason?: (reason: number) => void): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     let url: string;
     try {
@@ -687,6 +697,10 @@ export function closeStreamAtOnce(options: RtmsStreamOptions, waitMs = 5_000): P
         else socket.send(JSON.stringify(streamCloseRequest(options.streamId)));
       } else if (message.kind === 'close_response') {
         finish(message.statusCode === 0);
+      } else if (message.kind === 'stream_state' && message.state === STREAM_STATE.TERMINATED) {
+        // Zoom ended the stream itself: nothing is left to close, and this message alone carries the stream's stop reason
+        if (message.reason !== undefined) onStopReason?.(message.reason);
+        finish(true);
       } else if (message.kind === 'keep_alive') {
         socket.send(JSON.stringify(keepAliveResponse(message.timestamp)));
       }
