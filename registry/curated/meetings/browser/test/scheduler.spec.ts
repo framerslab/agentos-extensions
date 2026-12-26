@@ -171,6 +171,44 @@ describe('Scheduler', () => {
     ws.close();
   });
 
+  it("posts a participant's stop until the product takes it, the bot's leaving on it behind it, and lets go of any other report after three posts", async () => {
+    await post('/runs', job('r1'));
+    const bot = new TestBot(scheduler.wsUrl, TOKEN);
+    await bot.job();
+    // the product is away for seven posts, as while its web server is replaced
+    product.answers.push(...Array.from({ length: 7 }, () => 503));
+    bot.report(1, 'participant_left', { participantCount: 1 });
+    bot.report(2, 'stop_command', { sender: 'Sam' });
+    bot.report(3, 'left', { reason: 'stopped_by_participant', seconds: 30 });
+    await until(() => product.received.length === 9, 'the stop and the leaving taken', 20_000);
+    expect(product.received.map(({ body, status }) => [body.event, status])).toEqual([
+      ...Array.from({ length: 3 }, () => ['participant_left', 503]),
+      ...Array.from({ length: 4 }, () => ['stop_command', 503]),
+      ['stop_command', 204],
+      ['left', 204],
+    ]);
+  }, 30_000);
+
+  it("lets go of a participant's stop an hour after it came, and of the leaving behind it in the same hour", async () => {
+    let clock = 1_000_000_000_000;
+    const lines: string[] = [];
+    const keep = (line: string): void => void lines.push(line);
+    await withScheduler({ now: () => clock, logger: { info: () => undefined, warn: keep, error: keep } });
+    await post('/runs', job('r1'));
+    const bot = new TestBot(scheduler.wsUrl, TOKEN);
+    await bot.job();
+    product.answers.push(...Array.from({ length: 9 }, () => 503));
+    bot.report(1, 'stop_command', { sender: 'Sam' });
+    bot.report(2, 'left', { reason: 'stopped_by_participant', seconds: 30 });
+    // the stop's first post has failed, within the hour, and its second waits, with the leaving behind it
+    await until(() => lines.includes('a report post failed'), 'the first post to fail');
+    clock += 3_600_000;
+    await until(() => lines.filter((line) => line === 'a report was not delivered').length === 2, 'the two reports let go of');
+    const posted = product.received.map(({ body }) => body.event);
+    expect(posted.filter((event) => event === 'stop_command')).toHaveLength(2);
+    expect(posted.filter((event) => event === 'left')).toHaveLength(1);
+  }, 20_000);
+
   it('refuses a channel with an unknown token, and a second channel for one run', async () => {
     await post('/runs', job('r1'));
     expect(await openRefused(`${scheduler.wsUrl}/channel`, 'not-a-run-token-at-all')).toContain('401');
