@@ -3,7 +3,8 @@
  * the run's stream at Zoom and tell the run's host: the run as it was accepted, and the stream once Zoom named it. A
  * file holds the run's own tokens, so the folder is private. Closure must be confirmed and every queued report
  * acknowledged before the file is removed; receipt tombstones retain only digests, opaque generations, the id of a run
- * the worker has forgotten and the time each was written, and are dropped a day after that.
+ * the worker has forgotten, whether its host was told of a revocation, and the time each was written, and are dropped a
+ * day after that.
  *
  * @module
  */
@@ -36,7 +37,7 @@ export interface PersistedRun {
   terminalQueued?: boolean;
   /** The provider took the run back after its start failed: nothing more of it is posted, its end included. */
   withdrawn?: boolean;
-  /** The host was told that Zoom revoked the run's stream: a worker that starts again does not say it a second time. */
+  /** The run's reports said that Zoom revoked its stream: a worker that starts again does not say it a second time. */
   revokedReported?: boolean;
   streamStartedAt?: number;
   endedSeconds?: number;
@@ -50,7 +51,8 @@ export const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * How long a receipt is kept after it was written: a day. A delivery's receipt guards against the provider handing over
  * again a delivery it has not acknowledged, and Zoom's own retries of a delivery end within ninety minutes; a stream's
  * binding guards a newer run against a replayed start, which no waiting run takes once it is older than the run's
- * request. A day is far past both, and a binding is kept, however old, while a run here holds its stream.
+ * request. A day is far past both, and a binding is kept, however old, while a run here holds its stream. It is written
+ * anew as that run is forgotten, so that Zoom's word of a revocation finds which run it was, however long the run lasted.
  */
 export const RECEIPT_KEEP_MS = 24 * 60 * 60_000;
 
@@ -62,15 +64,15 @@ export interface RunStateFilesOptions {
   onQuarantined?: (file: string) => void;
 }
 
-/** A receipt file's contents: a delivery's id, or a stream binding's id with its generation and the run it names once that run is forgotten, and when it was written. */
-interface ReceiptFile { id: string; generation?: string; run?: string; at?: number }
+/** A receipt file's contents: a delivery's id, or a stream binding's id with its generation and, once its run is forgotten, that run's id and whether its host was told of a revocation; and when it was written. */
+interface ReceiptFile { id: string; generation?: string; run?: string; told?: boolean; at?: number }
 
 /** Whether a receipt file's contents are a receipt. */
 function isReceipt(value: unknown): value is ReceiptFile {
   if (typeof value !== 'object' || value === null) return false;
-  const { id, generation, run, at } = value as Record<string, unknown>;
+  const { id, generation, run, told, at } = value as Record<string, unknown>;
   return typeof id === 'string' && (generation === undefined || typeof generation === 'string')
-    && (run === undefined || typeof run === 'string')
+    && (run === undefined || typeof run === 'string') && (told === undefined || typeof told === 'boolean')
     && (at === undefined || (typeof at === 'number' && Number.isFinite(at)));
 }
 
@@ -78,8 +80,8 @@ function isReceipt(value: unknown): value is ReceiptFile {
 export class RunStateFiles {
   /** Delivery receipts by id: when each was written, and its file. */
   private readonly receipts = new Map<string, { at: number; file: string }>();
-  /** Stream bindings by id: the generation each holds, the run it names once that run is forgotten, when it was written, and its file. */
-  private readonly bindings = new Map<string, { generation: string; run?: string; at: number; file: string }>();
+  /** Stream bindings by id: the generation each holds, the run it names once that run is forgotten and whether its host was told of a revocation, when it was written, and its file. */
+  private readonly bindings = new Map<string, { generation: string; run?: string; told?: boolean; at: number; file: string }>();
   private readonly clock: () => number;
   constructor(private readonly dir: string | undefined, private readonly options: RunStateFilesOptions = {}) {
     this.clock = options.clock ?? Date.now;
@@ -96,7 +98,7 @@ export class RunStateFiles {
   /** Reads one receipt file. One it cannot read is set aside under its name with `.corrupt` added, so the worker still starts. */
   private readReceipt(folder: string, name: string): void {
     const path = join(folder, name);
-    let receipt: { id: string; generation?: string; run?: string; at: number };
+    let receipt: ReceiptFile & { at: number };
     try {
       const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
       if (!isReceipt(value)) throw new Error('not a receipt');
@@ -114,7 +116,7 @@ export class RunStateFiles {
       return;
     }
     if (receipt.generation === undefined) this.receipts.set(receipt.id, { at: receipt.at, file: name });
-    else this.bindings.set(receipt.id, { generation: receipt.generation, run: receipt.run, at: receipt.at, file: name });
+    else this.bindings.set(receipt.id, { generation: receipt.generation, run: receipt.run, told: receipt.told, at: receipt.at, file: name });
   }
 
   /** Whether a delivery with this id was acted on, as its receipt says. */
@@ -138,16 +140,22 @@ export class RunStateFiles {
   }
   /**
    * Writes on a stream's binding the run it was bound to, as the worker forgets that run: the run's state file goes, its
-   * token and report address with it, and the binding alone then says which run the stream was.
+   * token and report address with it, and the binding alone then says which run the stream was. The binding's day counts
+   * from here, since Zoom may say only now that it revoked the stream, of a run that lasted longer than a day too.
+   *
+   * @param told - Whether the run's reports said that Zoom revoked the stream.
    */
-  nameRun(id: string, runId: string): void {
+  nameRun(id: string, runId: string, told = false): void {
     const held = this.bindings.get(id);
-    if (held === undefined || held.run === runId) return;
-    if (this.dir !== undefined) writeDurableJson(join(this.dir, 'receipts', held.file), { id, generation: held.generation, run: runId, at: held.at });
-    this.bindings.set(id, { ...held, run: runId });
+    if (held === undefined || (held.run === runId && held.told === told)) return;
+    const named = { generation: held.generation, run: runId, told, at: this.clock() };
+    if (this.dir !== undefined) writeDurableJson(join(this.dir, 'receipts', held.file), { id, ...named });
+    this.bindings.set(id, { ...named, file: held.file });
   }
   /** The run a stream's binding names, which {@link nameRun} wrote on it. */
   runNamed(id: string): string | undefined { return this.bindings.get(id)?.run; }
+  /** Whether the reports of the run a stream's binding names had said that Zoom revoked the stream. */
+  hostTold(id: string): boolean { return this.bindings.get(id)?.told === true; }
 
   /**
    * Drops the receipts written more than {@link RECEIPT_KEEP_MS} before `now`, but the bindings `held` names, and
