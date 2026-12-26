@@ -287,18 +287,18 @@ export class ZoomMediaWorker {
     const match = /^\/runs\/([^/]{1,64})(\/command)?$/.exec(path);
     if (match !== null) {
       const runId = decodeURIComponent(match[1]);
+      const run = this.runs.get(runId);
       if (request.method === 'DELETE' && match[2] === undefined) {
-        const run = this.runs.get(runId);
         if (run !== undefined && !await this.endRun(run, undefined)) return send(response, 409, { error: 'closure pending' });
         response.writeHead(204);
         response.end();
         return;
       }
       if (request.method === 'POST' && match[2] !== undefined) {
-        const body = await readBody(request);
-        // looked up once the body is read: a run forgotten meanwhile takes no command, which would write its state file again
-        const run = this.runs.get(runId);
         if (run === undefined) return send(response, 404, { error: 'no such run' });
+        const body = await readBody(request);
+        // a run forgotten while the body was read takes no command, which would write its state file again
+        if (this.runs.get(runId) !== run) return send(response, 404, { error: 'no such run' });
         return this.command(response, run, body);
       }
     }
