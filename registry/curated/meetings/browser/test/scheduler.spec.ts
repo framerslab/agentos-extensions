@@ -192,14 +192,15 @@ describe('Scheduler', () => {
   it("lets go of a participant's stop an hour after its first post", async () => {
     let clock = 1_000_000_000_000;
     const lines: string[] = [];
-    await withScheduler({ now: () => clock, logger: { info: () => undefined, warn: () => undefined, error: (line: string) => void lines.push(line) } });
+    const keep = (line: string): void => void lines.push(line);
+    await withScheduler({ now: () => clock, logger: { info: () => undefined, warn: keep, error: keep } });
     await post('/runs', job('r1'));
     const bot = new TestBot(scheduler.wsUrl, TOKEN);
     await bot.job();
     product.answers.push(...Array.from({ length: 5 }, () => 503));
     bot.report(1, 'left', { reason: 'stopped_by_participant', seconds: 30 });
-    await product.waitFor(1);
-    expect(lines).toEqual([]);
+    // the first post has failed, within the hour, and the second waits
+    await until(() => lines.includes('a report post failed'), 'the first post to fail');
     clock += 3_600_000;
     await until(() => lines.includes('a report was not delivered'), 'the report let go of');
     expect(product.received.filter(({ body }) => body.event === 'left')).toHaveLength(2);
