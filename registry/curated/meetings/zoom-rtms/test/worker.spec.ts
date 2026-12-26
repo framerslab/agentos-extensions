@@ -574,9 +574,12 @@ describe('ZoomMediaWorker', () => {
     expect(lines.filter((candidate) => candidate.state === 'revoked_after_end')).toHaveLength(3);
   }, 20_000);
 
-  // the host's route may refuse the stop, and a manager that does not read `revoked`, or drops a stop of a run that is over,
-  // takes it and deletes nothing: the worker hears of neither, so the run is named whatever the host answered
-  it.each([200, 401])('names the run in that answer also when the host was told already and answered %i, and says that it was told', async (status) => {
+  // a manager that does not read `revoked`, or drops a stop of a run that is over, takes the stop and deletes nothing, and
+  // the host's route may refuse it: the run is named whatever the host answered, and a refusal told it nothing
+  it.each<[number, { told?: true }, string[]]>([
+    [200, { told: true }, []],
+    [401, {}, ['run-1']],
+  ])('names the run in that answer also when the host was told already and answered %i', async (status, told, late) => {
     const folder = mkdtempSync(join(tmpdir(), 'rtms-told-')); folders.push(folder);
     const lines: Array<Record<string, unknown>> = [];
     await worker.stop(); worker = make({ stateDir: folder, logger: logInto(lines) }); await worker.start();
@@ -585,8 +588,8 @@ describe('ZoomMediaWorker', () => {
     fake.terminate(8); // the connection tells it, the host answers the report, and the worker forgets the run
     await until(() => !existsSync(join(folder, 'run-1.json')));
     expect(product.posts.filter((post) => post.body.event === 'stop_command').map((post) => post.status)).toEqual([status]);
-    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false, revokedRun: 'run-1', told: true });
-    expect(lines.map((line) => line.state)).not.toContain('revoked_after_end');
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false, revokedRun: 'run-1', ...told });
+    expect(lines.filter((line) => line.state === 'revoked_after_end').map((line) => line.run)).toEqual(late);
   });
 
   // the provider proved the closure, so the worker left its own connection to Zoom open as it ended the run

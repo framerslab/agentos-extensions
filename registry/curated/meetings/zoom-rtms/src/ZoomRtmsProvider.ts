@@ -78,8 +78,8 @@ export interface ZoomRtmsProviderOptions {
    * what it took, and drops a stop of a run that is over. A run the worker holds has half a minute first, in which its
    * reports reach the manager. It resolves only once the run is deleted. One that rejects, or has not ended after five
    * minutes, is asked again after a pause of its own, also after a restart of this process or of the worker, and no other
-   * webhook waits for it. Without it, a warning line names a run whose reports had not told the manager, and what the run
-   * took stays.
+   * webhook waits for it. Without it, a warning line names a run of which the host had taken no report that said so, and
+   * what the run took stays.
    */
   onRevoked?: (input: { runId: string }) => Promise<void>;
   /**
@@ -458,8 +458,8 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
   /**
    * Keeps the deletion of a run whose stream Zoom revoked as an entry of its own in the inbox, with the run's id, in the
    * place of the webhook that asked for it: the worker, which named the run, drops what it knows of it in time, and may
-   * start without its state folder. Without the host's hook nothing is kept: a line says that what the run took stays, for
-   * a run whose reports told no one, and a run the worker holds, or one that told the host, is the manager's to delete.
+   * start without its state folder. Without the host's hook nothing is kept: a line says that what the run took stays,
+   * unless the run's reports tell the host, as those of a run the worker holds do, or the host had taken the one that did.
    */
   private async oweDeletion(entry: InboxEntry<ZoomInboxValue>, runId: string, answer: Pick<ZoomWebhookAnswer, 'matched' | 'told'>): Promise<void> {
     if (this.options.onRevoked === undefined) {

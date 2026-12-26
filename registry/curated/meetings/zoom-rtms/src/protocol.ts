@@ -107,7 +107,7 @@ export type ZoomCapacity = z.infer<typeof ZoomCapacity>;
  * concerns a run the worker holds, or was acted on before. `revokedRun` comes with the stop of a stream Zoom revoked: the
  * id of the run it was, by which the provider has the host delete what the run took. With `matched` the worker holds that
  * run, whose own reports go to the host first. Without it the run has ended and gone from the worker, and `told` is true
- * when its reports had said that the stream was revoked, whatever the host answered them.
+ * when the host had taken the run's report that said so, which is no word that it deleted anything.
  */
 export const ZoomWebhookAnswer = z.object({ matched: z.boolean(), revokedRun: z.string().min(1).max(64).optional(), told: z.boolean().optional() });
 /** An answer to an event handed over, as {@link ZoomWebhookAnswer} parses it. */

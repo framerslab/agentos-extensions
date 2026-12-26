@@ -20,8 +20,8 @@ export interface StreamRef {
   serverUrls: string;
 }
 
-/** A report the worker could not deliver yet, kept with its headers for the retry. */
-export interface PendingPost { body: string; headers: Record<string, string>; }
+/** A report the worker could not deliver yet, kept with its headers for the retry; `revocation` marks the one that says Zoom revoked the run's stream. */
+export interface PendingPost { body: string; headers: Record<string, string>; revocation?: true; }
 /** How a run ended: left with a reason, or crashed with a message. */
 export type RunEnd = { event: 'left'; reason: ZoomLeaveReason; message?: ZoomEndWord } | { event: 'crashed'; message: ZoomEndWord };
 /** What a run's state file holds: the start as it was accepted and when, the stream once Zoom named it, the report sequence, the posts still pending, and the end once it is known. */
@@ -37,8 +37,10 @@ export interface PersistedRun {
   terminalQueued?: boolean;
   /** The provider took the run back after its start failed: nothing more of it is posted, its end included. */
   withdrawn?: boolean;
-  /** The run's reports said that Zoom revoked its stream: a worker that starts again does not say it a second time. */
+  /** The host was told that Zoom revoked the run's stream: a worker that starts again does not say it a second time. */
   revokedReported?: boolean;
+  /** The host took the report that says so, rather than refuse it. */
+  revokedTaken?: boolean;
   streamStartedAt?: number;
   endedSeconds?: number;
   captureMs?: number;
@@ -143,7 +145,7 @@ export class RunStateFiles {
    * token and report address with it, and the binding alone then says which run the stream was. The binding's day counts
    * from here, since Zoom may say only now that it revoked the stream, of a run that lasted longer than a day too.
    *
-   * @param told - Whether the run's reports said that Zoom revoked the stream.
+   * @param told - Whether the host had taken a report of the run that said Zoom revoked the stream.
    */
   nameRun(id: string, runId: string, told = false): void {
     const held = this.bindings.get(id);
@@ -154,7 +156,7 @@ export class RunStateFiles {
   }
   /** The run a stream's binding names, which {@link nameRun} wrote on it. */
   runNamed(id: string): string | undefined { return this.bindings.get(id)?.run; }
-  /** Whether the reports of the run a stream's binding names had said that Zoom revoked the stream. */
+  /** Whether the host had taken a report, of the run a stream's binding names, that said Zoom revoked the stream. */
   hostTold(id: string): boolean { return this.bindings.get(id)?.told === true; }
 
   /**
