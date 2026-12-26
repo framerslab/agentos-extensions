@@ -698,8 +698,9 @@ export class Scheduler {
   /** Reports of one run go to the product one at a time, in the order they came, so a `done` never overtakes the `left` before it. */
   private enqueue(run: LeasedRun, report: ReportMessage): Promise<void> {
     const runId = run.job.runId;
+    const since = this.now();
     const next = (this.forwarding.get(runId) ?? Promise.resolve())
-      .then(() => this.forward(run, report))
+      .then(() => this.forward(run, report, since))
       .catch((err: unknown) => this.log.error('a report was not forwarded', { runId, seq: report.seq, event: report.event, error: describe(err) }));
     this.forwarding.set(runId, next);
     void next.then(() => {
@@ -710,14 +711,13 @@ export class Scheduler {
 
   /**
    * Reports go to the product with the run's own token; a failed post is tried three times in all, a participant's stop
-   * ({@link tellsStop}) for an hour, then logged by run id, sequence and event (never content). A refusal (a 4xx but 429)
-   * is not tried again.
+   * ({@link tellsStop}) until an hour after it came (`since`), its wait behind an earlier report counted in, then logged
+   * by run id, sequence and event (never content). A refusal (a 4xx but 429) is not tried again.
    */
-  private async forward(run: LeasedRun, report: ReportMessage): Promise<void> {
+  private async forward(run: LeasedRun, report: ReportMessage, since: number): Promise<void> {
     const runId = run.job.runId;
     const post: ReportPost = { ...report, runId, workerId: this.options.workerId };
     const lasting = tellsStop(report);
-    const since = this.now();
     for (let attempt = 1, last = false; !last; attempt++) {
       if (this.stopped) return;
       try {
