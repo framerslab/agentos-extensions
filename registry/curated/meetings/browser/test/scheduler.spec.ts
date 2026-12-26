@@ -171,6 +171,40 @@ describe('Scheduler', () => {
     ws.close();
   });
 
+  it("posts a participant's stop until the product takes it, the bot's leaving on it behind it, and lets go of any other report after three posts", async () => {
+    await post('/runs', job('r1'));
+    const bot = new TestBot(scheduler.wsUrl, TOKEN);
+    await bot.job();
+    // the product is away for seven posts, as while its web server is replaced
+    product.answers.push(...Array.from({ length: 7 }, () => 503));
+    bot.report(1, 'participant_left', { participantCount: 1 });
+    bot.report(2, 'stop_command', { sender: 'Sam' });
+    bot.report(3, 'left', { reason: 'stopped_by_participant', seconds: 30 });
+    await until(() => product.received.length === 9, 'the stop and the leaving taken', 20_000);
+    expect(product.received.map(({ body, status }) => [body.event, status])).toEqual([
+      ...Array.from({ length: 3 }, () => ['participant_left', 503]),
+      ...Array.from({ length: 4 }, () => ['stop_command', 503]),
+      ['stop_command', 204],
+      ['left', 204],
+    ]);
+  }, 30_000);
+
+  it("lets go of a participant's stop an hour after its first post", async () => {
+    let clock = 1_000_000_000_000;
+    const lines: string[] = [];
+    await withScheduler({ now: () => clock, logger: { info: () => undefined, warn: () => undefined, error: (line: string) => void lines.push(line) } });
+    await post('/runs', job('r1'));
+    const bot = new TestBot(scheduler.wsUrl, TOKEN);
+    await bot.job();
+    product.answers.push(...Array.from({ length: 5 }, () => 503));
+    bot.report(1, 'left', { reason: 'stopped_by_participant', seconds: 30 });
+    await product.waitFor(1);
+    expect(lines).toEqual([]);
+    clock += 3_600_000;
+    await until(() => lines.includes('a report was not delivered'), 'the report let go of');
+    expect(product.received.filter(({ body }) => body.event === 'left')).toHaveLength(2);
+  }, 20_000);
+
   it('refuses a channel with an unknown token, and a second channel for one run', async () => {
     await post('/runs', job('r1'));
     expect(await openRefused(`${scheduler.wsUrl}/channel`, 'not-a-run-token-at-all')).toContain('401');
