@@ -405,26 +405,30 @@ describe('ZoomRtmsProvider', () => {
         vi.useRealTimers();
       }
     });
-    describe('a stream Zoom revoked whose run the media worker has forgotten', () => {
-      /** A provider whose worker names run r1 in its answer to the revoked stop, with these webhooks in its inbox. */
+    describe('a stream Zoom revoked, whose run the media worker names', () => {
+      /**
+       * A provider whose worker names run r1 in its answer to the revoked stop, or gives it the answer a test sets, with these
+       * webhooks in its inbox. `another` makes the provider that starts next on the same inbox.
+       */
       async function late(over: Partial<ZoomRtmsProviderOptions>, bodies: string[]) {
         const h = await setup();
         h.provider.close();
         const handed: string[] = [];
         const warned: string[] = [];
+        const worker = { answer: (): Response => json(200, { matched: false, revokedRun: 'r1' }) };
         const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
           if (String(url) !== 'https://worker.test/zoom/webhook') return h.impl(url, init);
           handed.push(String(init?.body));
-          return json(200, init?.body === stopped(8) ? { matched: false, revokedRun: 'r1' } : { matched: true });
+          return init?.body === stopped(8) ? worker.answer() : json(200, { matched: true });
         }) as typeof fetch;
         const inbox = new MemoryDurableInbox<ZoomInboxValue>();
         for (const rawBody of bodies) await inbox.accept({ id: zoomDeliveryId(rawBody), acceptedAt: 1_739_923_528_000, value: { headers: signed(rawBody), rawBody } });
-        const provider = new ZoomRtmsProvider({
+        const another = (): ZoomRtmsProvider => new ZoomRtmsProvider({
           clientId: 'client-id-1', webhookSecret: SECRET, workerUrl: 'https://worker.test', workerToken: 'client-credential', workerId: 'w1',
           tokens: h.tokens, inbox, fetchImpl, clock: () => 1_739_923_528_000, logger: { warn: (message) => { warned.push(message); } }, ...over,
         });
         const waiting = async (): Promise<string[]> => (await inbox.pending()).map((entry) => entry.value.rawBody);
-        return { provider, handed, warned, waiting };
+        return { provider: another(), another, worker, handed, warned, waiting };
       }
 
       it('has the host delete what the run took and asks again until it has, while no other webhook waits for that', async () => {
@@ -470,6 +474,130 @@ describe('ZoomRtmsProvider', () => {
         expect(h.warned).toEqual(['[ZoomRtmsProvider] Zoom revoked the stream of run r1 and the media worker holds the run no more: with no onRevoked, what the run took is not deleted']);
         expect(h.handed).toEqual([stopped(8), STARTED]);
         expect(await h.waiting()).toEqual([]);
+        h.provider.close();
+      });
+
+      it('writes no such line for a run whose reports tell the host, or told it', async () => {
+        for (const answer of [{ matched: true, revokedRun: 'r1' }, { matched: false, revokedRun: 'r1', told: true }]) {
+          const h = await late({}, [stopped(8)]);
+          h.worker.answer = () => json(200, answer);
+          await h.provider.drainInbox();
+          expect({ answer, warned: h.warned, waiting: await h.waiting() }).toEqual({ answer, warned: [], waiting: [] });
+          h.provider.close();
+        }
+      });
+
+      // the worker drops a stream's binding a day after it forgot the run, and one that starts without its folder has none
+      it('asks again for a deletion the host refused without the worker, which may know the run no more, and so does the provider that starts next', async () => {
+        vi.useFakeTimers();
+        try {
+          const asked: string[] = [];
+          let down = true;
+          const h = await late({
+            onRevoked: async ({ runId }) => {
+              asked.push(runId);
+              if (down) throw new Error('the session store is down');
+            },
+          }, [stopped(8)]);
+          await h.provider.drainInbox();
+          expect(asked).toEqual(['r1']);
+          h.worker.answer = () => json(200, { matched: false });
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(asked).toEqual(['r1', 'r1']);
+          h.provider.close();
+          down = false;
+          const next = h.another();
+          await next.drainInbox();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(asked).toEqual(['r1', 'r1', 'r1']);
+          expect(await h.waiting()).toEqual([]);
+          next.close();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('has the host delete half a minute after the worker says that it holds the run, so that the reports of the run go first', async () => {
+        vi.useFakeTimers();
+        try {
+          const asked: string[] = [];
+          const h = await late({ onRevoked: async ({ runId }) => { asked.push(runId); } }, [stopped(8), STARTED]);
+          h.worker.answer = () => json(200, { matched: true, revokedRun: 'r1' });
+          await h.provider.drainInbox();
+          expect(h.handed).toEqual([stopped(8), STARTED]);
+          await vi.advanceTimersByTimeAsync(29_000);
+          expect(asked).toEqual([]);
+          expect(await h.waiting()).toEqual([stopped(8)]);
+          // another provider on the same inbox keeps to that time
+          const next = h.another();
+          await next.drainInbox();
+          expect(asked).toEqual([]);
+          next.close();
+          await vi.advanceTimersByTimeAsync(2_000);
+          expect(asked).toEqual(['r1']);
+          expect(await h.waiting()).toEqual([]);
+          h.provider.close();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('takes every other webhook while the host is at work on a deletion, however long that takes, and asks for it once meanwhile', async () => {
+        vi.useFakeTimers();
+        try {
+          let asked = 0;
+          let finish!: () => void;
+          const h = await late({ onRevoked: () => { asked += 1; return new Promise<void>((resolve) => { finish = resolve; }); } }, [stopped(8), STARTED]);
+          void h.provider.drainInbox();
+          await vi.advanceTimersByTimeAsync(0);
+          // a run waits two minutes for its stream's start, which came behind the stop
+          expect(h.handed).toEqual([stopped(8), STARTED]);
+          expect((await h.provider.handleWebhook({ headers: signed(stopped(6)), rawBody: stopped(6) })).status).toBe(200);
+          await vi.advanceTimersByTimeAsync(120_000);
+          expect(h.handed).toEqual([stopped(8), STARTED, stopped(6)]);
+          expect(asked).toBe(1);
+          expect(await h.waiting()).toEqual([stopped(8)]);
+          finish();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(await h.waiting()).toEqual([]);
+          expect(h.warned).toEqual([]);
+          h.provider.close();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('asks again, with a line, for a deletion that has not ended after five minutes', async () => {
+        vi.useFakeTimers();
+        try {
+          let asked = 0;
+          // the first call never settles, as one whose connection hangs
+          const h = await late({ onRevoked: () => { asked += 1; return asked === 1 ? new Promise<void>(() => undefined) : Promise.resolve(); } }, [stopped(8)]);
+          void h.provider.drainInbox();
+          await vi.advanceTimersByTimeAsync(299_000);
+          expect({ asked, warned: h.warned }).toEqual({ asked: 1, warned: [] });
+          await vi.advanceTimersByTimeAsync(3_000);
+          expect(asked).toBe(2);
+          expect(h.warned).toEqual(['[ZoomRtmsProvider] the deletion of run r1, whose stream Zoom revoked, has not ended in 300000 ms; next attempt in 1000 ms']);
+          expect(await h.waiting()).toEqual([]);
+          h.provider.close();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('hands the webhook over again when the answer that may name the run could not be read', async () => {
+        const asked: string[] = [];
+        const h = await late({ onRevoked: async ({ runId }) => { asked.push(runId); } }, [stopped(8)]);
+        const named = h.worker.answer;
+        // the status came, and the connection was cut before the body
+        h.worker.answer = () => new Response(new ReadableStream({ start: (controller) => { controller.error(new Error('socket hang up')); } }), { status: 200 });
+        await expect(h.provider.drainInbox()).rejects.toThrow('could not be read');
+        expect(await h.waiting()).toEqual([stopped(8)]);
+        h.worker.answer = named;
+        await h.provider.drainInbox();
+        expect(asked).toEqual(['r1']);
+        await vi.waitFor(async () => expect(await h.waiting()).toEqual([]));
         h.provider.close();
       });
     });

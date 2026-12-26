@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import { createServer, request as httpRequest, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -204,6 +204,14 @@ describe('ZoomMediaWorker', () => {
     for (;;) {
       const held = await (await call('GET', '/runs')).json() as Array<{ runId: string; supplierUsage?: { final?: boolean } }>;
       if (held.some((run) => run.runId === runId && run.supplierUsage?.final === true)) return;
+      if (Date.now() - started > 15_000) throw new Error('timed out waiting');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  /** Resolves once the worker holds no run. */
+  async function released(): Promise<void> {
+    const started = Date.now();
+    while (((await (await call('GET', '/runs')).json()) as unknown[]).length > 0) {
       if (Date.now() - started > 15_000) throw new Error('timed out waiting');
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
@@ -451,7 +459,7 @@ describe('ZoomMediaWorker', () => {
 
   it("forwards Zoom's signed stop before its own reports when the webhook is the first to tell it", async () => {
     await streaming();
-    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true, revokedRun: 'run-1' });
     await until(() => product.events().includes('done'));
     const events = product.events();
     expect(events.slice(events.indexOf('zoom:meeting.rtms_stopped'))).toEqual(['zoom:meeting.rtms_stopped', 'stop_command', 'usage', 'left', 'done']);
@@ -461,7 +469,7 @@ describe('ZoomMediaWorker', () => {
   it.each(["the stream's connection", "Zoom's webhook"] as const)('says that Zoom revoked the stream when %s tells it while the run is already ending', async (source) => {
     await streaming();
     const { release, leaving } = await heldWhileLeaving();
-    if (source === "Zoom's webhook") expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    if (source === "Zoom's webhook") expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true, revokedRun: 'run-1' });
     else fake.terminate(8);
     await closureConfirmed();
     release();
@@ -502,10 +510,27 @@ describe('ZoomMediaWorker', () => {
     product.answer = (body) => (body.event === 'done' ? 503 : undefined);
     fake.terminate(8);
     await until(() => product.posts.some((post) => post.body.event === 'done'));
-    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true, revokedRun: 'run-1' });
     product.answer = undefined;
     await until(() => product.events().includes('zoom:meeting.rtms_stopped'));
     expect(stopsTaken()).toEqual([{ revoked: true }]);
+  });
+
+  it("names the run in its answer as often as it is handed Zoom's word of a revocation, held or forgotten, and forwards that word once", async () => {
+    await streaming();
+    // the host does not take the run's last report yet: the run's end is queued before Zoom's webhook comes
+    product.answer = (body) => (body.event === 'done' ? 503 : undefined);
+    await call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_owner' });
+    await until(() => product.posts.some((post) => post.body.event === 'done'));
+    const told = async (): Promise<unknown> => (await fromZoom(stoppedBody(8))).json();
+    // an answer may be lost on its way to the provider, which then hands the same delivery over again
+    expect([await told(), await told()]).toEqual([{ matched: true, revokedRun: 'run-1' }, { matched: true, revokedRun: 'run-1' }]);
+    product.answer = undefined;
+    await until(() => stopsTaken().length > 0);
+    await released();
+    expect(product.events().filter((event) => event === 'zoom:meeting.rtms_stopped')).toHaveLength(1);
+    expect(stopsTaken()).toEqual([{ revoked: true }]);
+    expect(await told()).toEqual({ matched: false, revokedRun: 'run-1', told: true });
   });
 
   it('says it once when it starts again between the two, with the run in its state files', async () => {
@@ -517,7 +542,7 @@ describe('ZoomMediaWorker', () => {
     await until(() => product.posts.some((post) => post.body.event === 'done'));
     // the run's last report is still owed when the worker stops, and Zoom's webhook of the stop comes to the one that starts
     await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
-    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true, revokedRun: 'run-1' });
     product.answer = undefined;
     await until(() => product.events().includes('zoom:meeting.rtms_stopped'));
     await until(() => !existsSync(join(folder, 'run-1.json')));
@@ -549,23 +574,67 @@ describe('ZoomMediaWorker', () => {
     expect(lines.filter((candidate) => candidate.state === 'revoked_after_end')).toHaveLength(3);
   }, 20_000);
 
-  it('names no run in that answer when the host was told already', async () => {
+  // a manager that does not read `revoked`, or drops a stop of a run that is over, takes the stop and deletes nothing, and
+  // the host's route may refuse it: the run is named whatever the host answered, and a refusal told it nothing
+  it.each<[number, { told?: true }, string[]]>([
+    [200, { told: true }, []],
+    [401, {}, ['run-1']],
+  ])('names the run in that answer also when the host was told already and answered %i', async (status, told, late) => {
     const folder = mkdtempSync(join(tmpdir(), 'rtms-told-')); folders.push(folder);
     const lines: Array<Record<string, unknown>> = [];
     await worker.stop(); worker = make({ stateDir: folder, logger: logInto(lines) }); await worker.start();
     await streaming();
-    fake.terminate(8); // the connection tells it, the host takes the report, and the worker forgets the run
+    product.answer = (body) => (body.event === 'stop_command' ? status : undefined);
+    fake.terminate(8); // the connection tells it, the host answers the report, and the worker forgets the run
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    expect(product.posts.filter((post) => post.body.event === 'stop_command').map((post) => post.status)).toEqual([status]);
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false, revokedRun: 'run-1', ...told });
+    expect(lines.filter((line) => line.state === 'revoked_after_end').map((line) => line.run)).toEqual(late);
+  });
+
+  // the provider proved the closure, so the worker left its own connection to Zoom open as it ended the run
+  it('holds a run again that says Zoom revoked its stream once it was forgotten, until the host has taken that, and leaves no state file behind', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-again-')); folders.push(folder);
+    await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
+    await streaming();
+    expect(await (await call('POST', '/runs/run-1/command', { name: 'confirmClosed' })).json()).toMatchObject({ closed: true });
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    product.answer = (body) => (body.event === 'stop_command' ? 503 : undefined);
+    fake.terminate(8);
+    const tries = (): number => product.posts.filter((post) => post.body.event === 'stop_command').length;
+    await until(() => tries() > 0);
+    await until(() => tries() > 2, 2_000); // the retry timer ticks every five milliseconds here
+    product.answer = undefined;
     await until(() => !existsSync(join(folder, 'run-1.json')));
     expect(stopsTaken()).toEqual([{ revoked: true }]);
-    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false });
-    expect(lines.map((line) => line.state)).not.toContain('revoked_after_end');
+    expect(await (await call('GET', '/runs')).json()).toEqual([]);
+    expect(readdirSync(folder)).toEqual(['receipts']);
+  });
+
+  it('refuses a command whose run it forgot while the body was on its way, and leaves no state file behind', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'rtms-command-')); folders.push(folder);
+    await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
+    await streaming();
+    const body = JSON.stringify({ name: 'confirmClosed', reason: 'stopped_by_owner' });
+    const slow = httpRequest(`${worker.url}/runs/run-1/command`, { method: 'POST', headers: { authorization: 'Bearer client-credential', 'content-type': 'application/json', 'content-length': body.length } });
+    const answered = new Promise<number | undefined>((resolve, reject) => {
+      slow.on('error', reject);
+      slow.on('response', (response) => { response.resume(); resolve(response.statusCode); });
+    });
+    await new Promise<void>((resolve) => slow.write(body.slice(0, 8), () => resolve()));
+    await new Promise((resolve) => setTimeout(resolve, 100)); // the worker has the request, and waits for the rest of its body
+    await call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_owner' });
+    await until(() => !existsSync(join(folder, 'run-1.json')));
+    slow.end(body.slice(8));
+    expect(await answered).toBe(404);
+    expect(readdirSync(folder)).toEqual(['receipts']);
   });
 
   it("leaves no state file behind when the stream's own connection tells a stop once Zoom's webhook has and the run is forgotten", async () => {
     const folder = mkdtempSync(join(tmpdir(), 'rtms-forgotten-')); folders.push(folder);
     await worker.stop(); worker = make({ stateDir: folder }); await worker.start();
     await streaming();
-    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true });
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: true, revokedRun: 'run-1' });
     await until(() => !existsSync(join(folder, 'run-1.json')));
     fake.terminate(8); // on the connection the worker still holds
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -944,7 +1013,7 @@ describe('ZoomMediaWorker', () => {
     await until(() => !existsSync(join(folder, 'run-1.json')));
   });
 
-  it('drops its receipts a day after it wrote them, but never the binding of a stream a run here still holds', async () => {
+  it('drops its receipts a day after it wrote them, but never the binding of a stream a run here holds, nor one of a run it forgot less than a day ago', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'zoom-media-')); folders.push(folder);
     await worker.stop();
     // a receipt an earlier version wrote holds no time: its file's time is its time
@@ -963,8 +1032,12 @@ describe('ZoomMediaWorker', () => {
     expect(kinds()).toEqual(['stream']);
     await call('POST', '/runs/run-1/command', { name: 'leave', reason: 'stopped_by_owner' });
     await until(() => !existsSync(join(folder, 'run-1.json')));
-    // the next trim, an hour on: no run holds the stream, and its binding is past its day
+    // the next trim, an hour on: no run holds the stream, but Zoom may say only now that it revoked it
     clock.t += 60 * 60_000;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await (await fromZoom(stoppedBody(8))).json()).toEqual({ matched: false, revokedRun: 'run-1' });
+    // a day after the run was forgotten its binding goes too
+    clock.t += 24 * 60 * 60_000;
     await until(() => kinds().length === 0);
     expect(lines.filter((line) => line.state === 'receipts_trimmed')).toEqual([
       { level: 'info', event: 'zoom_media', state: 'receipts_trimmed', count: 2 },
