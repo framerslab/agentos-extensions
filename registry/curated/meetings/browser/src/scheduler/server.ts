@@ -31,6 +31,10 @@ const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const EXITED_KEPT_MS = 3_600_000;
 const REPORT_ATTEMPTS = 3;
 const REPORT_TIMEOUT_MS = 10_000;
+/** How long a participant's stop is posted again to a product that does not take it: as long as an exited run stays listed. */
+const STOP_KEPT_MS = EXITED_KEPT_MS;
+/** The longest wait between two posts of one report. */
+const REPORT_WAIT_MS = 30_000;
 
 /** An address the scheduler listens on. */
 export interface ListenAddress {
@@ -100,6 +104,14 @@ const SILENT: ILogger = { info: () => undefined, warn: () => undefined, error: (
 
 /** A request's body as JSON, or the status that refuses it. */
 type RequestBody = { ok: true; value: unknown } | { ok: false; status: number };
+
+/**
+ * Whether a report tells the product of a participant's stop: the stop itself, or the bot's leaving on it. The product
+ * decides by it what becomes of what the run took, so a product that is away for the seconds of a stop has to hear of it.
+ */
+function tellsStop(report: ReportMessage): boolean {
+  return report.event === 'stop_command' || (report.event === 'left' && report.data?.reason === 'stopped_by_participant');
+}
 
 /** An error as a log field: its name and message, which for Docker, file and network errors carry no meeting content. */
 function describe(err: unknown): string {
@@ -697,13 +709,16 @@ export class Scheduler {
   }
 
   /**
-   * Reports go to the product with the run's own token; a failed post is tried three times in all, then logged by run
-   * id, sequence and event (never content). A refusal (a 4xx but 429) is not tried again.
+   * Reports go to the product with the run's own token; a failed post is tried three times in all, a participant's stop
+   * ({@link tellsStop}) for an hour, then logged by run id, sequence and event (never content). A refusal (a 4xx but 429)
+   * is not tried again.
    */
   private async forward(run: LeasedRun, report: ReportMessage): Promise<void> {
     const runId = run.job.runId;
     const post: ReportPost = { ...report, runId, workerId: this.options.workerId };
-    for (let attempt = 1; attempt <= REPORT_ATTEMPTS; attempt++) {
+    const lasting = tellsStop(report);
+    const since = this.now();
+    for (let attempt = 1, last = false; !last; attempt++) {
       if (this.stopped) return;
       try {
         const res = await this.fetch(run.reportUrl, { method: 'POST', headers: { authorization: `Bearer ${run.workerToken}`, 'content-type': 'application/json' }, body: JSON.stringify(post), redirect: 'error', signal: AbortSignal.timeout(REPORT_TIMEOUT_MS) });
@@ -717,7 +732,9 @@ export class Scheduler {
       } catch (err) {
         this.log.warn('a report post failed', { runId, seq: report.seq, event: report.event, attempt, error: describe(err) });
       }
-      if (attempt < REPORT_ATTEMPTS) await new Promise((r) => setTimeout(r, attempt * 1_000));
+      last = lasting ? this.now() - since >= STOP_KEPT_MS : attempt >= REPORT_ATTEMPTS;
+      // the wait holds no process open: a scheduler that has stopped posts nothing more
+      if (!last) await new Promise((r) => setTimeout(r, Math.min(attempt * 1_000, REPORT_WAIT_MS)).unref());
     }
     this.log.error('a report was not delivered', { runId, seq: report.seq, event: report.event });
   }
