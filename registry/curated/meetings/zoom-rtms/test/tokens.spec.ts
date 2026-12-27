@@ -298,7 +298,7 @@ describe('ZoomTokenKeeper', () => {
     expect(late.z.state.revoked).toEqual(['access-1']);
     expect(await late.standing()).toMatchObject([{ startedAt: 6_001 }]);
   });
-  it('gives up when it can never ask Zoom soon after its record: Zoom is asked nothing, no record stands and the connection is kept', async () => {
+  it('gives up when it can never ask Zoom soon after its record: Zoom is asked nothing, no record stands and the connection is kept, closing, until a disconnect ends it', async () => {
     const h = await recorded({ t: 1_000 });
     const accept = h.inbox.accept.bind(h.inbox);
     h.inbox.accept = async (entry) => {
@@ -309,7 +309,20 @@ describe('ZoomTokenKeeper', () => {
     await expect(h.keeper.disconnect('owner-1')).rejects.toThrow('Zoom could not be asked soon enough');
     expect(h.z.state.revoked).toEqual([]);
     expect(await h.standing()).toEqual([]);
-    expect(await h.store.get('owner-1')).toMatchObject({ accessToken: 'access-1' });
+    expect(await h.store.get('owner-1')).toMatchObject({ accessToken: 'access-1', closing: true });
+  });
+  it('marks the connection closing before it lets go of the lease, so that no run is started on it between that and the lease Zoom is asked in', async () => {
+    const h = await recorded({ t: 1_000 });
+    const accept = h.inbox.accept.bind(h.inbox);
+    const between: Array<boolean | undefined> = [];
+    // the record is written between the two leases: what stands in the store then is what a dispatch would find
+    h.inbox.accept = async (entry) => {
+      between.push((await h.store.get('owner-1'))?.closing);
+      return accept(entry);
+    };
+    expect(await h.keeper.disconnect('owner-1')).toBe(true);
+    expect(between).toEqual([true]);
+    expect(await h.store.get('owner-1')).toBeUndefined();
   });
   it('waits for a connection that is being written, and ends it', async () => {
     const { z, store, keeper } = await connected({ t: 0 });

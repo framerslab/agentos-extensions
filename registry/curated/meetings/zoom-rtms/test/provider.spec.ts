@@ -684,9 +684,12 @@ describe('ZoomRtmsProvider', () => {
       const removal = (at = now.t): string => JSON.stringify({ event: 'app_deauthorized', event_ts: at,
         payload: { user_id: 'u-1', account_id: 'account-1', client_id: 'client-id-1', signature: `end-${at}`, deauthorization_time: new Date(at).toISOString() } });
       const statuses: number[] = [];
-      /** Zoom delivers a webhook now. The status is kept and read at the end: what fails while Zoom's answer is out ends in the keeper. */
-      const deliver = async (rawBody: string, to = provider): Promise<void> => {
-        const signedAt = String(Math.floor(now.t / 1_000));
+      /**
+       * Zoom delivers a webhook now, signed at `sentAt` on Zoom's own clock, which a case may set apart from the provider's.
+       * The status is kept and read at the end: what fails while Zoom's answer is out ends in the keeper.
+       */
+      const deliver = async (rawBody: string, to = provider, sentAt = now.t): Promise<void> => {
+        const signedAt = String(Math.floor(sentAt / 1_000));
         const headers = { 'x-zm-signature': zoomWebhookSignature(SECRET, signedAt, rawBody), 'x-zm-request-timestamp': signedAt };
         statuses.push((await to.handleWebhook({ headers, rawBody })).status);
       };
@@ -1027,6 +1030,37 @@ describe('ZoomRtmsProvider', () => {
       const { ownerRef, generation } = await h.connect('owner-1');
       h.now.t += 10_000;
       await h.deliver(h.removal());
+      expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
+    });
+
+    it("has the host delete nothing when Zoom's clock runs ahead of ours and another owner connected the same Zoom account a second after our disconnect began", async () => {
+      const h = grants();
+      const ahead = 30_000; // Zoom's clock against the provider's, inside the minute a delivery may be ahead by
+      await h.connect('owner-1');
+      h.now.t += MINUTE;
+      h.zoom.before = async () => {
+        h.now.t += 1_000;
+        await h.connect('owner-2');
+        h.now.t += 1_000;
+        await h.deliver(h.removal(h.now.t + ahead), h.provider, h.now.t + ahead);
+      };
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      expect(await h.deleted()).toEqual([]);
+    });
+
+    it("has the host delete for a removal a person made two minutes before our disconnect began, though Zoom dated and sent its event after that", async () => {
+      const h = grants();
+      const { ownerRef, generation } = await h.connect('owner-1');
+      h.now.t += MINUTE;
+      const removedAt = h.now.t;
+      h.now.t += 2 * MINUTE;
+      h.zoom.before = async () => {
+        h.now.t += 1_000;
+        // the event's own time trails the removal it names: the grant ended at the earlier of the two
+        await h.deliver(JSON.stringify({ event: 'app_deauthorized', event_ts: h.now.t,
+          payload: { user_id: 'u-1', account_id: 'account-1', client_id: 'client-id-1', signature: 'end-late', deauthorization_time: new Date(removedAt).toISOString() } }));
+      };
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
       expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
     });
 
