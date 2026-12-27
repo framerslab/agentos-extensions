@@ -231,6 +231,17 @@ describe('ZoomTokenKeeper', () => {
       }],
       ['the grant was dead', { stands: false, said: [{ state: 'revocation', outcome: 'not_asked' }] }, ({ now, z }) => { now.t = 3_600_000; z.state.fail = { status: 400, error: 'invalid_grant' }; }],
       ['Zoom refused a replaced token', { stands: false, said: [{ state: 'revocation', outcome: 'refused', status: 200 }] }, ({ z, store }) => { z.state.revocation = refusal; return another(store, 1_001); }],
+      ['Zoom refused a token that was refreshed for this, after the later connection', { stands: true, said: [{ state: 'revocation', outcome: 'refused', status: 200 }] }, async ({ now, z, store }) => {
+        z.state.revocation = refusal;
+        await another(store, 1_001);
+        now.t = 3_600_000;
+      }],
+      ['Zoom refused a token that had been refreshed after the later connection', { stands: true, said: [{ state: 'revocation', outcome: 'refused', status: 200 }] }, async ({ now, z, store, keeper }) => {
+        z.state.revocation = refusal;
+        await another(store, 1_001);
+        now.t = 2_000;
+        await keeper.accessToken('owner-1', true);
+      }],
       ['Zoom refused the newest token', { stands: true, said: [{ state: 'revocation', outcome: 'refused', status: 200 }] }, ({ z, store }) => { z.state.revocation = refusal; return another(store, 999); }],
       ['Zoom confirmed', { stands: true, said: [{ state: 'revocation', outcome: 'ended' }] }, () => undefined],
       ['Zoom confirmed though a later connection stood', { stands: true, said: [{ state: 'revocation', outcome: 'ended' }] }, ({ store }) => another(store, 1_001)],

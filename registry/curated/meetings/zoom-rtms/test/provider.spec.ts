@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { DispatchRefusedError, NoCapacityError, MemoryDurableInbox, hashWorkerToken, type MeetingRunRecord } from '@framers/agentos/io/channels/meetings';
 import { ZoomApi } from '../src/api.js';
+import { zoomOwnRevocations } from '../src/ownRevocations.js';
 import { InMemoryZoomTokenStore, ZoomTokenKeeper } from '../src/tokens.js';
 import { ZOOM_WEBHOOK_MAX_BYTES, zoomDeliveryId, zoomWebhookSignature } from '../src/webhook.js';
 import { ZoomRtmsProvider, type ZoomInboxValue, type ZoomRtmsProviderOptions } from '../src/ZoomRtmsProvider.js';
@@ -658,8 +659,9 @@ describe('ZoomRtmsProvider', () => {
         if (worker.status === 200) worker.taken.push(body);
         return json(worker.status, { matched: true });
       }) as typeof fetch;
+      const oauth = { clientId: 'client-id-1', clientSecret: SECRET, redirectUri: 'https://product.test/return', fetchImpl };
       const start = () => {
-        const tokens = new ZoomTokenKeeper({ store, oauth: { clientId: 'client-id-1', clientSecret: SECRET, redirectUri: 'https://product.test/return', fetchImpl }, clock: () => now.t });
+        const tokens = new ZoomTokenKeeper({ store, oauth, clock: () => now.t });
         const provider = new ZoomRtmsProvider({
           clientId: 'client-id-1', webhookSecret: SECRET, workerUrl: 'https://worker.test', workerToken: 'client-credential', workerId: 'w1',
           tokens, inbox, fetchImpl, clock: () => now.t, logger,
@@ -700,7 +702,7 @@ describe('ZoomRtmsProvider', () => {
         expect({ statuses: [...new Set(statuses)], waiting: await waiting() }).toEqual({ statuses: [200], waiting: [] });
         return host.deleted;
       };
-      return { now, store, inbox, zoom, worker, host, start, tokens, provider, connect, removal, deliver, waiting, deleted };
+      return { now, store, inbox, oauth, zoom, worker, host, start, tokens, provider, connect, removal, deliver, waiting, deleted };
     }
 
     it("has the host delete nothing when Zoom's event of our own disconnect comes before Zoom's answer to it", async () => {
@@ -763,6 +765,19 @@ describe('ZoomRtmsProvider', () => {
       expect(await next.tokens.disconnect('owner-1')).toBe(true);
       expect(await h.store.get('owner-1')).toBeUndefined();
       expect(await h.deleted(next.provider)).toEqual([]);
+    });
+
+    // a host that disconnects in a process with no provider, or beside the extension pack, which makes a keeper of its own
+    it('has the host delete nothing after a disconnect by a keeper that no provider was given, once its host gave it the inbox', async () => {
+      for (const given of [true, false]) {
+        const h = grants();
+        await h.connect('owner-1');
+        const keeper = new ZoomTokenKeeper({ store: h.store, oauth: h.oauth, clock: () => h.now.t });
+        if (given) keeper.recordRevocations(zoomOwnRevocations(h.inbox, { clock: () => h.now.t }));
+        expect(await keeper.disconnect('owner-1')).toBe(true);
+        await h.deliver(h.removal());
+        expect({ given, asked: (await h.deleted()).length }).toEqual({ given, asked: given ? 0 : 1 });
+      }
     });
 
     it.each<[string, () => Response]>([
