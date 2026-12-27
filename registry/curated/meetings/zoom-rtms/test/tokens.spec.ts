@@ -1,16 +1,18 @@
-import { describe, it, expect } from 'vitest';
-import { InMemoryZoomTokenStore, ZOOM_SCOPES, ZoomNotConnectedError, ZoomTokenKeeper, missingScopes } from '../src/tokens.js';
+import { describe, it, expect, vi } from 'vitest';
+import { MemoryDurableInbox } from '@framers/agentos/io/channels/meetings';
+import { InMemoryZoomTokenStore, ZOOM_SCOPES, ZoomNotConnectedError, ZoomTokenKeeper, missingScopes, type ZoomConnection } from '../src/tokens.js';
+import { ZoomRtmsProvider, type ZoomInboxValue } from '../src/ZoomRtmsProvider.js';
 
 const oauthBase = { clientId: 'client-id-1', clientSecret: 'not-a-real-secret', redirectUri: 'https://product.example.test/zoom/return' };
 
-/** A fake of Zoom's token endpoint: each refresh answers the next pair, or the status a test set. */
+/** A fake of Zoom's token endpoint: each refresh answers the next pair, or the status a test set, and a revocation is confirmed unless a test answers it. */
 function zoom() {
-  const state = { refreshes: 0, fail: undefined as undefined | { status: number; error: string }, revoked: [] as string[], gate: undefined as undefined | Promise<void> };
+  const state = { refreshes: 0, fail: undefined as undefined | { status: number; error: string }, revoked: [] as string[], revocation: undefined as undefined | (() => Response), gate: undefined as undefined | Promise<void> };
   const impl = (async (url: string | URL | Request, init?: RequestInit) => {
     const form = new URLSearchParams(String(init?.body ?? ''));
     if (String(url).endsWith('/oauth/revoke')) {
       state.revoked.push(form.get('token') ?? '');
-      return new Response('{"status":"success"}', { status: 200 });
+      return state.revocation?.() ?? new Response('{"status":"success"}', { status: 200 });
     }
     if (state.gate) await state.gate;
     if (state.fail) return new Response(JSON.stringify({ error: state.fail.error }), { status: state.fail.status });
@@ -26,6 +28,23 @@ async function connected(now: { t: number }) {
   const keeper = new ZoomTokenKeeper({ store, oauth: { ...oauthBase, fetchImpl: z.impl }, clock: () => now.t });
   await keeper.connect({ ownerRef: 'owner-1', zoomUserId: 'u-1', zoomAccountId: 'a-1', tokens: { accessToken: 'access-1', refreshToken: 'refresh-1', expiresAt: now.t + 3_600_000, scope: ZOOM_SCOPES.join(' ') } });
   return { z, store, keeper };
+}
+
+/**
+ * The same keeper, given to a provider: it writes each revocation of its own into the provider's inbox before it asks
+ * Zoom. The provider is closed at once, so nothing drains that inbox here.
+ */
+async function recorded(now: { t: number }) {
+  const c = await connected(now);
+  const inbox = new MemoryDurableInbox<ZoomInboxValue>();
+  const said: unknown[] = [];
+  new ZoomRtmsProvider({
+    clientId: 'client-id-1', webhookSecret: 'not-a-real-secret', workerUrl: 'https://worker.example.test', workerToken: 'not-a-real-secret', workerId: 'w1',
+    tokens: c.keeper, inbox, clock: () => now.t, logger: { warn: () => undefined, info: (_line, fields) => { said.push(fields); } },
+  }).close();
+  /** The records that stand. */
+  const standing = async () => (await inbox.pending()).map((entry) => entry.value.ownRevocation);
+  return { ...c, now, inbox, said, standing };
 }
 
 describe('ZoomTokenKeeper', () => {
@@ -190,6 +209,77 @@ describe('ZoomTokenKeeper', () => {
     expect(await down.keeper.disconnect('owner-1')).toBe(true);
     expect(down.z.state.revoked).toEqual(['access-1']);
     expect(await down.store.get('owner-1')).toBeUndefined();
+  });
+  it('asks Zoom nothing when its revocation cannot be written down, and keeps the connection', async () => {
+    const { z, store, keeper, inbox } = await recorded({ t: 0 });
+    inbox.accept = async () => { throw new Error('the database is down'); };
+    await expect(keeper.disconnect('owner-1')).rejects.toThrow('the database is down');
+    // refused without an error, and not there: whoever takes Zoom's event would not know whose doing it is
+    inbox.accept = async () => false;
+    await expect(keeper.disconnect('owner-1')).rejects.toThrow('could not be written down');
+    expect(z.state.revoked).toEqual([]);
+    expect(await store.get('owner-1')).toMatchObject({ accessToken: 'access-1' });
+  });
+  it('takes its record back when Zoom was not asked, or refused a token that a later connection had replaced, and lets it stand otherwise', async () => {
+    const refusal = () => new Response('{"status":false,"errorCode":-1,"errorMessage":"500 Internal Server Error","result":null}', { status: 200 });
+    /** Another owner's connection of the same Zoom user, made at a time. */
+    const another = (store: InMemoryZoomTokenStore, at: number) => store.put({ ownerRef: 'owner-2', zoomUserId: 'u-1', zoomAccountId: 'a-1', accessToken: 'access-9', refreshToken: 'refresh-9', expiresAt: at + 3_600_000, scope: '', createdAt: at, updatedAt: at });
+    const cases: Array<[string, { stands: boolean; said: unknown[] }, (h: Awaited<ReturnType<typeof recorded>>) => unknown]> = [
+      ['the connection had gone', { stands: false, said: [{ state: 'revocation', outcome: 'not_asked' }] }, ({ inbox, store }) => {
+        const accept = inbox.accept.bind(inbox);
+        inbox.accept = async (entry) => { await store.remove('owner-1'); return accept(entry); };
+      }],
+      ['the grant was dead', { stands: false, said: [{ state: 'revocation', outcome: 'not_asked' }] }, ({ now, z }) => { now.t = 3_600_000; z.state.fail = { status: 400, error: 'invalid_grant' }; }],
+      ['Zoom refused a replaced token', { stands: false, said: [{ state: 'revocation', outcome: 'refused', status: 200 }] }, ({ z, store }) => { z.state.revocation = refusal; return another(store, 1_001); }],
+      ['Zoom refused the newest token', { stands: true, said: [{ state: 'revocation', outcome: 'refused', status: 200 }] }, ({ z, store }) => { z.state.revocation = refusal; return another(store, 999); }],
+      ['Zoom confirmed', { stands: true, said: [{ state: 'revocation', outcome: 'ended' }] }, () => undefined],
+      ['Zoom confirmed though a later connection stood', { stands: true, said: [{ state: 'revocation', outcome: 'ended' }] }, ({ store }) => another(store, 1_001)],
+      ['the answer was cut, and a later connection stood', { stands: true, said: [{ state: 'revocation', outcome: 'unknown', status: 200 }] }, ({ z, store }) => {
+        z.state.revocation = () => new Response(new ReadableStream({ start: (controller) => { controller.error(new Error('socket hang up')); } }), { status: 200 });
+        return another(store, 1_001);
+      }],
+      ['Zoom had a fault', { stands: true, said: [{ state: 'revocation', outcome: 'unknown', status: 503 }] }, ({ z }) => { z.state.revocation = () => new Response('{"error":"server_error"}', { status: 503 }); }],
+      ['nothing answered', { stands: true, said: [{ state: 'revocation', outcome: 'unknown' }] }, ({ z }) => { z.state.revocation = () => { throw new TypeError('fetch failed'); }; }],
+      ['the connection could not be removed', { stands: true, said: [] }, ({ store }) => { store.remove = async () => { throw new Error('the database is down'); }; }],
+    ];
+    const found: Record<string, unknown> = {};
+    for (const [name, , arrange] of cases) {
+      const h = await recorded({ t: 1_000 });
+      await arrange(h);
+      await h.keeper.disconnect('owner-1').catch(() => undefined);
+      found[name] = { stands: (await h.standing()).length === 1, said: h.said };
+    }
+    expect(found).toEqual(Object.fromEntries(cases.map(([name, expected]) => [name, expected])));
+  });
+  it('writes a new record when the owner connected anew before Zoom was asked, and when the lease was more than a minute in coming', async () => {
+    const h = await recorded({ t: 1_000 });
+    const accept = h.inbox.accept.bind(h.inbox);
+    let anew: ZoomConnection | undefined;
+    h.inbox.accept = async (entry) => {
+      const kept = await accept(entry);
+      anew ??= await h.keeper.connect({ ownerRef: 'owner-1', zoomUserId: 'u-1', zoomAccountId: 'a-1', tokens: { accessToken: 'access-anew', refreshToken: 'refresh-anew', expiresAt: 3_601_000, scope: '' } });
+      return kept;
+    };
+    expect(await h.keeper.disconnect('owner-1')).toBe(true);
+    expect(h.z.state.revoked).toEqual(['access-anew']);
+    expect(await h.standing()).toMatchObject([{ generation: anew?.generation }]);
+    expect(await h.store.get('owner-1')).toBeUndefined();
+
+    // a dispatch may hold the owner's lease for as long as the media worker and Zoom take to answer it
+    const late = await recorded({ t: 1_000 });
+    let release = (): void => undefined;
+    const dispatch = late.store.withRefreshLease('owner-1', () => new Promise<void>((resolve) => { release = resolve; }));
+    const disconnected = late.keeper.disconnect('owner-1');
+    try {
+      await vi.waitFor(async () => expect(await late.standing()).toMatchObject([{ startedAt: 1_000 }]));
+      late.now.t = 61_001;
+    } finally {
+      release();
+      await dispatch;
+    }
+    expect(await disconnected).toBe(true);
+    expect(late.z.state.revoked).toEqual(['access-1']);
+    expect(await late.standing()).toMatchObject([{ startedAt: 61_001 }]);
   });
   it('finds connections by Zoom user, and names the scopes a grant lacks', async () => {
     const now = { t: 0 };

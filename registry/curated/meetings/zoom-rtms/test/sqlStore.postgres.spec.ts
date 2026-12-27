@@ -3,6 +3,8 @@ import { createPostgresAdapter, type StorageAdapter } from '@framers/sql-storage
 import { SecretBox, SqlDurableInbox, durableInboxDdl } from '@framers/agentos/io/channels/meetings';
 import { SqlZoomTokenStore, zoomTokenStoreDdl } from '../src/sqlStore.js';
 import { ZoomTokenKeeper } from '../src/tokens.js';
+import { zoomWebhookSignature } from '../src/webhook.js';
+import { ZoomRtmsProvider, type ZoomInboxValue } from '../src/ZoomRtmsProvider.js';
 
 const POSTGRES_URL = process.env.ZOOM_RTMS_TEST_POSTGRES_URL;
 const describeIfPostgres = POSTGRES_URL ? describe : describe.skip;
@@ -115,5 +117,57 @@ describeIfPostgres('SqlZoomTokenStore on Postgres', () => {
     expect(await keeper.disconnect('gone')).toBe(true);
     expect(revoked).toEqual(['live-access']);
     expect(await store.get('gone')).toBeUndefined();
+  });
+  it('knows in one process that another is ending the grant at Zoom, while that one holds the lease and waits for the answer', async () => {
+    const at = 1_739_923_528_000;
+    const box = new SecretBox(Buffer.alloc(32, 7));
+    const elsewhere = createPostgresAdapter({ connectionString: POSTGRES_URL!, max: 4 });
+    await elsewhere.open();
+    const deleted: unknown[] = [];
+    let whileOut = async (): Promise<void> => undefined;
+    const fetchImpl = (async () => {
+      await whileOut();
+      return new Response('{"status":"success"}', { status: 200 });
+    }) as typeof fetch;
+    /** What one process has: a keeper and a provider, with a store and an inbox of its own on connections of its own. */
+    const host = (on: StorageAdapter) => {
+      const tokens = new ZoomTokenKeeper({
+        store: new SqlZoomTokenStore({ db: on, tablePrefix: PREFIX, box }), clock: () => at,
+        oauth: { clientId: 'client-1', clientSecret: 'secret', redirectUri: 'https://host.test/return', fetchImpl },
+      });
+      const provider = new ZoomRtmsProvider({
+        clientId: 'client-1', webhookSecret: 'secret', workerUrl: 'https://worker.test', workerToken: 'secret', workerId: 'w1',
+        tokens, inbox: new SqlDurableInbox<ZoomInboxValue>(on, PREFIX, box), clock: () => at, onDeauthorized: async (input) => { deleted.push(input); },
+      });
+      return { tokens, provider };
+    };
+    const asking = host(db);
+    asking.provider.close(); // the event is the other process's to act on
+    const taking = host(elsewhere);
+    const waiting = async () => (await new SqlDurableInbox<ZoomInboxValue>(db, PREFIX, box).pending()).filter((entry) => entry.value.rawBody !== '');
+    try {
+      await store.put({ ...connection('ending', 'u-9'), expiresAt: at + 3_600_000, createdAt: at - 60_000, updatedAt: at - 60_000 });
+      const rawBody = JSON.stringify({ event: 'app_deauthorized', event_ts: at,
+        payload: { user_id: 'u-9', account_id: 'a-1', client_id: 'client-1', signature: 'end-1', deauthorization_time: new Date(at).toISOString() } });
+      const signedAt = String(at / 1_000);
+      const seen = { status: 0, actedOn: false };
+      whileOut = async () => {
+        const headers = { 'x-zm-signature': zoomWebhookSignature('secret', signedAt, rawBody), 'x-zm-request-timestamp': signedAt };
+        seen.status = (await taking.provider.handleWebhook({ headers, rawBody })).status;
+        void taking.provider.drainInbox().catch(() => undefined);
+        for (let i = 0; i < 100 && !seen.actedOn; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          seen.actedOn = (await waiting()).length === 0;
+        }
+      };
+      expect(await asking.tokens.disconnect('ending')).toBe(true);
+      await taking.provider.drainInbox();
+      expect(await waiting()).toEqual([]);
+      expect({ ...seen, deleted }).toEqual({ status: 200, actedOn: true, deleted: [] });
+      expect(await store.get('ending')).toBeUndefined();
+    } finally {
+      taking.provider.close();
+      await elsewhere.close();
+    }
   });
 });

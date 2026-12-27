@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { DispatchRefusedError, NoCapacityError, MemoryDurableInbox, hashWorkerToken, type MeetingRunRecord } from '@framers/agentos/io/channels/meetings';
 import { ZoomApi } from '../src/api.js';
 import { InMemoryZoomTokenStore, ZoomTokenKeeper } from '../src/tokens.js';
@@ -622,6 +622,341 @@ describe('ZoomRtmsProvider', () => {
       const broken = '{"event":"meeting.rtms_started","event_ts":1,"payload":{}}';
       expect(await provider.handleWebhook({ headers: signed(broken), rawBody: broken })).toMatchObject({ status: 400 });
       expect(calls).toEqual([]);
+    });
+  });
+
+  describe('a grant that ends, by our own revocation or by a person who removed the app', () => {
+    const MINUTE = 60_000;
+    const providers: ZoomRtmsProvider[] = [];
+    afterEach(() => { for (const provider of providers.splice(0)) provider.close(); });
+
+    /**
+     * A keeper and a provider on one store, one inbox and one clock, which a case moves; `start` makes the pair of another
+     * process on the same store and inbox. Zoom confirms a revocation as its page says until a case sets another answer,
+     * and what a case puts into `zoom.before` happens while that answer is out.
+     */
+    function grants(logger?: ZoomRtmsProviderOptions['logger']) {
+      const now = { t: 1_739_923_528_000 };
+      const store = new InMemoryZoomTokenStore();
+      const inbox = new MemoryDurableInbox<ZoomInboxValue>();
+      const zoom = {
+        revoked: [] as Array<string | null>,
+        before: async (): Promise<void> => undefined,
+        answer: (): Response => json(200, { status: 'success' }),
+      };
+      const worker = { status: 200, taken: [] as string[] };
+      /** Whether the host has a run that has not left Zoom, for which its hook rejects, and what it was asked for and deleted. */
+      const host = { waits: false, deleted: [] as Array<{ zoomUserId: string; connections: Array<{ ownerRef: string; generation: string }> }> };
+      const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+        const body = String(init?.body);
+        if (String(url).endsWith('/oauth/revoke')) {
+          zoom.revoked.push(new URLSearchParams(body).get('token'));
+          await zoom.before();
+          return zoom.answer();
+        }
+        if (String(url) !== 'https://worker.test/zoom/webhook') return json(404, {});
+        if (worker.status === 200) worker.taken.push(body);
+        return json(worker.status, { matched: true });
+      }) as typeof fetch;
+      const start = () => {
+        const tokens = new ZoomTokenKeeper({ store, oauth: { clientId: 'client-id-1', clientSecret: SECRET, redirectUri: 'https://product.test/return', fetchImpl }, clock: () => now.t });
+        const provider = new ZoomRtmsProvider({
+          clientId: 'client-id-1', webhookSecret: SECRET, workerUrl: 'https://worker.test', workerToken: 'client-credential', workerId: 'w1',
+          tokens, inbox, fetchImpl, clock: () => now.t, logger,
+          onDeauthorized: async (input) => {
+            if (host.waits) throw new Error('a run has not left Zoom');
+            host.deleted.push(input);
+          },
+        });
+        providers.push(provider);
+        return { tokens, provider };
+      };
+      const { tokens, provider } = start();
+      let made = 0;
+      /** A connection made now, with tokens of its own; of one Zoom user, unless a case names another. */
+      const connect = (ownerRef: string, zoomUserId = 'u-1') => {
+        made += 1;
+        return tokens.connect({ ownerRef, zoomUserId, zoomAccountId: 'account-1', tokens: { accessToken: `access-${made}`, refreshToken: `refresh-${made}`, expiresAt: now.t + 1_440 * MINUTE, scope: '' } });
+      };
+      /** Zoom's event for the end of that user's grant at a time. It says nothing of who ended it. */
+      const removal = (at = now.t): string => JSON.stringify({ event: 'app_deauthorized', event_ts: at,
+        payload: { user_id: 'u-1', account_id: 'account-1', client_id: 'client-id-1', signature: `end-${at}`, deauthorization_time: new Date(at).toISOString() } });
+      const statuses: number[] = [];
+      /** Zoom delivers a webhook now. The status is kept and read at the end: what fails while Zoom's answer is out ends in the keeper. */
+      const deliver = async (rawBody: string, to = provider): Promise<void> => {
+        const signedAt = String(Math.floor(now.t / 1_000));
+        const headers = { 'x-zm-signature': zoomWebhookSignature(SECRET, signedAt, rawBody), 'x-zm-request-timestamp': signedAt };
+        statuses.push((await to.handleWebhook({ headers, rawBody })).status);
+      };
+      /** The webhooks nothing has acted on. */
+      const waiting = async (): Promise<string[]> => (await inbox.pending()).map((entry) => entry.value.rawBody).filter((body) => body !== '');
+      /**
+       * What the host deleted, once every webhook was accepted and acted on: one that was refused, or that lies in the inbox,
+       * deletes nothing either, and would pass for one that was read as ours.
+       */
+      const deleted = async (by = provider): Promise<typeof host.deleted> => {
+        await by.drainInbox();
+        await by.drainInbox(); // a webhook accepted while the first drain ran is taken by the next
+        expect({ statuses: [...new Set(statuses)], waiting: await waiting() }).toEqual({ statuses: [200], waiting: [] });
+        return host.deleted;
+      };
+      return { now, store, inbox, zoom, worker, host, start, tokens, provider, connect, removal, deliver, waiting, deleted };
+    }
+
+    it("has the host delete nothing when Zoom's event of our own disconnect comes before Zoom's answer to it", async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      h.now.t += MINUTE;
+      h.zoom.before = () => h.deliver(h.removal());
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      expect(await h.deleted()).toEqual([]);
+      expect(h.zoom.revoked).toEqual(['access-1']);
+      expect(await h.store.get('owner-1')).toBeUndefined();
+    });
+
+    it('has the host delete nothing when that event comes once the connection is gone: at once, an hour later, or twice, with one body or with two', async () => {
+      const arrivals: Array<[string, (h: ReturnType<typeof grants>) => Promise<void>]> = [
+        ['at once', async (h) => { h.now.t += 300; await h.deliver(h.removal()); }],
+        ['an hour later', async (h) => { const body = h.removal(h.now.t + 300); h.now.t += 60 * MINUTE; await h.deliver(body); }],
+        ['twice, with one body', async (h) => { const body = h.removal(); await h.deliver(body); await h.deleted(); await h.deliver(body); }],
+        ['twice, with two bodies', async (h) => { await h.deliver(h.removal()); await h.deleted(); await h.deliver(h.removal(h.now.t + 1)); }],
+      ];
+      for (const [when, arrive] of arrivals) {
+        const h = grants();
+        await h.connect('owner-1');
+        h.now.t += MINUTE;
+        await h.tokens.disconnect('owner-1');
+        await arrive(h);
+        expect({ when, deleted: await h.deleted() }).toEqual({ when, deleted: [] });
+      }
+    });
+
+    it("has the host delete nothing of another owner who connected the same Zoom account, whichever came first and whenever the event comes, and removes that owner's connection", async () => {
+      for (const [first, second] of [['owner-1', 'owner-2'], ['owner-2', 'owner-1']]) {
+        for (const early of [true, false]) {
+          const h = grants();
+          await h.connect(first);
+          h.now.t += MINUTE;
+          await h.connect(second);
+          h.now.t += MINUTE;
+          if (early) h.zoom.before = () => h.deliver(h.removal());
+          expect(await h.tokens.disconnect('owner-1')).toBe(true);
+          if (!early) await h.deliver(h.removal());
+          // Zoom ended the one grant both were made from: the other owner's tokens are dead
+          expect({ first, early, deleted: await h.deleted(), left: await h.store.byZoomUser('u-1') }).toEqual({ first, early, deleted: [], left: [] });
+        }
+      }
+    });
+
+    it("has the host delete nothing after a process that ended between Zoom's answer and the connection's removal, which the next one's disconnect finishes", async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      const remove = h.store.remove.bind(h.store);
+      h.store.remove = async () => { throw new Error('the process ended'); };
+      await expect(h.tokens.disconnect('owner-1')).rejects.toThrow('the process ended');
+      h.provider.close();
+      h.store.remove = remove;
+      const next = h.start();
+      h.now.t += 300;
+      await h.deliver(h.removal(), next.provider);
+      expect(await h.deleted(next.provider)).toEqual([]);
+      expect(await next.tokens.disconnect('owner-1')).toBe(true);
+      expect(await h.store.get('owner-1')).toBeUndefined();
+      expect(await h.deleted(next.provider)).toEqual([]);
+    });
+
+    it.each<[string, () => Response]>([
+      ['a 200 whose body is cut', () => new Response(new ReadableStream({ start: (controller) => { controller.error(new Error('socket hang up')); } }), { status: 200 })],
+      ['a 200 with a word its page does not show', () => json(200, { status: 'ok' })],
+      ['a 200 with a refusal that names an internal error', () => json(200, { status: false, errorCode: -1, errorMessage: '500 Internal Server Error', result: null })],
+      ['a 502 with a page', () => new Response('<html><title>Bad Gateway</title></html>', { status: 502 })],
+      ['none at all', () => { throw new TypeError('fetch failed'); }],
+    ])("has the host delete nothing when Zoom's answer to our revocation is %s", async (_answer, answer) => {
+      const h = grants();
+      await h.connect('owner-1');
+      h.now.t += MINUTE;
+      h.zoom.answer = answer;
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      await h.deliver(h.removal());
+      expect(await h.deleted()).toEqual([]);
+    });
+
+    it("acts on the event, and on a stream's start behind it, while Zoom's answer is out", async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      let answered = (): void => undefined;
+      h.zoom.before = () => new Promise<void>((resolve) => { answered = resolve; });
+      const disconnected = h.tokens.disconnect('owner-1');
+      try {
+        await vi.waitFor(() => expect(h.zoom.revoked).toHaveLength(1));
+        await h.deliver(h.removal());
+        await h.deliver(STARTED);
+        // a run waits two minutes for its stream's start, and Zoom may take fifteen seconds to answer
+        await vi.waitFor(async () => {
+          expect(h.worker.taken).toEqual([STARTED]);
+          expect(await h.waiting()).toEqual([]);
+        }, { timeout: 5_000 });
+        expect(h.host.deleted).toEqual([]);
+        expect(await h.store.get('owner-1')).toBeDefined(); // left to its own disconnect
+      } finally {
+        answered();
+        await disconnected;
+      }
+      expect(await h.store.get('owner-1')).toBeUndefined();
+    });
+
+    it('leaves alone a connection made since our revocation, also when the event waited in the inbox for hours', async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      await h.connect('owner-2');
+      h.now.t += MINUTE;
+      // a third workspace connects while Zoom's answer is out: the event names its connection, which has not stood ten seconds
+      h.zoom.before = async () => { h.now.t += 1; await h.connect('owner-3'); h.now.t += 9_999; };
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      h.worker.status = 503;
+      await h.deliver(STARTED);
+      await h.deliver(h.removal());
+      await expect(h.provider.drainInbox()).rejects.toThrow('the media worker answered 503');
+      // while the event waits behind a start the worker cannot take, the second workspace connects anew
+      h.now.t += 180 * MINUTE;
+      const anew = await h.connect('owner-2');
+      h.worker.status = 200;
+      expect(await h.deleted()).toEqual([]);
+      expect((await h.store.byZoomUser('u-1')).map(({ ownerRef }) => ownerRef)).toEqual(['owner-2', 'owner-3']);
+      expect(await h.store.get('owner-2')).toEqual(anew);
+    });
+
+    it('keeps its record for two hours, longer than any delivery of the event may take, then lets it go, and names nobody in it', async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      h.now.t += MINUTE;
+      const asked = h.now.t;
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      const records = async () => (await h.inbox.pending()).filter((entry) => entry.value.rawBody === '');
+      expect(await records()).toHaveLength(1);
+      expect(JSON.stringify(await records())).not.toMatch(/u-1|account-1|owner-1|access-1|refresh-1/);
+      // the latest end that counts as our doing, and the oldest delivery of it the provider takes
+      const latest = h.removal(asked + 5 * MINUTE);
+      h.now.t = asked + 95 * MINUTE;
+      await h.deliver(latest);
+      expect(await h.deleted()).toEqual([]);
+      h.now.t = asked + 120 * MINUTE;
+      await h.provider.drainInbox();
+      expect(await records()).toHaveLength(1);
+      h.now.t += 1;
+      await h.provider.drainInbox();
+      expect(await records()).toEqual([]);
+    });
+
+    it('says in lines with no id what Zoom answered and whose the event was, and says nothing more to a logger that takes warnings alone', async () => {
+      const lines: Array<{ line: string; fields: unknown }> = [];
+      const warned: string[] = [];
+      const warn = (line: string): void => { warned.push(line); };
+      const h = grants({ warn, info: (line, fields) => { lines.push({ line, fields }); } });
+      const first = await h.connect('owner-1');
+      await h.tokens.disconnect('owner-1');
+      h.now.t += 300;
+      await h.deliver(h.removal());
+      await h.deleted();
+      // the person connects again, and removes the app in Zoom three minutes after the disconnect
+      const second = await h.connect('owner-1');
+      h.now.t += 179_700;
+      await h.deliver(h.removal());
+      await h.deleted();
+      await h.connect('owner-1');
+      h.zoom.answer = () => new Response('<html></html>', { status: 502 });
+      await h.tokens.disconnect('owner-1');
+      expect(lines.map(({ fields }) => fields)).toEqual([
+        { state: 'revocation', outcome: 'ended' },
+        { state: 'own_revocation', ms: 300 },
+        { state: 'removal_after_own', ms: 180_000 },
+        { state: 'revocation', outcome: 'unknown', status: 502 },
+      ]);
+      for (const id of ['u-1', 'account-1', 'owner-1', first.generation, second.generation, 'own-revocation:']) expect(JSON.stringify(lines)).not.toContain(id);
+      const quiet = grants({ warn });
+      await quiet.connect('owner-1');
+      expect(await quiet.tokens.disconnect('owner-1')).toBe(true);
+      await quiet.deliver(quiet.removal());
+      expect(await quiet.deleted()).toEqual([]);
+      expect(warned).toEqual([]);
+    });
+
+    it("has the host delete for a person's removal when no disconnect of theirs is near: none, another person's, one that waits for its runs, one more than five minutes before", async () => {
+      const near: Array<[string, (h: ReturnType<typeof grants>) => Promise<{ ownerRef: string; generation: string }>]> = [
+        ['none', (h) => h.connect('owner-1')],
+        ["another person's", async (h) => {
+          const held = await h.connect('owner-1');
+          await h.connect('owner-2', 'u-2');
+          await h.tokens.disconnect('owner-2');
+          return held;
+        }],
+        ['one that waits for its runs', async (h) => {
+          const held = await h.connect('owner-1');
+          await h.store.withRefreshLease('owner-1', (locked) => locked.markClosing('owner-1', held.generation));
+          return held;
+        }],
+        ['one more than five minutes before', async (h) => {
+          const held = await h.connect('owner-1');
+          await h.connect('owner-2');
+          await h.tokens.disconnect('owner-2');
+          h.now.t += 5 * MINUTE + 1;
+          return held;
+        }],
+      ];
+      for (const [disconnect, arrange] of near) {
+        const h = grants();
+        const { ownerRef, generation } = await arrange(h);
+        await h.deliver(h.removal());
+        expect({ disconnect, deleted: await h.deleted(), left: await h.store.byZoomUser('u-1') })
+          .toEqual({ disconnect, deleted: [{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }], left: [] });
+      }
+    });
+
+    it('has the host delete for a removal that came before our disconnect began, also when it is acted on after', async () => {
+      const h = grants();
+      const { ownerRef, generation } = await h.connect('owner-1');
+      h.host.waits = true;
+      await h.deliver(h.removal());
+      await expect(h.provider.drainInbox()).rejects.toThrow('a removal of the app failed');
+      h.now.t += 1_000;
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      h.host.waits = false;
+      expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
+    });
+
+    it("has the host delete for a removal after Zoom refused a token that the person's later connection had replaced", async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      h.now.t += MINUTE;
+      const { ownerRef, generation } = await h.connect('owner-2');
+      h.now.t += MINUTE;
+      h.zoom.answer = () => json(200, { status: false, errorCode: -1, errorMessage: '500 Internal Server Error', result: null });
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      h.now.t += 2_000;
+      await h.deliver(h.removal());
+      expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
+    });
+
+    it('has the host delete for a removal by a person who had connected again ten seconds before', async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      await h.tokens.disconnect('owner-1');
+      h.now.t += 39_000;
+      const { ownerRef, generation } = await h.connect('owner-1');
+      h.now.t += 10_000;
+      await h.deliver(h.removal());
+      expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
+    });
+
+    // AgentOS's inbox lets its database count no changes, and answers false then for an entry it stored
+    it('disconnects on an inbox whose database counts no changes', async () => {
+      const h = grants();
+      const accept = h.inbox.accept.bind(h.inbox);
+      h.inbox.accept = async (entry) => { await accept(entry); return false; };
+      await h.connect('owner-1');
+      expect(await h.tokens.disconnect('owner-1')).toBe(true);
+      expect(h.zoom.revoked).toEqual(['access-1']);
+      expect(await h.store.get('owner-1')).toBeUndefined();
     });
   });
 });
