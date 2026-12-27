@@ -21,10 +21,10 @@ export type ZoomOwnRevocation = {
 };
 
 /**
- * What is known once Zoom was to be asked to end a grant: `ended` on the answer Zoom documents; `refused` where Zoom's own
- * JSON says that it did not; `not_asked` where no token was left to name or the connection had gone; `unknown` for all
- * else, a timeout, an answer cut short, a 5xx and an answer of another shape among them. `status` is that of an answer
- * other than the documented one.
+ * What came of a disconnect at Zoom: `ended` on the answer Zoom documents for a revocation; `refused` where Zoom's own
+ * JSON says that it did not revoke; `not_asked` where no token was left to name or the connection had gone; `unknown` for
+ * all else, a timeout, an answer cut short, a 5xx and an answer of another shape among them. `status` is that of an
+ * answer other than the documented one.
  */
 export type ZoomRevocation = { outcome: 'ended' | 'refused' | 'unknown' | 'not_asked'; status?: number };
 
@@ -49,7 +49,8 @@ function userHash(id: string, zoomUserId: string): string {
 
 /**
  * A place for the records in the inbox a provider drains. A provider gives its keeper one; a host does so itself, with
- * `ZoomTokenKeeper.recordRevocations`, for a keeper that no provider was given.
+ * `ZoomTokenKeeper.recordRevocations`, for a keeper that no provider was given. `clock` is the provider's, on which the
+ * times of Zoom's webhooks are read (default the system's); a `logger` with `info` is told what Zoom answered.
  */
 export function zoomOwnRevocations(
   inbox: IDurableInbox<ZoomInboxValue>,

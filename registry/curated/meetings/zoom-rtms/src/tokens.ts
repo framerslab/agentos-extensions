@@ -256,8 +256,8 @@ export class ZoomTokenKeeper {
    * moment leaves the held token to try. The removal is conditional on the version read or written under the lease.
    *
    * Zoom answers a revocation with the event it sends when a person removes the app, so a keeper that has a place for its
-   * records ({@link recordRevocations}) writes one before it asks, and asks nothing when it cannot. The record is
-   * committed by then and stands also when what follows fails, since nobody can say then whether Zoom was asked.
+   * records ({@link ZoomTokenKeeper.recordRevocations}) writes one before it asks, and asks nothing when it cannot. The
+   * record is committed by then and stands also when what follows fails, since nobody can say then whether Zoom was asked.
    */
   async disconnect(ownerRef: string): Promise<boolean> {
     const seen = await this.options.store.get(ownerRef);
@@ -265,6 +265,8 @@ export class ZoomTokenKeeper {
     const begunAt = this.clock();
     // before the lease, not inside it: there a caller would hold one connection to the database while it waits for a second
     const record = await this.revocations?.begin({ zoomUserId: seen.zoomUserId, generation: seen.generation });
+    /** When the token Zoom is asked about was issued. */
+    let issuedAt = seen.updatedAt;
     const done = await this.options.store.withRefreshLease(ownerRef, async (store): Promise<{ removed: boolean; answer: ZoomRevocation; again?: true }> => {
       const held = await store.get(ownerRef);
       if (held === undefined) return { removed: false, answer: NOT_ASKED };
@@ -273,6 +275,7 @@ export class ZoomTokenKeeper {
       }
       let token: string | undefined = held.accessToken;
       let version = held.version;
+      issuedAt = held.updatedAt;
       const now = this.clock();
       if (held.expiresAt - this.skewMs <= now) {
         let tokens: ZoomTokenSet | undefined;
@@ -283,6 +286,7 @@ export class ZoomTokenKeeper {
         }
         if (tokens !== undefined) {
           token = tokens.accessToken;
+          issuedAt = now;
           const written = await store.rotate(ownerRef, held.version, tokens, now);
           if (written?.applied) version = written.connection.version;
         }
@@ -290,7 +294,7 @@ export class ZoomTokenKeeper {
       const answer = token === undefined ? NOT_ASKED : await this.askZoom(token);
       return { removed: await store.remove(ownerRef, version), answer };
     });
-    if (record !== undefined) await this.settle(record, seen, done.answer);
+    if (record !== undefined) await this.settle(record, seen, issuedAt, done.answer);
     return done.again === true ? this.disconnect(ownerRef) : done.removed;
   }
 
@@ -313,18 +317,18 @@ export class ZoomTokenKeeper {
    * (https://devforum.zoom.us/t/internal-server-error-on-revoking-access-token-for-user-authorised-oauth/91913). A failure
    * here leaves the record standing.
    */
-  private async settle(record: string, seen: ZoomConnection, answer: ZoomRevocation): Promise<void> {
+  private async settle(record: string, seen: ZoomConnection, issuedAt: number, answer: ZoomRevocation): Promise<void> {
     try {
-      const nothingEnded = answer.outcome === 'not_asked' || (answer.outcome === 'refused' && (await this.replaced(seen)));
+      const nothingEnded = answer.outcome === 'not_asked' || (answer.outcome === 'refused' && (await this.replaced(seen, issuedAt)));
       await this.revocations?.settle(record, { ...answer, stands: !nothingEnded });
     } catch {
       // it stands, for two hours at the most
     }
   }
 
-  /** Whether the same Zoom user has a connection made after this one. */
-  private async replaced(connection: ZoomConnection): Promise<boolean> {
+  /** Whether the same Zoom user connected again after this connection's token was issued. One refreshed since is the newer of the two. */
+  private async replaced(connection: ZoomConnection, issuedAt: number): Promise<boolean> {
     const rows = await this.options.store.byZoomUser(connection.zoomUserId);
-    return rows.some((row) => row.generation !== connection.generation && row.createdAt > connection.createdAt);
+    return rows.some((row) => row.generation !== connection.generation && row.createdAt > issuedAt);
   }
 }
