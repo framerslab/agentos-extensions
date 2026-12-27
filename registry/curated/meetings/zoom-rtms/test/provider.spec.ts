@@ -952,6 +952,73 @@ describe('ZoomRtmsProvider', () => {
       expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
     });
 
+    it('has the host delete for a removal after a disconnect that failed before Zoom was asked', async () => {
+      const h = grants();
+      const { ownerRef, generation } = await h.connect('owner-1');
+      const lease = vi.spyOn(h.store, 'withRefreshLease');
+      const accept = h.inbox.accept.bind(h.inbox);
+      h.inbox.accept = async (entry) => { lease.mockRejectedValue(new Error('no connection to the database in time')); return accept(entry); };
+      await expect(h.tokens.disconnect('owner-1')).rejects.toThrow('no connection to the database in time');
+      expect(h.zoom.revoked).toEqual([]);
+      h.inbox.accept = accept;
+      lease.mockRestore();
+      // the person sees that it failed, and removes the app in Zoom
+      h.now.t += 2 * MINUTE;
+      await h.deliver(h.removal());
+      expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
+      expect(await h.store.get('owner-1')).toBeUndefined();
+    });
+
+    it("has the host delete what another owner's runs kept for a removal whose first delivery failed and whose next came after a disconnect, unless it was made in the minute before that", async () => {
+      for (const [before, asked] of [[2 * MINUTE, true], [MINUTE + 1_000, true], [MINUTE, false]] as const) {
+        const h = grants();
+        await h.connect('owner-1');
+        const { ownerRef, generation } = await h.connect('owner-2');
+        h.now.t += MINUTE;
+        const body = h.removal(); // the host is not there to take it, and Zoom sends it again five minutes later
+        h.now.t += before;
+        await h.tokens.disconnect('owner-1');
+        h.now.t += 5 * MINUTE - before;
+        await h.deliver(body);
+        expect({ before, deleted: await h.deleted(), left: await h.store.byZoomUser('u-1') })
+          .toEqual({ before, deleted: asked ? [{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }] : [], left: [] });
+      }
+    });
+
+    /** Disconnects owner-1 while a dispatch holds that owner's lease for forty seconds; `meanwhile` happens five seconds in. */
+    async function disconnectSlowly(h: ReturnType<typeof grants>, meanwhile: () => Promise<unknown>): Promise<void> {
+      let release = (): void => undefined;
+      const dispatch = h.store.withRefreshLease('owner-1', () => new Promise<void>((resolve) => { release = resolve; }));
+      const disconnected = h.tokens.disconnect('owner-1');
+      await new Promise((resolve) => setTimeout(resolve, 0)); // it has come as far as it can without the lease
+      h.now.t += 5_000;
+      await meanwhile();
+      h.now.t += 35_000;
+      release();
+      await dispatch;
+      await disconnected;
+    }
+
+    it('has the host delete nothing when our own disconnect waited for the lease, and another owner connected the same Zoom account in that time', async () => {
+      const h = grants();
+      await h.connect('owner-1');
+      h.now.t += MINUTE;
+      h.zoom.before = () => h.deliver(h.removal());
+      await disconnectSlowly(h, () => h.connect('owner-2'));
+      expect(h.zoom.revoked).toEqual(['access-1']);
+      expect(await h.deleted()).toEqual([]);
+      expect(await h.store.byZoomUser('u-1')).toEqual([]);
+    });
+
+    it('has the host delete for a removal that a person made while our disconnect waited for the lease', async () => {
+      const h = grants();
+      const { ownerRef, generation } = await h.connect('owner-1');
+      h.now.t += MINUTE;
+      await disconnectSlowly(h, () => h.deliver(h.removal()));
+      expect(await h.deleted()).toEqual([{ zoomUserId: 'u-1', connections: [{ ownerRef, generation }] }]);
+      expect(await h.store.get('owner-1')).toBeUndefined();
+    });
+
     it('has the host delete for a removal by a person who had connected again ten seconds before', async () => {
       const h = grants();
       await h.connect('owner-1');
