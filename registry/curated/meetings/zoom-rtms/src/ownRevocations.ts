@@ -22,9 +22,9 @@ export type ZoomOwnRevocation = {
 
 /**
  * What came of a disconnect at Zoom: `ended` on the answer Zoom documents for a revocation; `refused` where Zoom's own
- * JSON says that it did not revoke; `not_asked` where no token was left to name or the connection had gone; `unknown` for
- * all else, a timeout, an answer cut short, a 5xx and an answer of another shape among them. `status` is that of an
- * answer other than the documented one.
+ * JSON says that it did not revoke; `not_asked` where it did not come to that: the connection had gone or was a new one, or
+ * the owner's lease was too long in coming or could not be had; `unknown` for all else, a timeout, an answer cut short, a
+ * 5xx and an answer of another shape among them. `status` is that of an answer other than the documented one.
  */
 export type ZoomRevocation = { outcome: 'ended' | 'refused' | 'unknown' | 'not_asked'; status?: number };
 
@@ -38,8 +38,16 @@ export interface IZoomOwnRevocations {
 
 /** The latest a grant may have ended after a record began, by Zoom's time, for the event to be the answer to it. */
 export const OWN_REVOCATION_WINDOW_MS = 5 * 60_000;
-/** How long a connection must have stood when a grant ended for it to be of a newer grant than the one we were ending. */
+/** The longest before a record that a grant may have ended, on the provider's clock, for the event to be the answer to it: what clocks may differ by. */
+export const BEFORE_RECORD_MS = 60_000;
+/**
+ * How long a connection must have stood when a grant ended for it to be of a newer grant than the one we were ending. It
+ * has to stay above {@link ASK_WITHIN_MS}, with room for the time Zoom takes: otherwise a connection made between the
+ * record and the grant's end counts as newer, and the event of our own revocation as a person's removal.
+ */
 export const NEWER_GRANT_MS = 10_000;
+/** How long after its record a keeper may ask Zoom; past it a new record is written. It has to stay below {@link NEWER_GRANT_MS}. */
+export const ASK_WITHIN_MS = 5_000;
 /** How long a record stands: longer than the window and the oldest delivery the provider takes (`ZOOM_DELIVERY_MAX_AGE_MS`) together. */
 export const OWN_REVOCATION_KEEP_MS = 2 * 60 * 60_000;
 
@@ -76,7 +84,10 @@ export function zoomOwnRevocations(
 /** The end of a grant as Zoom's event tells it: whose, when, and when the connections the delivery names were made. */
 export interface GrantEnd {
   zoomUserId: string;
+  /** By Zoom's clock. */
   endedAt: number;
+  /** The same on the provider's clock: when the delivery arrived, less its age. */
+  endedHere: number;
   madeAt: readonly number[];
 }
 
@@ -88,8 +99,10 @@ export interface StandingRevocation {
 
 /** Whether the event that ended a grant is the answer to a record it stands behind, of the same Zoom user. */
 function answers(end: GrantEnd, record: ZoomOwnRevocation): boolean {
-  // long after our call: the person's. How long before it does not matter: an event older than its record came late, and a disconnect has begun since
+  // long after our call: the person's
   if (end.endedAt - record.startedAt > OWN_REVOCATION_WINDOW_MS) return false;
+  // before our call: the person's too, delivered late
+  if (record.startedAt - end.endedHere > BEFORE_RECORD_MS) return false;
   // a connection made since our call that was no longer new as the grant ended: a newer grant, and the event is the end of that one
   return !end.madeAt.some((made) => made > record.startedAt && end.endedAt - made >= NEWER_GRANT_MS);
 }

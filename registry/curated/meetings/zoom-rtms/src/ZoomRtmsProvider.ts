@@ -154,6 +154,16 @@ function endedAtOf(webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>):
   return Math.min(webhook.at, Date.parse(webhook.payload.deauthorization_time));
 }
 
+/**
+ * The same end on the provider's own clock: when the delivery was accepted, less the time from the event to the delivery,
+ * which Zoom's two times tell (https://developers.zoom.us/docs/api/webhooks/, "Delivery latency"). So neither a delivery
+ * Zoom had to repeat nor a clock of its own moves it.
+ */
+function endedHereOf(webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>, entry: InboxEntry<ZoomInboxValue>): number {
+  const sentAt = Number(headerOf(entry.value.headers, ZOOM_TIMESTAMP_HEADER)) * 1_000;
+  return entry.acceptedAt - (sentAt - webhook.at);
+}
+
 /** A body's text. */
 function textOf(body: string | Buffer): string {
   return typeof body === 'string' ? body : body.toString('utf8');
@@ -486,7 +496,7 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
       }
       if (webhook.kind === 'app_deauthorized') {
         try {
-          await this.grantEnded(webhook, entry.value.connections ?? [], standing);
+          await this.grantEnded(webhook, entry, standing);
         } catch (error) {
           throw error instanceof InboxPending ? error : new InboxPending(`a removal of the app failed (${nameOf(error)})`);
         }
@@ -576,11 +586,13 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
    */
   private async grantEnded(
     webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>,
-    connections: NonNullable<ZoomInboxValue['connections']>,
+    entry: InboxEntry<ZoomInboxValue>,
     standing: readonly StandingRevocation[],
   ): Promise<void> {
     const zoomUserId = webhook.payload.user_id;
-    const own = ownRevocationBehind({ zoomUserId, endedAt: endedAtOf(webhook), madeAt: connections.flatMap((held) => held.createdAt ?? []) }, standing);
+    const connections = entry.value.connections ?? [];
+    const end = { zoomUserId, endedAt: endedAtOf(webhook), endedHere: endedHereOf(webhook, entry), madeAt: connections.flatMap((held) => held.createdAt ?? []) };
+    const own = ownRevocationBehind(end, standing);
     if (own?.answers === true) {
       const leaving = new Set(standing.map(({ record }) => record.generation));
       await this.dropConnections(connections.filter((held) => !leaving.has(held.generation) && (held.createdAt ?? 0) <= own.record.startedAt));

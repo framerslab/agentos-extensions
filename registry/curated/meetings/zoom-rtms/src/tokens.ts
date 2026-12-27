@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { refreshZoomToken, revokeZoomToken, ZoomOAuthError, type ZoomOAuthConfig, type ZoomTokenSet } from './oauth.js';
-import type { IZoomOwnRevocations, ZoomRevocation } from './ownRevocations.js';
+import { ASK_WITHIN_MS, type IZoomOwnRevocations, type ZoomRevocation } from './ownRevocations.js';
 
 /** The scopes the provider needs: the meeting's audio, the stream's start and stop, the meeting for the eligibility check, the user for the same. */
 export const ZOOM_SCOPES = ['meeting:read:meeting_audio', 'meeting:update:participant_rtms_app_status', 'meeting:read:meeting', 'user:read:user'] as const;
@@ -141,9 +141,19 @@ export interface ZoomTokenKeeperOptions {
   skewMs?: number;
 }
 
-/** How long after its record was written a revocation may wait for the owner's lease: past it the record's time says little of when Zoom is asked, and a new one is written. */
-const BEGUN_LATELY_MS = 60_000;
+/** How often a disconnect writes a record and finds that it cannot ask Zoom soon after it, before it gives up. */
+const DISCONNECT_ROUNDS = 5;
 const NOT_ASKED: ZoomRevocation = { outcome: 'not_asked' };
+
+/** What a disconnect found before it writes anything down: a connection to revoke, or none, and whether it removed one whose grant was dead. */
+type Readied = { connection: ZoomConnection } | { connection?: undefined; removed: boolean };
+
+/** How the asking went: whether the connection was removed, undefined to begin again; Zoom's answer; and when the token it was asked about was issued. */
+interface Asked {
+  removed: boolean | undefined;
+  answer: ZoomRevocation;
+  issuedAt: number;
+}
 
 /** A refresh's answer: the token, and whether it replaced the one held when the refresh began. */
 interface RefreshAnswer {
@@ -253,49 +263,71 @@ export class ZoomTokenKeeper {
    * Zoom's revocation takes a live access token, and a person often disconnects long after the last call, so a token
    * within the skew of its end is refreshed first and the rotated pair written, which leaves a retry after a crash a
    * token to revoke. A grant Zoom calls dead is already over and gets no revocation; a refresh that meets a fault of the
-   * moment leaves the held token to try. The removal is conditional on the version read or written under the lease.
+   * moment leaves the held token to try. The removal is conditional on the version read under the lease.
    *
    * Zoom answers a revocation with the event it sends when a person removes the app, so a keeper that has a place for its
-   * records ({@link ZoomTokenKeeper.recordRevocations}) writes one before it asks, and asks nothing when it cannot. The
-   * record is committed by then and stands also when what follows fails, since nobody can say then whether Zoom was asked.
+   * records ({@link ZoomTokenKeeper.recordRevocations}) writes one before it asks, and asks nothing when it cannot. What
+   * may take long, the wait for the owner's lease and the refresh, comes before the record, so that the record's time is
+   * close to the grant's end. When Zoom cannot be asked within {@link ASK_WITHIN_MS} of the record it begins again, and
+   * after five rounds it rejects, with the connection kept and Zoom asked nothing.
    */
   async disconnect(ownerRef: string): Promise<boolean> {
-    const seen = await this.options.store.get(ownerRef);
-    if (seen === undefined) return false;
-    const begunAt = this.clock();
-    // before the lease, not inside it: there a caller would hold one connection to the database while it waits for a second
-    const record = await this.revocations?.begin({ zoomUserId: seen.zoomUserId, generation: seen.generation });
-    /** When the token Zoom is asked about was issued. */
-    let issuedAt = seen.updatedAt;
-    const done = await this.options.store.withRefreshLease(ownerRef, async (store): Promise<{ removed: boolean; answer: ZoomRevocation; again?: true }> => {
+    for (let round = 0; round < DISCONNECT_ROUNDS; round += 1) {
+      const ready = await this.readyToRevoke(ownerRef);
+      const removed = ready.connection === undefined ? ready.removed : await this.revoke(ready.connection);
+      if (removed !== undefined) return removed;
+    }
+    throw new Error('Zoom could not be asked soon enough after the revocation was written down');
+  }
+
+  /** The owner's connection with a live token, as far as one can be had; or, where nothing is left to revoke, whether a connection was removed. */
+  private readyToRevoke(ownerRef: string): Promise<Readied> {
+    return this.options.store.withRefreshLease(ownerRef, async (store): Promise<Readied> => {
       const held = await store.get(ownerRef);
-      if (held === undefined) return { removed: false, answer: NOT_ASKED };
-      if (record !== undefined && (held.generation !== seen.generation || this.clock() - begunAt > BEGUN_LATELY_MS)) {
-        return { removed: false, answer: NOT_ASKED, again: true };
-      }
-      let token: string | undefined = held.accessToken;
-      let version = held.version;
-      issuedAt = held.updatedAt;
+      if (held === undefined) return { removed: false };
       const now = this.clock();
-      if (held.expiresAt - this.skewMs <= now) {
-        let tokens: ZoomTokenSet | undefined;
-        try {
-          tokens = await refreshZoomToken(this.options.oauth, held.refreshToken, now);
-        } catch (error) {
-          if (error instanceof ZoomOAuthError && error.dead) token = undefined;
-        }
-        if (tokens !== undefined) {
-          token = tokens.accessToken;
-          issuedAt = now;
-          const written = await store.rotate(ownerRef, held.version, tokens, now);
-          if (written?.applied) version = written.connection.version;
-        }
+      if (held.expiresAt - this.skewMs > now) return { connection: held };
+      let tokens: ZoomTokenSet;
+      try {
+        tokens = await refreshZoomToken(this.options.oauth, held.refreshToken, now);
+      } catch (error) {
+        if (error instanceof ZoomOAuthError && error.dead) return { removed: await store.remove(ownerRef, held.version) };
+        return { connection: held };
       }
-      const answer = token === undefined ? NOT_ASKED : await this.askZoom(token);
-      return { removed: await store.remove(ownerRef, version), answer };
+      const written = await store.rotate(ownerRef, held.version, tokens, now);
+      return written === undefined ? { removed: false } : { connection: written.connection };
     });
-    if (record !== undefined) await this.settle(record, seen, issuedAt, done.answer);
-    return done.again === true ? this.disconnect(ownerRef) : done.removed;
+  }
+
+  /**
+   * Writes the record, asks Zoom to end the grant and removes the connection. Undefined, with Zoom asked nothing, when the
+   * owner connected anew meanwhile or the lease was too long in coming. Once Zoom was asked the record stands also when what
+   * follows fails; a failure before that takes it back.
+   */
+  private async revoke(seen: ZoomConnection): Promise<boolean | undefined> {
+    const { ownerRef } = seen;
+    const begunAt = this.clock();
+    // outside the lease: inside it a caller would hold one connection to the database while it waits for a second
+    const record = await this.revocations?.begin({ zoomUserId: seen.zoomUserId, generation: seen.generation });
+    const zoom = { asked: false };
+    let done: Asked;
+    try {
+      done = await this.options.store.withRefreshLease(ownerRef, async (store): Promise<Asked> => {
+        const held = await store.get(ownerRef);
+        if (held === undefined) return { removed: false, answer: NOT_ASKED, issuedAt: seen.updatedAt };
+        if (held.generation !== seen.generation || this.clock() - begunAt > ASK_WITHIN_MS) {
+          return { removed: undefined, answer: NOT_ASKED, issuedAt: seen.updatedAt };
+        }
+        zoom.asked = true;
+        const answer = await this.askZoom(held.accessToken);
+        return { removed: await store.remove(ownerRef, held.version), answer, issuedAt: held.updatedAt };
+      });
+    } catch (error) {
+      if (record !== undefined && !zoom.asked) await this.settle(record, seen, seen.updatedAt, NOT_ASKED);
+      throw error;
+    }
+    if (record !== undefined) await this.settle(record, seen, done.issuedAt, done.answer);
+    return done.removed;
   }
 
   /** Asks Zoom to end the grant a token was made from, and says what is known after that. */
