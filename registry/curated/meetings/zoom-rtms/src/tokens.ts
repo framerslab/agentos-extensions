@@ -1,13 +1,15 @@
 /**
  * A person's connection to Zoom and its keeper: the store's interface with an in-memory form for tests and single
  * processes, and `ZoomTokenKeeper`, which answers an access token good for a minute more, refreshes one that is not,
- * writes the refreshed pair only over the version it read, and removes a connection whose grant Zoom calls dead.
+ * writes the refreshed pair only over the version it read, removes a connection whose grant Zoom calls dead, and writes
+ * down that it is about to end a grant before it asks Zoom to.
  * A connection is keyed by the host's own reference for its owner, which this pack never reads.
  *
  * @module
  */
 import { randomUUID } from 'node:crypto';
 import { refreshZoomToken, revokeZoomToken, ZoomOAuthError, type ZoomOAuthConfig, type ZoomTokenSet } from './oauth.js';
+import type { IZoomOwnRevocations, ZoomRevocation } from './ownRevocations.js';
 
 /** The scopes the provider needs: the meeting's audio, the stream's start and stop, the meeting for the eligibility check, the user for the same. */
 export const ZOOM_SCOPES = ['meeting:read:meeting_audio', 'meeting:update:participant_rtms_app_status', 'meeting:read:meeting', 'user:read:user'] as const;
@@ -139,6 +141,10 @@ export interface ZoomTokenKeeperOptions {
   skewMs?: number;
 }
 
+/** How long after its record was written a revocation may wait for the owner's lease: past it the record's time says little of when Zoom is asked, and a new one is written. */
+const BEGUN_LATELY_MS = 60_000;
+const NOT_ASKED: ZoomRevocation = { outcome: 'not_asked' };
+
 /** A refresh's answer: the token, and whether it replaced the one held when the refresh began. */
 interface RefreshAnswer {
   token: string;
@@ -159,6 +165,7 @@ export class ZoomTokenKeeper {
   private readonly inFlight = new Map<string, Refresh>();
   private readonly clock: () => number;
   private readonly skewMs: number;
+  private revocations: IZoomOwnRevocations | undefined;
 
   constructor(private readonly options: ZoomTokenKeeperOptions) {
     this.clock = options.clock ?? Date.now;
@@ -167,6 +174,16 @@ export class ZoomTokenKeeper {
 
   get store(): IZoomTokenStore {
     return this.options.store;
+  }
+
+  /**
+   * Gives the keeper the place where it writes down that it is about to end a grant, by which Zoom's event of that is told
+   * from a person's removal of the app. A provider calls this as it is made, on the keeper it is given, with a place in
+   * its own inbox. A host that disconnects through another keeper, in a process with no provider say, calls it itself,
+   * with `zoomOwnRevocations(inbox)` on the inbox its provider drains. The first place given stands.
+   */
+  recordRevocations(place: IZoomOwnRevocations): void {
+    this.revocations ??= place;
   }
 
   /** Records a connection just made: the tokens of a code's exchange and who they are for. */
@@ -237,11 +254,23 @@ export class ZoomTokenKeeper {
    * within the skew of its end is refreshed first and the rotated pair written, which leaves a retry after a crash a
    * token to revoke. A grant Zoom calls dead is already over and gets no revocation; a refresh that meets a fault of the
    * moment leaves the held token to try. The removal is conditional on the version read or written under the lease.
+   *
+   * Zoom answers a revocation with the event it sends when a person removes the app, so a keeper that has a place for its
+   * records ({@link recordRevocations}) writes one before it asks, and asks nothing when it cannot. The record is
+   * committed by then and stands also when what follows fails, since nobody can say then whether Zoom was asked.
    */
   async disconnect(ownerRef: string): Promise<boolean> {
-    return this.options.store.withRefreshLease(ownerRef, async (store) => {
+    const seen = await this.options.store.get(ownerRef);
+    if (seen === undefined) return false;
+    const begunAt = this.clock();
+    // before the lease, not inside it: there a caller would hold one connection to the database while it waits for a second
+    const record = await this.revocations?.begin({ zoomUserId: seen.zoomUserId, generation: seen.generation });
+    const done = await this.options.store.withRefreshLease(ownerRef, async (store): Promise<{ removed: boolean; answer: ZoomRevocation; again?: true }> => {
       const held = await store.get(ownerRef);
-      if (held === undefined) return false;
+      if (held === undefined) return { removed: false, answer: NOT_ASKED };
+      if (record !== undefined && (held.generation !== seen.generation || this.clock() - begunAt > BEGUN_LATELY_MS)) {
+        return { removed: false, answer: NOT_ASKED, again: true };
+      }
       let token: string | undefined = held.accessToken;
       let version = held.version;
       const now = this.clock();
@@ -258,8 +287,44 @@ export class ZoomTokenKeeper {
           if (written?.applied) version = written.connection.version;
         }
       }
-      if (token !== undefined) await revokeZoomToken(this.options.oauth, token).catch(() => undefined);
-      return store.remove(ownerRef, version);
+      const answer = token === undefined ? NOT_ASKED : await this.askZoom(token);
+      return { removed: await store.remove(ownerRef, version), answer };
     });
+    if (record !== undefined) await this.settle(record, seen, done.answer);
+    return done.again === true ? this.disconnect(ownerRef) : done.removed;
+  }
+
+  /** Asks Zoom to end the grant a token was made from, and says what is known after that. */
+  private async askZoom(token: string): Promise<ZoomRevocation> {
+    try {
+      await revokeZoomToken(this.options.oauth, token);
+      return { outcome: 'ended' };
+    } catch (error) {
+      if (!(error instanceof ZoomOAuthError)) return { outcome: 'unknown' };
+      return { outcome: error.refused ? 'refused' : 'unknown', status: error.status };
+    }
+  }
+
+  /**
+   * Takes the record back where no event of ours can come: Zoom was not asked, or refused a token that a later connection
+   * of the same person had replaced, since Zoom keeps one set of valid tokens for a person and an app
+   * (https://devforum.zoom.us/t/invalid-token-error-message-when-trying-to-refresh-oauth-token/13363/49). A refusal alone is
+   * no proof: the one Zoom is known to give names an internal error
+   * (https://devforum.zoom.us/t/internal-server-error-on-revoking-access-token-for-user-authorised-oauth/91913). A failure
+   * here leaves the record standing.
+   */
+  private async settle(record: string, seen: ZoomConnection, answer: ZoomRevocation): Promise<void> {
+    try {
+      const nothingEnded = answer.outcome === 'not_asked' || (answer.outcome === 'refused' && (await this.replaced(seen)));
+      await this.revocations?.settle(record, { ...answer, stands: !nothingEnded });
+    } catch {
+      // it stands, for two hours at the most
+    }
+  }
+
+  /** Whether the same Zoom user has a connection made after this one. */
+  private async replaced(connection: ZoomConnection): Promise<boolean> {
+    const rows = await this.options.store.byZoomUser(connection.zoomUserId);
+    return rows.some((row) => row.generation !== connection.generation && row.createdAt > connection.createdAt);
   }
 }

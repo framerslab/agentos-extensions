@@ -63,11 +63,12 @@ export function createExtensionPack(context: ExtensionPackContext): ExtensionPac
   };
 }
 
-export { ZoomRtmsProvider, type ZoomRtmsProviderOptions } from './ZoomRtmsProvider.js';
+export { ZoomRtmsProvider, type ZoomInboxValue, type ZoomRtmsLogFields, type ZoomRtmsLogger, type ZoomRtmsProviderOptions } from './ZoomRtmsProvider.js';
 export * from './api.js';
 export * from './eligibility.js';
 export { parseZoomJoinUrl, type ZoomJoinLink, type ZoomJoinLinkResult } from './links.js';
 export * from './oauth.js';
+export { zoomOwnRevocations, type IZoomOwnRevocations, type ZoomOwnRevocation, type ZoomRevocation } from './ownRevocations.js';
 export { ZOOM_RTMS_AUDIO_PRICE_PER_MINUTE_USD, ZOOM_RTMS_BILLING_INCREMENT_SECONDS, zoomStreamingMicro, zoomStreamingReservationMicro } from './prices.js';
 export * from './protocol.js';
 export * from './sqlStore.js';

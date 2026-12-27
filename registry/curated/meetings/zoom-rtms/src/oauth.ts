@@ -36,6 +36,8 @@ export class ZoomOAuthError extends Error {
     /** OAuth's `error` word from the answer, when it carried one. */
     readonly code: string | undefined,
     message = `Zoom's token endpoint answered ${status}${code === undefined ? '' : ` ${code}`}`,
+    /** The answer's status was good and its JSON said `"status": false`. */
+    readonly declined = false,
   ) {
     super(message);
     this.name = 'ZoomOAuthError';
@@ -44,6 +46,14 @@ export class ZoomOAuthError extends Error {
   /** True when the grant itself is over: the refresh token expired or was used before, or the person removed the app. */
   get dead(): boolean {
     return this.code === 'invalid_grant';
+  }
+
+  /**
+   * True when Zoom's own JSON says that it did not do what it was asked: `"status": false` beside a good status, or an
+   * OAuth `error` in a 4xx. A body that was cut short or has another shape says nothing either way, and neither does a 5xx.
+   */
+  get refused(): boolean {
+    return this.declined || (this.code !== undefined && this.status >= 400 && this.status < 500);
   }
 }
 
@@ -107,10 +117,14 @@ const RevokeAnswer = z.object({ status: z.literal('success') });
 /**
  * Revokes an access token at Zoom. Resolves only on the answer Zoom documents for a revocation it carried out,
  * `{"status":"success"}`; any other answer, a 2xx among them, throws {@link ZoomOAuthError}.
+ * Zoom then sends the same `app_deauthorized` as for a person's removal of the app. `ZoomTokenKeeper.disconnect` leaves a
+ * record of its call, by which the provider tells the two apart; a host that calls this function itself leaves none, and
+ * the provider takes that event for a removal.
  */
 export async function revokeZoomToken(config: ZoomOAuthConfig, token: string): Promise<void> {
   const { status, json } = await send(config, '/oauth/revoke', { token });
   if (!RevokeAnswer.safeParse(json).success) {
-    throw new ZoomOAuthError(status, undefined, `Zoom's revocation endpoint answered ${status} without confirming the revocation`);
+    const declined = (json as { status?: unknown } | null)?.status === false;
+    throw new ZoomOAuthError(status, undefined, `Zoom's revocation endpoint answered ${status} without confirming the revocation`, declined);
   }
 }
