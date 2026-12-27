@@ -88,7 +88,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -173,7 +173,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -192,7 +192,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -230,7 +230,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -283,7 +283,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -317,7 +317,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -355,7 +355,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -471,7 +471,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.6.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -600,7 +600,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -619,7 +619,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.6.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -1730,7 +1730,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -1749,7 +1749,7 @@ importers:
     dependencies:
       axios:
         specifier: ^1.7.0
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -1937,7 +1937,7 @@ importers:
         version: 0.2.3(@framers/agentos@0.24.7(@aws-sdk/client-s3@3.984.0)(@livekit/rtc-node@1.1.0)(@types/node@20.19.32)(bufferutil@4.1.0)(express@4.22.3)(pdf-parse@1.1.4)(react@19.3.1)(socks@2.8.10)(typescript@6.0.3)(utf-8-validate@5.0.10))
       axios:
         specifier: ^1.7.7
-        version: 1.21.0
+        version: 1.22.0
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.7
@@ -2869,16 +2869,16 @@ packages:
     resolution: {integrity: sha512-YVB1wrpE1WF8NvMpaRyhwm9XBYl3HTbPNEIgybi0b0XpmBrJ7Y3Y/drbxh9qAVMbR+0hcwM63GPWzhOVRuerfg==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/middleware-bucket-endpoint@3.972.71':
-    resolution: {integrity: sha512-THs0FFO/S4ZIZeedfQ+8RgWNulJq60frbEbOPsqMNxqgg+x8g6wHE6HQRafff6pULIa8spmv5S9rGK10W57YdA==}
+  '@aws-sdk/middleware-bucket-endpoint@3.972.72':
+    resolution: {integrity: sha512-4zkziUodMi6C4sAn1c4CSZuwhlxxOXbtaloDHOK+PAnNCN/Z6jpNUJ99UF/6d60FbV3dz0LLRzuo5QbwHyLTTw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/middleware-eventstream@3.972.38':
     resolution: {integrity: sha512-4K6FDz2BxH3rve8Hw/8uApWXKCuKKMeYKzY23PoiGqUBWaA23eAy+GzW9aoG3Cm7HqgYzqkljl3ECJRJCxGs7g==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/middleware-expect-continue@3.972.67':
-    resolution: {integrity: sha512-2U6bxUHgACIVGa0KJqZ20mH/U0QPLg24hZh36MgNvRdBds986El1HXO/ockFZxWzoFvRKFSLktSd8fKg9/ldhg==}
+  '@aws-sdk/middleware-expect-continue@3.972.68':
+    resolution: {integrity: sha512-KwBM/p1WaN+Jj5PJq46rzr6peEdAy9KkFBjMUXXODshOZSgDGFzr5yv8QiEMTRSWCgHNvNBJ0Bv/Gwk4apikQA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/middleware-flexible-checksums@3.974.75':
@@ -2889,8 +2889,8 @@ packages:
     resolution: {integrity: sha512-epjhdPHS4qJzAQIpvKoClVo9V9WFraO8KvtBHMszbJP2Otwri2935dTxpm/P7I3ieboBNtwdeCvdepmEvxEWFA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/middleware-location-constraint@3.972.64':
-    resolution: {integrity: sha512-kst9/l8Cdt1Yjg88VdNqFahxRDQGU1wMlK5lZpChJ51tgBws9CRO2NdCAlcQHjGUc28gWbVXT/zgadyICfthbg==}
+  '@aws-sdk/middleware-location-constraint@3.972.65':
+    resolution: {integrity: sha512-+uril6jC7eo1nq10UzPOl/K9bNfGh76FhOV4tps3KVm2xUcXt0qelsobLLU6TBdEdLW30A1W/lDziAZGBipHLQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/middleware-logger@3.972.65':
@@ -2901,12 +2901,12 @@ packages:
     resolution: {integrity: sha512-p4IVSAGn5/Dm2UMyD6zGWtb/K2AaovLNSktMZ1IuRIRoe6oO63AQ9r6hLfoZSKH7149uBzqFzPS/MVLVqHOHAQ==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/middleware-sdk-s3@3.972.98':
-    resolution: {integrity: sha512-EQoNB4sJF5Wst/fPVLP3yct/p/DjpAi2VuqiNTT++XaXT+B1qRRnmx8xHvqaE7pWNnMe/mOnsVCxBhnBevJlZA==}
+  '@aws-sdk/middleware-sdk-s3@3.972.99':
+    resolution: {integrity: sha512-xUIjA9OzL89D75dYI+Qz/Ctuc1Afw/Kyuev7YY1u9MFe4rdM+rBMGecSVZnSmSgwWDcmypAj2rn5gKy45tcxqg==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/middleware-ssec@3.972.64':
-    resolution: {integrity: sha512-jFZvlcoKCp0S1bNqTiOrPwIWcl3AbbfeFOm3YRGuAB9T+GV7FsIZm7qOCe5AwYIAy5s9sBSRcn8BQr4nEGabZg==}
+  '@aws-sdk/middleware-ssec@3.972.65':
+    resolution: {integrity: sha512-ucm3V2rS+8HMvRNOa4/lPe+zYc47wheVVMnvIgYjPKaXJ+jiBYEO5ukJ+FvQQ8qj5+TEggWjgoghllmOVcKAmg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/middleware-user-agent@3.972.95':
@@ -2941,8 +2941,8 @@ packages:
     resolution: {integrity: sha512-ngJ8mxXqtQ9mnp7QV6TWKJCxkpjVfPWxKQSc2FYhCyCfOVFIGdFv7P+/RqVffFrJAorwBPpktnv32gNlcEgF4g==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/token-providers@3.1196.0':
-    resolution: {integrity: sha512-Bywq3pfLSua+iSWROLZ4Xc4ZoMyNAg5xmWrjhRU/M3FG9/MQCys8+p11u8yd0r2GL6w0uysTTvSjBrbpfsOtVg==}
+  '@aws-sdk/token-providers@3.1197.0':
+    resolution: {integrity: sha512-EpY4tCwWVPuP5f+w25TsKDt6UvewB/1PBbhb3KJp2+euNXkbW6OvcpBvwZfO5KYJnp5nYX4yc7u6oMCg+LsoZA==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/types@3.975.1':
@@ -4541,12 +4541,12 @@ packages:
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
 
-  '@thi.ng/bitstream@2.4.57':
-    resolution: {integrity: sha512-ISv4BoU7xh40lNXRHoCgSdkT98eWt344Maa+EGJw37MLzecL6XcaQckQW3TEGNAs0pGxwz8t1s22zOzFxLM23g==}
+  '@thi.ng/bitstream@2.4.58':
+    resolution: {integrity: sha512-AXgAsk7T1nLHGPJYzpdaGEJvCS6FQd6Fo/RddxYjJlyN5hwqAV8FAwFrdqLrjANNbh6SOLt/OpsOoglQagSLQQ==}
     engines: {node: '>=18'}
 
-  '@thi.ng/errors@2.6.19':
-    resolution: {integrity: sha512-P2USGv8iZonltwMyP9Fi6ziTl6vQeoF7lQ5hsVgHPEOO4Mrw/GJsvSV1j3krRegVukpnfoMnbNNhNU7282PAfA==}
+  '@thi.ng/errors@2.6.20':
+    resolution: {integrity: sha512-sYD1/yWSG9yhe51p2sF+k3y2E+3/7xNl+n7UcxKar6gFCGMRrw69qgtDpenUjTl+VNBwOhGbPgW9Um3BtDcabA==}
     engines: {node: '>=18'}
 
   '@tokenizer/inflate@0.4.1':
@@ -5023,14 +5023,11 @@ packages:
   aws4@1.13.2:
     resolution: {integrity: sha512-lHe62zvbTB5eEABUVi/AwVh0ZKY9rMMDhmm+eeyuuUQbQ3+J+fONVQOZyj+DdrvD4BY33uYniyRJ4UJIaSKAfw==}
 
-  axios@1.21.0:
-    resolution: {integrity: sha512-YCzXMB53Q9PZBsh7yN7wtapit4WepwcHS2fP8QhGsBxSz5YtgYobV7GGlWlAJi+RxfU77GQTQi2DSLUma42EYA==}
-
-  axios@1.21.1:
-    resolution: {integrity: sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ==}
-
   axios@1.22.0:
     resolution: {integrity: sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==}
+
+  axios@1.23.0:
+    resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
 
   b4a@1.9.0:
     resolution: {integrity: sha512-dpfcF9fDNR6++cthXR67iyhgqWy9CBouAvIWhIntzBG6cvK/cnIPiZQjBwi/ZqjjBEDGfoNDtmB0kTjroOJ3pQ==}
@@ -5986,15 +5983,6 @@ packages:
 
   flatbuffers@25.9.23:
     resolution: {integrity: sha512-MI1qs7Lo4Syw0EOzUl0xjs2lsoeqFku44KpngfIduHBYvzm8h2+7K8YMQh1JtVVVrUvhLpNwqVi4DERegUJhPQ==}
-
-  follow-redirects@1.16.2:
-    resolution: {integrity: sha512-/kVP2U8z596Ia0gwFrwyIeo74ta5aVmSeU1FfAUMAmcEP5EP7zydmag3SLiN64NaRKef3lxsq7i/g7ltJQDGow==}
-    engines: {node: '>=4.0'}
-    peerDependencies:
-      debug: '*'
-    peerDependenciesMeta:
-      debug:
-        optional: true
 
   follow-redirects@1.16.3:
     resolution: {integrity: sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==}
@@ -7614,10 +7602,6 @@ packages:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
 
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
-
   psl@1.15.0:
     resolution: {integrity: sha512-JZd3gMVBAVQkSs6HdNZo9Sdo0LNcQeMNP3CozBJb3JYC/QUYZTnKxP+f8oWRX4rHP5EurWxqAHTSwUCjlNKa1w==}
 
@@ -9013,15 +8997,15 @@ snapshots:
       '@aws-crypto/sha256-js': 5.2.0
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-node': 3.973.2
-      '@aws-sdk/middleware-bucket-endpoint': 3.972.71
-      '@aws-sdk/middleware-expect-continue': 3.972.67
+      '@aws-sdk/middleware-bucket-endpoint': 3.972.72
+      '@aws-sdk/middleware-expect-continue': 3.972.68
       '@aws-sdk/middleware-flexible-checksums': 3.974.75
       '@aws-sdk/middleware-host-header': 3.972.66
-      '@aws-sdk/middleware-location-constraint': 3.972.64
+      '@aws-sdk/middleware-location-constraint': 3.972.65
       '@aws-sdk/middleware-logger': 3.972.65
       '@aws-sdk/middleware-recursion-detection': 3.972.67
-      '@aws-sdk/middleware-sdk-s3': 3.972.98
-      '@aws-sdk/middleware-ssec': 3.972.64
+      '@aws-sdk/middleware-sdk-s3': 3.972.99
+      '@aws-sdk/middleware-ssec': 3.972.65
       '@aws-sdk/middleware-user-agent': 3.972.95
       '@aws-sdk/region-config-resolver': 3.972.69
       '@aws-sdk/signature-v4-multi-region': 3.984.0
@@ -9231,7 +9215,7 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/nested-clients': 3.998.10
-      '@aws-sdk/token-providers': 3.1196.0
+      '@aws-sdk/token-providers': 3.1197.0
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.3
       '@smithy/types': 4.21.0
@@ -9262,9 +9246,9 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/middleware-bucket-endpoint@3.972.71':
+  '@aws-sdk/middleware-bucket-endpoint@3.972.72':
     dependencies:
-      '@aws-sdk/middleware-sdk-s3': 3.972.98
+      '@aws-sdk/middleware-sdk-s3': 3.972.99
       tslib: 2.9.1
 
   '@aws-sdk/middleware-eventstream@3.972.38':
@@ -9274,9 +9258,9 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/middleware-expect-continue@3.972.67':
+  '@aws-sdk/middleware-expect-continue@3.972.68':
     dependencies:
-      '@aws-sdk/middleware-sdk-s3': 3.972.98
+      '@aws-sdk/middleware-sdk-s3': 3.972.99
       tslib: 2.9.1
 
   '@aws-sdk/middleware-flexible-checksums@3.974.75':
@@ -9289,9 +9273,9 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       tslib: 2.9.1
 
-  '@aws-sdk/middleware-location-constraint@3.972.64':
+  '@aws-sdk/middleware-location-constraint@3.972.65':
     dependencies:
-      '@aws-sdk/middleware-sdk-s3': 3.972.98
+      '@aws-sdk/middleware-sdk-s3': 3.972.99
       tslib: 2.9.1
 
   '@aws-sdk/middleware-logger@3.972.65':
@@ -9304,7 +9288,7 @@ snapshots:
       '@aws-sdk/core': 3.982.2
       tslib: 2.9.1
 
-  '@aws-sdk/middleware-sdk-s3@3.972.98':
+  '@aws-sdk/middleware-sdk-s3@3.972.99':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/signature-v4-multi-region': 3.996.53
@@ -9313,9 +9297,9 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
-  '@aws-sdk/middleware-ssec@3.972.64':
+  '@aws-sdk/middleware-ssec@3.972.65':
     dependencies:
-      '@aws-sdk/middleware-sdk-s3': 3.972.98
+      '@aws-sdk/middleware-sdk-s3': 3.972.99
       tslib: 2.9.1
 
   '@aws-sdk/middleware-user-agent@3.972.95':
@@ -9352,7 +9336,7 @@ snapshots:
 
   '@aws-sdk/signature-v4-multi-region@3.984.0':
     dependencies:
-      '@aws-sdk/middleware-sdk-s3': 3.972.98
+      '@aws-sdk/middleware-sdk-s3': 3.972.99
       '@aws-sdk/types': 3.975.2
       '@smithy/protocol-http': 5.6.2
       '@smithy/signature-v4': 5.7.6
@@ -9382,7 +9366,7 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.9.1
 
-  '@aws-sdk/token-providers@3.1196.0':
+  '@aws-sdk/token-providers@3.1197.0':
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/nested-clients': 3.998.10
@@ -9760,7 +9744,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.201.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      axios: 1.21.1
+      axios: 1.22.0
       execa: 10.2.1
       gray-matter: 4.0.3
       lru-cache: 11.5.3
@@ -9811,7 +9795,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.201.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      axios: 1.21.1
+      axios: 1.22.0
       execa: 10.2.1
       gray-matter: 4.0.3
       lru-cache: 11.5.3
@@ -9862,7 +9846,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.201.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      axios: 1.21.1
+      axios: 1.22.0
       execa: 10.2.1
       gray-matter: 4.0.3
       lru-cache: 11.5.3
@@ -9913,7 +9897,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.201.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      axios: 1.21.1
+      axios: 1.22.0
       execa: 10.2.1
       gray-matter: 4.0.3
       lru-cache: 11.5.3
@@ -9964,7 +9948,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.201.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      axios: 1.21.1
+      axios: 1.22.0
       execa: 10.2.1
       gray-matter: 4.0.3
       lru-cache: 11.5.3
@@ -10015,7 +9999,7 @@ snapshots:
       '@opentelemetry/api-logs': 0.201.1
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      axios: 1.21.1
+      axios: 1.22.0
       execa: 10.2.1
       gray-matter: 4.0.3
       lru-cache: 11.5.3
@@ -10370,7 +10354,7 @@ snapshots:
 
   '@larksuiteoapi/node-sdk@1.78.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)':
     dependencies:
-      axios: 1.22.0
+      axios: 1.23.0
       lodash.identity: 3.0.0
       lodash.merge: 4.6.2
       lodash.pickby: 4.6.0
@@ -11307,12 +11291,12 @@ snapshots:
     dependencies:
       '@testing-library/dom': 10.4.2
 
-  '@thi.ng/bitstream@2.4.57':
+  '@thi.ng/bitstream@2.4.58':
     dependencies:
-      '@thi.ng/errors': 2.6.19
+      '@thi.ng/errors': 2.6.20
     optional: true
 
-  '@thi.ng/errors@2.6.19':
+  '@thi.ng/errors@2.6.20':
     optional: true
 
   '@tokenizer/inflate@0.4.1':
@@ -11915,27 +11899,16 @@ snapshots:
 
   aws4@1.13.2: {}
 
-  axios@1.21.0:
-    dependencies:
-      follow-redirects: 1.16.2
-      form-data: 4.0.6
-      https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
-    transitivePeerDependencies:
-      - debug
-      - supports-color
-
-  axios@1.21.1:
+  axios@1.22.0:
     dependencies:
       follow-redirects: 1.16.3
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  axios@1.22.0:
+  axios@1.23.0:
     dependencies:
       follow-redirects: 1.16.3
       form-data: 4.0.6
@@ -12143,7 +12116,7 @@ snapshots:
     dependencies:
       '@azure/core-rest-pipeline': 1.22.2
       '@azure/msal-node': 2.16.3
-      axios: 1.21.0
+      axios: 1.23.0
       botbuilder-core: 4.23.3(encoding@0.1.13)
       botbuilder-stdlib: 4.23.3-internal
       botframework-connector: 4.23.3(encoding@0.1.13)
@@ -12168,7 +12141,7 @@ snapshots:
       '@azure/identity': 4.13.0
       '@azure/msal-node': 2.16.3
       '@types/jsonwebtoken': 9.0.6
-      axios: 1.21.0
+      axios: 1.23.0
       base64url: 3.0.1
       botbuilder-stdlib: 4.23.3-internal
       botframework-schema: 4.23.3
@@ -13095,8 +13068,6 @@ snapshots:
 
   flatbuffers@25.9.23:
     optional: true
-
-  follow-redirects@1.16.2: {}
 
   follow-redirects@1.16.3: {}
 
@@ -15035,7 +15006,7 @@ snapshots:
   plivo@4.79.0:
     dependencies:
       '@types/node': 14.18.63
-      axios: 1.22.0
+      axios: 1.23.0
       base-64: 0.1.0
       build-url: 1.3.3
       form-data: 4.0.6
@@ -15144,8 +15115,6 @@ snapshots:
       forwarded: 0.2.0
       ipaddr.js: 1.9.1
 
-  proxy-from-env@2.1.0: {}
-
   psl@1.15.0:
     dependencies:
       punycode: 2.3.1
@@ -15244,7 +15213,7 @@ snapshots:
 
   qoa-format@1.0.1:
     dependencies:
-      '@thi.ng/bitstream': 2.4.57
+      '@thi.ng/bitstream': 2.4.58
     optional: true
 
   qs@6.17.1:
@@ -16355,7 +16324,7 @@ snapshots:
 
   twilio@5.12.2:
     dependencies:
-      axios: 1.21.0
+      axios: 1.23.0
       dayjs: 1.11.19
       https-proxy-agent: 5.0.1
       jsonwebtoken: 9.0.3
