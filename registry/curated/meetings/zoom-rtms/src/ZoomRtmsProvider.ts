@@ -155,13 +155,14 @@ function endedAtOf(webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>):
 }
 
 /**
- * The same end on the provider's own clock: when the delivery was accepted, less the time from the event to the delivery,
- * which Zoom's two times tell (https://developers.zoom.us/docs/api/webhooks/, "Delivery latency"). So neither a delivery
- * Zoom had to repeat nor a clock of its own moves it.
+ * The same end on the provider's own clock: when the delivery was accepted, less the time from that end to the delivery,
+ * which Zoom's own times tell (https://developers.zoom.us/docs/api/webhooks/, "Delivery latency"). So neither a delivery
+ * Zoom had to repeat nor a clock of its own moves it. The end is the one {@link endedAtOf} gives, the earlier of the
+ * event's two times: an event dated after the removal it names tells of a grant that ended at the removal.
  */
 function endedHereOf(webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>, entry: InboxEntry<ZoomInboxValue>): number {
   const sentAt = Number(headerOf(entry.value.headers, ZOOM_TIMESTAMP_HEADER)) * 1_000;
-  return entry.acceptedAt - (sentAt - webhook.at);
+  return entry.acceptedAt - (sentAt - endedAtOf(webhook));
 }
 
 /** A body's text. */

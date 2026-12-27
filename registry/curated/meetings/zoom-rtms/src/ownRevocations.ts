@@ -103,8 +103,10 @@ function answers(end: GrantEnd, record: ZoomOwnRevocation): boolean {
   if (end.endedAt - record.startedAt > OWN_REVOCATION_WINDOW_MS) return false;
   // before our call: the person's too, delivered late
   if (record.startedAt - end.endedHere > BEFORE_RECORD_MS) return false;
-  // a connection made since our call that was no longer new as the grant ended: a newer grant, and the event is the end of that one
-  return !end.madeAt.some((made) => made > record.startedAt && end.endedAt - made >= NEWER_GRANT_MS);
+  // a connection made since our call that was no longer new as the grant ended: a newer grant, and the event is the end of
+  // that one. Its age is read on the provider's clock, the one the connection's time was written on: by Zoom's, a clock that
+  // runs ahead of ours would make a connection of a second ago look older than it is
+  return !end.madeAt.some((made) => made > record.startedAt && end.endedHere - made >= NEWER_GRANT_MS);
 }
 
 /**

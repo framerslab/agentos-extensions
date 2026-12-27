@@ -145,6 +145,15 @@ export interface ZoomTokenKeeperOptions {
 const DISCONNECT_ROUNDS = 5;
 const NOT_ASKED: ZoomRevocation = { outcome: 'not_asked' };
 
+/**
+ * Marks a connection closing under the lease it was read in, and answers it so. A dispatch finds it closing from then on
+ * and starts no run on it, also while the keeper is between this lease and the one it asks Zoom in.
+ */
+async function markedClosing(store: IZoomTokenStore, connection: ZoomConnection): Promise<ZoomConnection> {
+  await store.markClosing(connection.ownerRef, connection.generation);
+  return { ...connection, closing: true };
+}
+
 /** What a disconnect found before it writes anything down: a connection to revoke, or none, and whether it removed one whose grant was dead. */
 type Readied = { connection: ZoomConnection } | { connection?: undefined; removed: boolean };
 
@@ -269,7 +278,9 @@ export class ZoomTokenKeeper {
    * records ({@link ZoomTokenKeeper.recordRevocations}) writes one before it asks, and asks nothing when it cannot. What
    * may take long, the wait for the owner's lease and the refresh, comes before the record, so that the record's time is
    * close to the grant's end. When Zoom cannot be asked within {@link ASK_WITHIN_MS} of the record it begins again, and
-   * after five rounds it rejects, with the connection kept and Zoom asked nothing.
+   * after five rounds it rejects, with the connection kept and Zoom asked nothing. The connection is marked closing under
+   * the first lease, so no run is started on it while the keeper is between that lease and the one Zoom is asked in; one a
+   * disconnect gave up on stays closing until a disconnect ends it.
    */
   async disconnect(ownerRef: string): Promise<boolean> {
     for (let round = 0; round < DISCONNECT_ROUNDS; round += 1) {
@@ -286,16 +297,16 @@ export class ZoomTokenKeeper {
       const held = await store.get(ownerRef);
       if (held === undefined) return { removed: false };
       const now = this.clock();
-      if (held.expiresAt - this.skewMs > now) return { connection: held };
+      if (held.expiresAt - this.skewMs > now) return { connection: await markedClosing(store, held) };
       let tokens: ZoomTokenSet;
       try {
         tokens = await refreshZoomToken(this.options.oauth, held.refreshToken, now);
       } catch (error) {
         if (error instanceof ZoomOAuthError && error.dead) return { removed: await store.remove(ownerRef, held.version) };
-        return { connection: held };
+        return { connection: await markedClosing(store, held) };
       }
       const written = await store.rotate(ownerRef, held.version, tokens, now);
-      return written === undefined ? { removed: false } : { connection: written.connection };
+      return written === undefined ? { removed: false } : { connection: await markedClosing(store, written.connection) };
     });
   }
 
