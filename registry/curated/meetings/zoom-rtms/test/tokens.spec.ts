@@ -270,13 +270,17 @@ describe('ZoomTokenKeeper', () => {
     }
     expect(found).toEqual(Object.fromEntries(cases.map(([name, expected]) => [name, expected])));
   });
-  it('writes a new record when the owner connected anew before Zoom was asked, and when the lease came more than five seconds after the record', async () => {
+  it("writes a new record when a new connection had taken the owner's place before Zoom was asked, and when the lease came more than five seconds after the record", async () => {
     const h = await recorded({ t: 1_000 });
     const accept = h.inbox.accept.bind(h.inbox);
     let anew: ZoomConnection | undefined;
     h.inbox.accept = async (entry) => {
       const kept = await accept(entry);
-      anew ??= await h.keeper.connect({ ownerRef: 'owner-1', zoomUserId: 'u-1', zoomAccountId: 'a-1', tokens: { accessToken: 'access-anew', refreshToken: 'refresh-anew', expiresAt: 3_601_000, scope: '' } });
+      // the connection went and the owner made a new one in between; over one that is closing none can be made
+      if (anew === undefined) {
+        await h.store.remove('owner-1');
+        anew = await h.keeper.connect({ ownerRef: 'owner-1', zoomUserId: 'u-1', zoomAccountId: 'a-1', tokens: { accessToken: 'access-anew', refreshToken: 'refresh-anew', expiresAt: 3_601_000, scope: '' } });
+      }
       return kept;
     };
     expect(await h.keeper.disconnect('owner-1')).toBe(true);
@@ -315,13 +319,19 @@ describe('ZoomTokenKeeper', () => {
     const h = await recorded({ t: 1_000 });
     const accept = h.inbox.accept.bind(h.inbox);
     const between: Array<boolean | undefined> = [];
-    // the record is written between the two leases: what stands in the store then is what a dispatch would find
+    let refused = '';
+    // the record is written between the two leases: what stands in the store then is what a dispatch would find, and
+    // a connection of the owner made then is refused, as over any connection that is closing
     h.inbox.accept = async (entry) => {
       between.push((await h.store.get('owner-1'))?.closing);
+      await h.keeper.connect({ ownerRef: 'owner-1', zoomUserId: 'u-1', zoomAccountId: 'a-1', tokens: { accessToken: 'access-anew', refreshToken: 'refresh-anew', expiresAt: 3_601_000, scope: '' } })
+        .catch((error: Error) => { refused = error.message; });
       return accept(entry);
     };
     expect(await h.keeper.disconnect('owner-1')).toBe(true);
     expect(between).toEqual([true]);
+    expect(refused).toBe('connection closure pending');
+    expect(h.z.state.revoked).toEqual(['access-1']);
     expect(await h.store.get('owner-1')).toBeUndefined();
   });
   it('waits for a connection that is being written, and ends it', async () => {
