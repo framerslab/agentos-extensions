@@ -542,8 +542,8 @@ importers:
   registry/curated/channels/sms:
     dependencies:
       twilio:
-        specifier: ^5.12.2
-        version: 5.12.2
+        specifier: ^6.4.1
+        version: 6.4.1
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.17
@@ -2650,8 +2650,8 @@ importers:
   registry/curated/voice/twilio:
     dependencies:
       twilio:
-        specifier: ^5.0.0
-        version: 5.12.2
+        specifier: ^6.4.1
+        version: 6.4.1
     devDependencies:
       '@framers/agentos':
         specifier: ^0.24.17
@@ -7920,10 +7920,6 @@ packages:
   scheduler@0.28.0:
     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
 
-  scmp@2.1.0:
-    resolution: {integrity: sha512-o/mRQGk9Rcer/jEEw/yw4mwo3EU/NvYvp577/Btqrym9Qy5/MdWGBqipbALgd2lrdWTJ5/gqDusxfnQBxOxT2Q==}
-    deprecated: Just use Node.js's crypto.timingSafeEqual()
-
   section-matter@1.0.0:
     resolution: {integrity: sha512-vfD3pmTzGpufjScBh50YHKzEu2lxBWhVEHsNGoEXmCmn2hKGfeNLYMzCJpe8cD7gqX7TJluOVpBkAequ6dgMmA==}
     engines: {node: '>=4'}
@@ -8350,9 +8346,9 @@ packages:
   twemoji-parser@11.0.2:
     resolution: {integrity: sha512-5kO2XCcpAql6zjdLwRwJjYvAZyDy3+Uj7v1ipBzLthQmDL7Ce19bEqHr3ImSNeoSW2OA8u02XmARbXHaNO8GhA==}
 
-  twilio@5.12.2:
-    resolution: {integrity: sha512-yjTH04Ig0Z3PAxIXhwrto0IJC4Gv7lBDQQ9f4/P9zJhnxVdd+3tENqBMJOtdmmRags3X0jl2IGKEQefCEpJE9g==}
-    engines: {node: '>=14.0'}
+  twilio@6.4.1:
+    resolution: {integrity: sha512-FFnT8t4mPd5pRyu6c05K40wwn/50Xsqe0Ig47Myqdl1HqsdlIwxoCfb1Pm9LdzH8cwY158XjIy3FI8e45kkG/g==}
+    engines: {node: '>=20.0.0'}
 
   twitter-api-v2@1.29.0:
     resolution: {integrity: sha512-v473q5bwme4N+DWSg6qY+JCvfg1nSJRWwui3HUALafxfqCvVkKiYmS/5x/pVeJwTmyeBxexMbzHwnzrH4h6oYQ==}
@@ -11561,7 +11557,7 @@ snapshots:
       obug: 3.0.0
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.19.17)(@vitest/coverage-v8@5.1.2)(jsdom@31.2.0(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@22.19.17)(sass@1.107.1)(yaml@2.9.1))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@20.19.32)(@vitest/coverage-v8@5.1.2)(jsdom@31.2.0(@noble/hashes@2.0.1))(vite@7.3.7(@types/node@20.19.32)(sass@1.107.1)(yaml@2.9.1))
 
   '@vitest/istanbul-lib-coverage@2.1.1': {}
 
@@ -15525,8 +15521,6 @@ snapshots:
 
   scheduler@0.28.0: {}
 
-  scmp@2.1.0: {}
-
   section-matter@1.0.0:
     dependencies:
       extend-shallow: 2.0.1
@@ -16277,14 +16271,13 @@ snapshots:
 
   twemoji-parser@11.0.2: {}
 
-  twilio@5.12.2:
+  twilio@6.4.1:
     dependencies:
       axios: 1.23.0
-      dayjs: 1.11.19
+      dayjs: 1.11.23
       https-proxy-agent: 5.0.1
       jsonwebtoken: 9.0.3
       qs: 6.17.1
-      scmp: 2.1.0
       xmlbuilder: 13.0.2
     transitivePeerDependencies:
       - debug
