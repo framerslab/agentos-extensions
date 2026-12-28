@@ -682,7 +682,8 @@ export class BlueskyService {
         await agent.sessionManager.refreshSession();
       } catch (error) {
         if (this.refreshFailure) throw this.refreshFailure;
-        if ((error as { error?: unknown } | undefined)?.error === 'InvalidDID') {
+        const refreshErr = error as { error?: unknown; message?: unknown } | undefined;
+        if (refreshErr?.error === 'InvalidDID' || refreshErr?.message === 'InvalidDID') {
           throw identityMismatch();
         }
         throw error;
