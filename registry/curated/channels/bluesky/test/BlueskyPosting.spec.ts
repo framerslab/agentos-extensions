@@ -359,7 +359,10 @@ describe('Bluesky posting', () => {
     const service = await initialized();
     const result = await service.createPost('Sky', { external: card }).catch(() => undefined);
     expect(pds.calls).toEqual([
-      'com.atproto.server.createSession', 'com.atproto.server.refreshSession', 'com.atproto.repo.createRecord',
+      'com.atproto.server.createSession',
+      'com.atproto.server.refreshSession',
+      'com.atproto.server.getSession',
+      'com.atproto.repo.createRecord',
     ]);
     expect(result?.uri).toBe(`at://${alice.did}/app.bsky.feed.post/${tid}`);
   });

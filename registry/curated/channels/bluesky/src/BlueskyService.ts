@@ -573,14 +573,17 @@ export class BlueskyService {
           const response = await fetch(request);
           // The SDK reports unlisted 4xx codes as 400, so keep the sign-in status.
           if (url.pathname === '/xrpc/com.atproto.server.createSession') loginStatus = response.status;
-          if (url.pathname === '/xrpc/com.atproto.server.refreshSession' && !response.ok) {
-            // The SDK ignores a failed refresh, so keep its answer for the post that asked for it.
+          if (url.pathname === '/xrpc/com.atproto.server.refreshSession') {
             const body = await response.clone().json().catch(() => undefined) as
-              { error?: unknown; message?: unknown } | undefined;
-            this.refreshFailure = postError({
-              status: response.status, error: body?.error, message: body?.message,
-              headers: Object.fromEntries(response.headers),
-            }, this.credentials(), false, response.status);
+              (Partial<AtpSessionData> & { error?: unknown; message?: unknown }) | undefined;
+            this.remember(body as AtpSessionData | undefined);
+            if (!response.ok) {
+              // The SDK ignores a failed refresh, so keep its answer for the post that asked for it.
+              this.refreshFailure = postError({
+                status: response.status, error: body?.error, message: body?.message,
+                headers: Object.fromEntries(response.headers),
+              }, this.credentials(), false, response.status);
+            }
           }
           return response;
         },
@@ -675,7 +678,16 @@ export class BlueskyService {
     // point the call holds one token and a token error ends the call.
     if (agent.session && expiresSoon(agent.session.accessJwt)) {
       this.refreshFailure = undefined;
-      await agent.sessionManager.refreshSession();
+      try {
+        await agent.sessionManager.refreshSession();
+      } catch (error) {
+        if (this.refreshFailure) throw this.refreshFailure;
+        const refreshErr = error as { error?: unknown; message?: unknown } | undefined;
+        if (refreshErr?.error === 'InvalidDID' || refreshErr?.message === 'InvalidDID') {
+          throw identityMismatch();
+        }
+        throw error;
+      }
       if (this.refreshFailure) throw this.refreshFailure;
     }
     const session = { ...this.checkSession(agent) };
