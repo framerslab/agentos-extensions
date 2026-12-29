@@ -490,7 +490,7 @@ describe('ContentExtractionService', () => {
         ]),
       ),
       'only opening brackets': '<'.repeat(N),
-      'quotes that never close': `<a ${`x='`.repeat(N / 3)}>`,
+      'quotes that never close': `<a ${`x='`.repeat(N / 3)}>text</a>`,
     };
 
     it.each(Object.entries(pages))('%s', async (_name, html) => {
@@ -515,6 +515,21 @@ describe('ContentExtractionService', () => {
     }, 20_000);
   });
 
+  it('reads captions, and gives up at once on a video page or captions written to be slow', async () => {
+    const watch = '{"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=1\\u0026lang=en"}]}}}';
+    const read = async (page: string, captions: string) => {
+      mockGet.mockReset();
+      mockGet.mockResolvedValueOnce({ data: { title: 'T' } }).mockResolvedValueOnce({ data: page }).mockResolvedValueOnce({ data: captions });
+      return (await service.extractYouTube('dQw4w9WgXcQ')).transcript;
+    };
+    expect(await read(watch, '<transcript><text start="0">Rock &amp; roll</text><text start="1">is here</text></transcript>')).toBe('Rock & roll is here');
+    expect(mockGet.mock.calls[2][0]).toBe('https://www.youtube.com/api/timedtext?v=1&lang=en');
+    const started = performance.now();
+    await read('"captions":{'.repeat(10_000), '');
+    await read(watch, '<text>'.repeat(20_000));
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 20_000);
+
   it('reads attributes in any order and quoting, and keeps a tag from matching a longer name', async () => {
     mockGet.mockResolvedValue({ data: `<head><meta content='By Ada' data-x name=author><META PROPERTY="og:site_name" CONTENT="Site"></head>
       <body><blockquote>Said <b>once</b></blockquote><p><a class="k" href='/next'>Next <i>page</i></a><img alt="A cat" src="cat.png"></p></body>` });
@@ -525,7 +540,7 @@ describe('ContentExtractionService', () => {
   });
 
   it('reads the strings of a document in the order it shows them', async () => {
-    mockGet.mockResolvedValue({ data: Buffer.from('stream\r\n[(Hel) -20 (lo)] TJ (World) Tj (hidden) Td\r\nendstream', 'latin1') });
-    expect((await service.extractPdf('https://example.com/doc.pdf')).content).toBe('Hello\nWorld');
+    mockGet.mockResolvedValue({ data: Buffer.from('stream\r\n[(Hel) -20 (lo)] TJ (at the endstream) Tj (hidden) Td\r\nendstream', 'latin1') });
+    expect((await service.extractPdf('https://example.com/doc.pdf')).content).toBe('Hello\nat the endstream');
   });
 });

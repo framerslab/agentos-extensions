@@ -5,10 +5,11 @@ function* streams(pdf: string): Generator<string> {
   for (let at = pdf.indexOf('stream'); at !== -1; ) {
     const from = pdf.startsWith('\r\n', at + 6) ? at + 8 : pdf[at + 6] === '\n' ? at + 7 : -1;
     if (from === -1) { at = pdf.indexOf('stream', at + 6); continue; }
-    const end = pdf.indexOf('endstream', from);
+    // On a line of its own: the word can be part of the text a stream shows.
+    const end = pdf.indexOf('\nendstream', from - 1);
     if (end === -1) return;
-    yield pdf.slice(from, end);
-    at = pdf.indexOf('stream', end + 9);
+    yield pdf.slice(from, Math.max(from, end));
+    at = pdf.indexOf('stream', end + 10);
   }
 }
 

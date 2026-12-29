@@ -170,22 +170,15 @@ export class ContentExtractionService {
       });
       const pageHtml = pageRes.data as string;
 
-      // Extract captions from the page data
-      const captionMatch = pageHtml.match(/"captions":\s*(\{[\s\S]*?"playerCaptionsTracklistRenderer"[\s\S]*?\})\s*,\s*"/);
-      if (captionMatch) {
-        const captionData = captionMatch[1];
-        const urlMatch = captionData.match(/"baseUrl"\s*:\s*"([^"]+)"/);
-        if (urlMatch) {
-          const captionUrl = urlMatch[1].replace(/\\u0026/g, '&');
-          const captionRes = await this.httpClient.get(captionUrl);
-          const captionXml = captionRes.data as string;
-          // Extract text from XML caption format
-          const textSegments = captionXml.match(/<text[^>]*>([\s\S]*?)<\/text>/g) ?? [];
-          transcript = textSegments
-            .map((seg) => seg.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&quot;/g, '"'))
-            .join(' ')
-            .trim();
-        }
+      // The first caption track's address follows this key in the page's data.
+      const tracks = pageHtml.indexOf('"playerCaptionsTracklistRenderer"');
+      const captionUrl = tracks === -1 ? undefined : /"baseUrl"\s*:\s*"([^"]+)"/.exec(pageHtml.slice(tracks))?.[1];
+      if (captionUrl) {
+        const captionRes = await this.httpClient.get(captionUrl.replace(/\\u0026/g, '&'));
+        transcript = [...elements(captionRes.data as string, 'text')]
+          .map(({ inner }) => this.decodeEntities(withoutTags(inner)))
+          .join(' ')
+          .trim();
       }
     } catch {
       transcript = '(Transcript not available)';
