@@ -69,7 +69,7 @@ session.on('reply_transcript', ({ text, transcript, verdict }) => {
 });
 ```
 
-The transcript comes after the reply's audio, so it reports a reading and does not stop one. A host that must not play a wrong sentence holds each sentence's audio until its `reply_transcript`.
+The transcript comes after the reply's audio, so it reports a reading and does not stop one, however few words the two share: the sentence has been played by then, and "5:30" read as "five thirty" shares none of its words. A host that must not play a wrong sentence holds each sentence's audio until its `reply_transcript`. A sentence whose `utterance_complete` comes with no `reply_transcript` before it could not be checked.
 
 ## Configuration
 
