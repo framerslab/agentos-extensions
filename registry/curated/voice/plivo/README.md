@@ -49,9 +49,9 @@ Credentials resolve from a nonempty direct option, then `options.secrets`, then 
 | `callManager` | None | None | No | Exposed pack-owned manager |
 | `priority` | None | None | No | `50` |
 | `logger` (context field) | None | None | No | Unset |
-| No option, webhook verification | None | `NODE_ENV`, then `PLIVO_SKIP_SIGNATURE` | No | Unset |
+| No option, webhook verification | None | `PLIVO_SKIP_SIGNATURE` | No | Unset |
 
-When signature headers are missing, `NODE_ENV` equal to `development` or `PLIVO_SKIP_SIGNATURE` equal to `true` allows the webhook. These variables do not bypass a signature mismatch when headers are present.
+`PLIVO_SKIP_SIGNATURE=true` takes a webhook with no signature headers, for local work. It does not let a wrong signature pass.
 
 ## Tools
 
@@ -79,7 +79,7 @@ Construction registers the provider on the selected manager. Activation initiali
 
 The tool has side effects: it places calls, speaks into active calls and terminates calls. Its default call mode is `conversation`. The service's default speech voice is `Polly.Joanna`. Notify XML speaks a message then hangs up. Conversation XML uses speech input, sets `GetInput`'s `executionTimeout` to `30`, and redirects to the webhook URL. The provider generates answer XML during call initiation but does not store or serve it. The hosting application must expose a public answer endpoint that returns the XML. The answer URL appends `callId` and `mode` query parameters and uses POST.
 
-Webhook parsing accepts a pre-parsed body, JSON or form-encoded data. A payload without `CallUUID` produces no call events. `Speech` produces a final transcript; call statuses and hangup causes map to call state events. `Digits` is declared but is not emitted as an event. Verification uses HMAC with `sha256` over the request URL plus nonce, authenticated with the resolved token.
+Webhook parsing accepts a pre-parsed body, JSON or form-encoded data. A payload without `CallUUID` produces no call events. `Speech` produces a final transcript; call statuses and hangup causes map to call state events. `Digits` is declared but is not emitted as an event. A webhook is taken only when Plivo signed it: AgentOS's own Plivo provider checks `X-Plivo-Signature-V3` over the address, its query, the fields and the nonce, with the resolved token.
 
 ## Host call manager binding
 
@@ -87,7 +87,7 @@ The existing `options.callManager` is now exposed through the returned pack's `b
 
 The voice-provider descriptor remains the raw Plivo provider and carries a read-only `binding` property for registry consumers. With no injected manager, construction creates an accessible pack-owned manager and places no call. Deactivation disposes only that original owned manager. Injected and replacement managers remain host-owned.
 
-This binding does not change the pack's legacy answer XML, callback identities or signature behavior. Select the core carrier profile explicitly for durable carrier guarantees. The declared core peer floor is required for the binding API.
+This binding does not change the pack's legacy answer XML or callback identities. Select the core carrier profile explicitly for durable carrier guarantees. The declared core peer floor is required for the binding API.
 
 ## Releases
 

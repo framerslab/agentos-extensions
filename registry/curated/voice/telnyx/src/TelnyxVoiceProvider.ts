@@ -21,6 +21,7 @@ import type {
   WebhookParseResult,
   WebhookVerificationResult,
 } from '@framers/agentos';
+import { TelnyxVoiceProvider as CoreTelnyxVoiceProvider } from '@framers/agentos/io/channels/telephony';
 import { TelnyxVoiceService, type TelnyxServiceConfig } from './TelnyxVoiceService';
 
 // ============================================================================
@@ -94,57 +95,25 @@ export class TelnyxVoiceProvider implements IVoiceCallProvider {
   readonly name = 'telnyx' as const;
   private readonly service: TelnyxVoiceService;
   private readonly config: TelnyxServiceConfig;
+  /** Core's provider, for its signature check alone. */
+  private readonly signatures: CoreTelnyxVoiceProvider;
 
   constructor(service: TelnyxVoiceService, config: TelnyxServiceConfig) {
     this.service = service;
     this.config = config;
+    const { apiKey, connectionId, publicKey, allowUnverifiedWebhooks } = config;
+    this.signatures = new CoreTelnyxVoiceProvider({ apiKey, connectionId, publicKey, allowUnverifiedWebhooks });
   }
 
   // ── Webhook Processing ──
 
   /**
-   * Verify a Telnyx webhook using Ed25519 signature.
-   *
-   * Telnyx sends two headers for verification:
-   * - `telnyx-signature-v2`: Base64-encoded Ed25519 signature
-   * - `telnyx-signature-timestamp`: Unix timestamp string
-   *
-   * The signed content is: `${timestamp}|${rawBody}`
+   * Whether Telnyx signed a webhook, by core's check: Ed25519 over `${timestamp}|${body}`, in the
+   * `telnyx-signature-ed25519` and `telnyx-timestamp` headers, and no older than five minutes. Without a public key
+   * nothing can be checked and every webhook is refused, unless `allowUnverifiedWebhooks` was set for local work.
    */
   verifyWebhook(ctx: WebhookContext): WebhookVerificationResult {
-    const publicKey = this.config.publicKey;
-
-    // If no public key configured, skip verification (development mode)
-    if (!publicKey) {
-      return { valid: true };
-    }
-
-    const signature = this.getHeader(ctx.headers, 'telnyx-signature-v2');
-    const timestamp = this.getHeader(ctx.headers, 'telnyx-signature-timestamp');
-
-    if (!signature || !timestamp) {
-      return {
-        valid: false,
-        error: 'Missing telnyx-signature-v2 or telnyx-signature-timestamp header',
-      };
-    }
-
-    const body = typeof ctx.body === 'string' ? ctx.body : ctx.body.toString('utf-8');
-    const isValid = this.service.verifyWebhook(body, signature, timestamp, publicKey);
-
-    if (!isValid) {
-      return { valid: false, error: 'Ed25519 signature verification failed' };
-    }
-
-    // Check timestamp freshness (reject webhooks older than 5 minutes)
-    const timestampMs = parseInt(timestamp, 10) * 1000;
-    const now = Date.now();
-    const MAX_AGE_MS = 5 * 60 * 1000;
-    if (Math.abs(now - timestampMs) > MAX_AGE_MS) {
-      return { valid: false, error: 'Webhook timestamp is stale (>5 minutes)' };
-    }
-
-    return { valid: true };
+    return this.signatures.verifyWebhook(withLowerCaseHeaders(ctx));
   }
 
   /**
@@ -307,17 +276,9 @@ export class TelnyxVoiceProvider implements IVoiceCallProvider {
   }
 
   // ── Private Helpers ──
+}
 
-  /**
-   * Extract a single header value from the headers record.
-   * Handles both string and string[] header values.
-   */
-  private getHeader(
-    headers: Record<string, string | string[] | undefined>,
-    name: string,
-  ): string | undefined {
-    const value = headers[name] ?? headers[name.toLowerCase()];
-    if (Array.isArray(value)) return value[0];
-    return value;
-  }
+/** The request with its header names in lower case, as core's providers read them. */
+function withLowerCaseHeaders(ctx: WebhookContext): WebhookContext {
+  return { ...ctx, headers: Object.fromEntries(Object.entries(ctx.headers).map(([name, value]) => [name.toLowerCase(), value])) };
 }

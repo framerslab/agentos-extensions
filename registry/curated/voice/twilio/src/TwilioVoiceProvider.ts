@@ -49,8 +49,14 @@ const TWILIO_STATUS_MAP: Record<string, NormalizedCallEvent['kind']> = {
 // Provider
 // ============================================================================
 
+/** How many live conversations' streams are remembered. */
+const MAX_REMEMBERED_STREAMS = 5_000;
+
 export class TwilioVoiceProvider implements IVoiceCallProvider {
   readonly name: VoiceProviderName = 'twilio';
+
+  /** The TwiML that connects each live conversation's media stream, by call, so a spoken prompt can go back to it. */
+  private readonly streams = new Map<string, string>();
 
   constructor(private readonly service: TwilioVoiceService) {}
 
@@ -154,6 +160,12 @@ export class TwilioVoiceProvider implements IVoiceCallProvider {
         twiml,
       );
 
+      if (input.mode === 'conversation' && input.mediaStreamUrl) {
+        this.streams.set(call.sid, this.service.connectStreamTwiml(input.mediaStreamUrl, input.mediaStreamToken));
+        // Calls the far side ended are never hung up here: keep the newest few thousand.
+        if (this.streams.size > MAX_REMEMBERED_STREAMS) this.streams.delete(this.streams.keys().next().value!);
+      }
+
       return {
         providerCallId: call.sid,
         success: true,
@@ -171,18 +183,20 @@ export class TwilioVoiceProvider implements IVoiceCallProvider {
    * Hang up an active call by updating its status to 'completed'.
    */
   async hangupCall(input: HangupCallInput): Promise<void> {
+    this.streams.delete(input.providerCallId);
     await this.service.updateCall(input.providerCallId, { status: 'completed' });
   }
 
   /**
-   * Play TTS audio into an active call by updating it with inline TwiML.
-   * This redirects the call to new TwiML instructions containing a `<Say>` verb.
+   * Speaks into a live call by updating it with `<Say>` TwiML. That replaces the TwiML the call is running, its media
+   * stream included, so what follows the `<Say>` keeps the call going: a redirect to `continuationUrl`, else the
+   * conversation's own stream. A call with neither ends when the text is spoken.
    */
   async playTts(input: PlayTtsInput): Promise<void> {
-    const twiml = this.service.generateNotifyTwiml(
-      input.text,
-      input.voice || 'Polly.Joanna',
-    );
+    const twiml = this.service.generateSpeechTwiml(input.text, input.voice || 'Polly.Joanna', {
+      redirectTo: input.continuationUrl,
+      stream: this.streams.get(input.providerCallId),
+    });
     await this.service.updateCall(input.providerCallId, { twiml });
   }
 

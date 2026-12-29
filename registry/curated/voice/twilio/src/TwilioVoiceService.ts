@@ -179,20 +179,42 @@ export class TwilioVoiceService {
    * @returns TwiML XML string.
    */
   generateConversationTwiml(mediaStreamUrl: string, token?: string): string {
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<Response>',
+      this.connectStreamTwiml(mediaStreamUrl, token),
+      '</Response>',
+    ].join('\n');
+  }
+
+  /**
+   * Generate TwiML that speaks into a live call and then goes on: to `redirectTo`, else to `stream`, the
+   * `<Connect>` of {@link connectStreamTwiml}. With neither, the call ends once the text is spoken.
+   */
+  generateSpeechTwiml(text: string, voice: string, next: { redirectTo?: string; stream?: string } = {}): string {
+    const then = next.redirectTo ? `  <Redirect method="POST">${escapeXml(next.redirectTo)}</Redirect>` : next.stream;
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<Response>',
+      `  <Say voice="${escapeXml(voice)}">${escapeXml(text)}</Say>`,
+      ...(then ? [then] : []),
+      '</Response>',
+    ].join('\n');
+  }
+
+  /** The `<Connect>` element that opens a bidirectional media stream, for inside a `<Response>`. */
+  connectStreamTwiml(mediaStreamUrl: string, token?: string): string {
     const url = token
       ? `${mediaStreamUrl}${mediaStreamUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
       : mediaStreamUrl;
     const escapedUrl = escapeXml(url);
 
     return [
-      '<?xml version="1.0" encoding="UTF-8"?>',
-      '<Response>',
       '  <Connect>',
       `    <Stream url="${escapedUrl}">`,
       '      <Parameter name="direction" value="both"/>',
       '    </Stream>',
       '  </Connect>',
-      '</Response>',
     ].join('\n');
   }
 
