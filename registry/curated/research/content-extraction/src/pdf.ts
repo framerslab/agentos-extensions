@@ -19,7 +19,7 @@ export function shownText(pdf: string): string[] {
   for (const content of streams(pdf)) {
     // After the last closing parenthesis no string begins, so an opening one there is blanked instead of searched from.
     const strings = content.lastIndexOf(')') + 1;
-    const text = content.slice(0, strings) + content.slice(strings).replaceAll('(', ' ');
+    const text = content.slice(0, strings) + content.slice(strings).replace(/\(/g, ' ');
     let array: string[] | null = null;
     let ready: string | null = null;
     let after = 0;
