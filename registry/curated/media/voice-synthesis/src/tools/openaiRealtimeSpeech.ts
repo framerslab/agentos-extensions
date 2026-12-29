@@ -78,6 +78,7 @@ function messageOf(error: unknown): string {
 export async function speakOnce(request: RealtimeSpeechRequest): Promise<RealtimeClip> {
   const { text, timeoutMs, maxBytes } = request;
   const started = Date.now();
+  const tookTooLong = (): Error => new Error(`openai took longer than ${timeoutMs} ms (requestTimeoutMs), so the request was stopped.`);
   const provider = new OpenAIRealtimeTTS({
     apiKey: request.apiKey,
     model: request.model,
@@ -87,11 +88,30 @@ export async function speakOnce(request: RealtimeSpeechRequest): Promise<Realtim
     ...(request.socketFactory ? { socketFactory: request.socketFactory } : {}),
   });
 
+  // The call has one deadline, the opening included. `OpenAIRealtimeTTS` gives each key of a list it tries the whole
+  // `connectTimeoutMs` and cannot be told to stop opening, so the opening is raced against the deadline: the call
+  // ends there, the attempt in progress ends at its own connect timeout, and a session that opens later is closed.
   let session;
+  let expired = false;
+  let openingTimer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    openingTimer = setTimeout(() => {
+      expired = true;
+      reject(tookTooLong());
+    }, timeoutMs);
+  });
+  const opening = provider.startSession({ voice: request.voice });
   try {
-    session = await provider.startSession({ voice: request.voice });
+    session = await Promise.race([opening, deadline]);
   } catch (error) {
-    throw new Error(`openai's Realtime session did not open: ${messageOf(error)}`);
+    if (!expired) throw new Error(`openai's Realtime session did not open: ${messageOf(error)}`);
+    opening.then(
+      (late) => late.close(),
+      () => {},
+    );
+    throw error;
+  } finally {
+    clearTimeout(openingTimer);
   }
 
   const frames: Buffer[] = [];
@@ -131,7 +151,7 @@ export async function speakOnce(request: RealtimeSpeechRequest): Promise<Realtim
       if (!closedHere) dropped = true;
     });
     timer = setTimeout(() => {
-      failure ??= new Error(`openai took longer than ${timeoutMs} ms (requestTimeoutMs), so the request was stopped.`);
+      failure ??= tookTooLong();
       close();
     }, Math.max(0, timeoutMs - (Date.now() - started)));
 
