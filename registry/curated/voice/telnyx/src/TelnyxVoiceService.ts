@@ -8,7 +8,6 @@
  * @module @framers/agentos-ext-voice-telnyx/TelnyxVoiceService
  */
 
-import { createVerify } from 'node:crypto';
 
 // ============================================================================
 // Configuration
@@ -19,8 +18,10 @@ export interface TelnyxServiceConfig {
   apiKey: string;
   /** Telnyx Call Control Application connection ID. */
   connectionId: string;
-  /** Ed25519 public key for webhook signature verification (base64-encoded). */
+  /** Ed25519 public key for webhook signature verification (base64-encoded). Without it every webhook is refused. */
   publicKey?: string;
+  /** Takes webhooks unchecked while no `publicKey` is set. For local work only. */
+  allowUnverifiedWebhooks?: boolean;
   /** Default E.164 "from" number for outbound calls. */
   fromNumber?: string;
 }
@@ -210,53 +211,6 @@ export class TelnyxVoiceService {
   }
 
   // ── Webhook Verification ──
-
-  /**
-   * Verify a Telnyx webhook using Ed25519 signature verification.
-   *
-   * Telnyx signs webhooks with Ed25519. The signature is in the
-   * `telnyx-signature-v2` header and the timestamp in
-   * `telnyx-signature-timestamp`. The signed content is:
-   * `${timestamp}|${body}`
-   *
-   * @param body - Raw request body as string.
-   * @param signature - Base64-encoded Ed25519 signature from header.
-   * @param timestamp - Timestamp string from header.
-   * @param publicKey - Base64-encoded Ed25519 public key.
-   * @returns Whether the signature is valid.
-   */
-  verifyWebhook(
-    body: string,
-    signature: string,
-    timestamp: string,
-    publicKey: string,
-  ): boolean {
-    try {
-      const signedPayload = `${timestamp}|${body}`;
-
-      // Construct the DER-encoded Ed25519 public key
-      // Ed25519 public keys are 32 bytes; DER prefix for Ed25519 is fixed
-      const ED25519_DER_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
-      const rawKey = Buffer.from(publicKey, 'base64');
-      const derKey = Buffer.concat([ED25519_DER_PREFIX, rawKey]);
-
-      const verifier = createVerify('Ed25519');
-      // Node.js createVerify with Ed25519 doesn't use a separate digest
-      // but we need to use the verify API with the key object
-      verifier.update(signedPayload);
-      verifier.end();
-
-      const keyObject = require('node:crypto').createPublicKey({
-        key: derKey,
-        format: 'der',
-        type: 'spki',
-      });
-
-      return verifier.verify(keyObject, Buffer.from(signature, 'base64'));
-    } catch {
-      return false;
-    }
-  }
 
   // ── Private ──
 

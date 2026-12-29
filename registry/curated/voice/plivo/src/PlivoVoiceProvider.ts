@@ -33,6 +33,7 @@ import type {
   WebhookParseResult,
   WebhookVerificationResult,
 } from '@framers/agentos';
+import { PlivoVoiceProvider as CorePlivoVoiceProvider } from '@framers/agentos/io/channels/telephony';
 import { PlivoVoiceService } from './PlivoVoiceService';
 
 // ============================================================================
@@ -153,46 +154,25 @@ function mapHangupCause(cause?: string): NormalizedCallEvent['kind'] | null {
 export class PlivoVoiceProvider implements IVoiceCallProvider {
   readonly name: VoiceProviderName = 'plivo';
 
-  constructor(private readonly service: PlivoVoiceService) {}
+  /** @param signatures - Core's provider, for its signature check alone. Without it every webhook is refused. */
+  constructor(
+    private readonly service: PlivoVoiceService,
+    private readonly signatures?: CorePlivoVoiceProvider,
+  ) {}
 
   // ── Webhook Processing ──
 
   /**
-   * Verify the authenticity of a Plivo webhook using V3 signature (HMAC-SHA256).
-   *
-   * Plivo sends:
-   *   - `X-Plivo-Signature-V3`: Base64-encoded HMAC-SHA256 signature
-   *   - `X-Plivo-Signature-V3-Nonce`: Random nonce used in signature computation
-   *
-   * The signature is computed as: HMAC-SHA256(authToken, requestUrl + nonce).
+   * Whether Plivo signed a webhook, by core's check: HMAC-SHA256 over the address, its query, the fields and the nonce,
+   * in the `X-Plivo-Signature-V3` and `X-Plivo-Signature-V3-Nonce` headers. `PLIVO_SKIP_SIGNATURE=true` takes a webhook
+   * with neither header, for local work.
    */
   verifyWebhook(ctx: WebhookContext): WebhookVerificationResult {
-    const signature = this.getHeader(ctx.headers, 'x-plivo-signature-v3');
-    const nonce = this.getHeader(ctx.headers, 'x-plivo-signature-v3-nonce');
-
-    if (!signature || !nonce) {
-      // Plivo also supports V2 (legacy) signatures — for V3-only enforcement,
-      // missing headers indicate an unsigned or tampered request.
-      // In development, allow unsigned webhooks to simplify testing.
-      if (process.env.NODE_ENV === 'development' || process.env.PLIVO_SKIP_SIGNATURE === 'true') {
-        return { valid: true };
-      }
-      return {
-        valid: false,
-        error: 'Missing X-Plivo-Signature-V3 or X-Plivo-Signature-V3-Nonce header',
-      };
-    }
-
-    const valid = this.service.verifySignature(
-      ctx.url,
-      nonce,
-      signature,
-      this.getAuthToken(),
-    );
-
-    return valid
-      ? { valid: true }
-      : { valid: false, error: 'Plivo HMAC-SHA256 signature mismatch' };
+    const request = withLowerCaseHeaders(ctx);
+    const unsigned = !request.headers['x-plivo-signature-v3'] && !request.headers['x-plivo-signature-v3-nonce'];
+    if (unsigned && process.env.PLIVO_SKIP_SIGNATURE === 'true') return { valid: true };
+    if (!this.signatures) return { valid: false, error: 'No Plivo auth token to check the signature with' };
+    return this.signatures.verifyWebhook(request);
   }
 
   /**
@@ -338,23 +318,6 @@ export class PlivoVoiceProvider implements IVoiceCallProvider {
   // ── Internal Helpers ──
 
   /**
-   * Extract a header value from the headers map (case-insensitive).
-   */
-  private getHeader(
-    headers: Record<string, string | string[] | undefined>,
-    name: string,
-  ): string | undefined {
-    // Headers may be stored with varying casing
-    const key = Object.keys(headers).find(
-      (k) => k.toLowerCase() === name.toLowerCase(),
-    );
-    if (!key) return undefined;
-
-    const value = headers[key];
-    return Array.isArray(value) ? value[0] : value;
-  }
-
-  /**
    * Parse the webhook body from form-encoded or JSON format.
    * Plivo sends form-encoded data by default (like Twilio).
    */
@@ -381,18 +344,6 @@ export class PlivoVoiceProvider implements IVoiceCallProvider {
     }
     return result as unknown as PlivoWebhookBody;
   }
-
-  /**
-   * Get the auth token from the service config.
-   * Used for signature verification.
-   */
-  private getAuthToken(): string {
-    // Access the service's config through a known property.
-    // The service exposes verifySignature which needs the token,
-    // but we also need it here for the provider-level verify.
-    // We store it during construction via the factory.
-    return (this as any)._authToken ?? '';
-  }
 }
 
 /**
@@ -403,7 +354,11 @@ export function createPlivoVoiceProvider(
   service: PlivoVoiceService,
   authToken: string,
 ): PlivoVoiceProvider {
-  const provider = new PlivoVoiceProvider(service);
-  (provider as any)._authToken = authToken;
-  return provider;
+  // The check needs the token alone.
+  return new PlivoVoiceProvider(service, new CorePlivoVoiceProvider({ authId: '', authToken }));
+}
+
+/** The request with its header names in lower case, as core's providers read them. */
+function withLowerCaseHeaders(ctx: WebhookContext): WebhookContext {
+  return { ...ctx, headers: Object.fromEntries(Object.entries(ctx.headers).map(([name, value]) => [name.toLowerCase(), value])) };
 }

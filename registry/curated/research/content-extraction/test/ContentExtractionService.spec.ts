@@ -473,4 +473,84 @@ describe('ContentExtractionService', () => {
       await expect(service.extractPdf('https://example.com/missing.pdf')).rejects.toThrow('404 Not Found');
     });
   });
+
+  // ── Pages somebody else wrote ──
+
+  describe('a page written to be slow to read', () => {
+    const N = 100_000;
+    const pages: Record<string, string> = {
+      'an unfinished meta tag of spaces': `<meta${' '.repeat(N)}`,
+      'a finished meta tag of spaces': `<meta${' '.repeat(N)}>`,
+      'one meta tag of attributes with no end': `<meta ${'name="a" content="" '.repeat(N / 20)}`,
+      'one meta tag of attributes': `<meta ${'name="a" content="" '.repeat(N / 20)}>`,
+      ...Object.fromEntries(
+        ['title', 'article', 'script', 'li', 'a href="x"', 'table', 'td', 'img', 'b', 'h1'].flatMap((tag) => [
+          [`${tag} never closed`, `<${tag}>`.repeat(N / 5)],
+          [`${tag} never finished`, `<${tag} `.repeat(N / 5)],
+        ]),
+      ),
+      'only opening brackets': '<'.repeat(N),
+      'tags whose quotes run off the page': `${'<a x="'.repeat(N / 6)}>`,
+      'tags whose quotes run off the page, odd': `${'<b x="'.repeat(N / 6 | 1)}>`,
+      'tags with no end but in quotes': `${'<b '.repeat(N / 3)}x=">"`,
+      'quotes that never close': `<a ${`x='`.repeat(N / 3)}>text</a>`,
+    };
+
+    it.each(Object.entries(pages))('%s', async (_name, html) => {
+      mockGet.mockResolvedValue({ data: html });
+      const started = performance.now();
+      for (const format of ['text', 'markdown', 'html']) await service.extractUrl('https://example.com/', format);
+      await service.extractStructured('https://example.com/');
+      // The old patterns took minutes to days on these; reading them once takes milliseconds.
+      expect(performance.now() - started).toBeLessThan(3000);
+    }, 20_000);
+
+    it.each([
+      ['strings', `stream\n${'('.repeat(N)}\nendstream`],
+      ['arrays', `stream\n${'[(a)]'.repeat(N / 5)}\nendstream`],
+      ['streams', 'stream\n'.repeat(N / 7)],
+      ['fields', '/Title ('.repeat(N / 8)],
+    ])('a document of %s that never end', async (_name, pdf) => {
+      mockGet.mockResolvedValue({ data: Buffer.from(pdf, 'latin1') });
+      const started = performance.now();
+      await service.extractPdf('https://example.com/doc.pdf');
+      expect(performance.now() - started).toBeLessThan(3000);
+    }, 20_000);
+  });
+
+  it('ends a tag at the first > outside its quoted values, and takes a stray quote for a letter', async () => {
+    mockGet.mockResolvedValue({ data: `<meta name="description" content="Revenue > costs"><body><p don't>One</p> <a title='a > b' href="/x">it's</a></body>` });
+    const page = await service.extractUrl('https://example.com/', 'markdown');
+    expect(page.metadata.description).toBe('Revenue > costs');
+    expect(page.content).toBe("One\n\n [it's](/x)");
+  });
+
+  it('reads captions, and gives up at once on a video page or captions written to be slow', async () => {
+    const watch = '{"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=1\\u0026lang=en"}]}}}';
+    const read = async (page: string, captions: string) => {
+      mockGet.mockReset();
+      mockGet.mockResolvedValueOnce({ data: { title: 'T' } }).mockResolvedValueOnce({ data: page }).mockResolvedValueOnce({ data: captions });
+      return (await service.extractYouTube('dQw4w9WgXcQ')).transcript;
+    };
+    expect(await read(watch, '<transcript><text start="0">Rock &amp; roll</text><text start="1">is here</text></transcript>')).toBe('Rock & roll is here');
+    expect(mockGet.mock.calls[2][0]).toBe('https://www.youtube.com/api/timedtext?v=1&lang=en');
+    const started = performance.now();
+    await read('"captions":{'.repeat(10_000), '');
+    await read(watch, '<text>'.repeat(20_000));
+    expect(performance.now() - started).toBeLessThan(3000);
+  }, 20_000);
+
+  it('reads attributes in any order and quoting, and keeps a tag from matching a longer name', async () => {
+    mockGet.mockResolvedValue({ data: `<head><meta content='By Ada' data-x name=author><META PROPERTY="og:site_name" CONTENT="Site"></head>
+      <body><blockquote>Said <b>once</b></blockquote><p><a class="k" href='/next'>Next <i>page</i></a><img alt="A cat" src="cat.png"></p></body>` });
+    const page = await service.extractUrl('https://example.com/', 'markdown');
+    expect(page.metadata).toMatchObject({ author: 'By Ada', siteName: 'Site' });
+    expect(page.content).toBe('> Said **once**\n[Next *page*](/next)![A cat](cat.png)');
+    expect((await service.extractStructured('https://example.com/')).links).toEqual([{ text: 'Next page', href: '/next' }]);
+  });
+
+  it('reads the strings of a document in the order it shows them', async () => {
+    mockGet.mockResolvedValue({ data: Buffer.from('stream\r\n[(Hel) -20 (lo)] TJ (at the endstream) Tj (hidden) Td\r\nendstream', 'latin1') });
+    expect((await service.extractPdf('https://example.com/doc.pdf')).content).toBe('Hello\nat the endstream');
+  });
 });

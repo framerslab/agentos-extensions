@@ -146,6 +146,9 @@ export class BrowserMeetingProvider implements IMeetingBotProvider {
     const identity = input.run.platform === 'google_meet' && this.options.identityFor ? await this.options.identityFor(input.run) : undefined;
     // the scheduler's schema refuses another form with a 400, an ordinary error the manager would retry as a fault of the moment
     if (identity !== undefined && !IDENTITY_NAME.test(identity)) throw new DispatchRefusedError('permission_denied', 'no_identity');
+    // the run's rule for a participant's stop, on the record from the AgentOS release that sends runs with one; a record
+    // of an earlier release holds none, and its stop purges
+    const { onParticipantStop } = input.run as MeetingRunRecord & { onParticipantStop?: StartRunRequest['onParticipantStop'] };
     const body: StartRunRequest = {
       runId: input.run.runId,
       platform: input.run.platform as StartRunRequest['platform'],
@@ -157,6 +160,7 @@ export class BrowserMeetingProvider implements IMeetingBotProvider {
       livekit: { url: input.room.url, token: input.room.publishToken, identity: this.options.botIdentity ?? 'bot' },
       workerToken: input.workerToken,
       reportUrl: input.reportUrl,
+      ...(onParticipantStop === undefined ? {} : { onParticipantStop }),
       ...(identity === undefined ? {} : { identity }),
     };
     const res = await this.call('/runs', { method: 'POST', body, timeoutMs: this.options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS });

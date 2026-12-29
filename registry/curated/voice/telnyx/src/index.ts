@@ -24,8 +24,10 @@ export interface TelnyxVoiceOptions {
   apiKey?: string;
   /** Telnyx Call Control Application connection ID (overrides secrets/env). */
   connectionId?: string;
-  /** Ed25519 public key for webhook signature verification. */
+  /** Ed25519 public key for webhook signature verification. Without it every webhook is refused. */
   publicKey?: string;
+  /** Takes webhooks unchecked while no `publicKey` is set. For local work only. */
+  allowUnverifiedWebhooks?: boolean;
   /** Default E.164 "from" number for outbound calls. */
   fromNumber?: string;
   /** Webhook base URL (e.g., https://yourdomain.com). */
@@ -112,6 +114,7 @@ export function createExtensionPack(context: ExtensionContext): TelnyxVoicePack 
     apiKey,
     connectionId,
     publicKey,
+    allowUnverifiedWebhooks: options.allowUnverifiedWebhooks,
     fromNumber,
   };
 

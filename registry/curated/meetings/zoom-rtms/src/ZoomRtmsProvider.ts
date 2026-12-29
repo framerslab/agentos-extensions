@@ -32,18 +32,41 @@ import {
 import { ZoomApi, ZoomApiError } from './api.js';
 import { checkZoomEligibility, refusalOfStart, type ZoomEligibility } from './eligibility.js';
 import { parseZoomJoinUrl } from './links.js';
-import { ZoomCommandAnswer, ZoomReportPost, ZoomRunStatus, zoomReportEventId, type ZoomStartRun } from './protocol.js';
+import { OWN_REVOCATION_KEEP_MS, ownRevocationBehind, zoomOwnRevocations, type StandingRevocation, type ZoomOwnRevocation, type ZoomRevocation } from './ownRevocations.js';
+import { ZoomCommandAnswer, ZoomReportPost, ZoomRunStatus, ZoomWebhookAnswer, zoomReportEventId, type ZoomStartRun } from './protocol.js';
 import { ZoomNotConnectedError, type ZoomTokenKeeper } from './tokens.js';
-import { ZOOM_SIGNATURE_HEADER, ZOOM_TIMESTAMP_HEADER, ZOOM_WEBHOOK_MAX_BYTES, answerUrlValidation, eventsOfWebhook, headerOf, readZoomWebhook, verifyZoomWebhook, verifyFreshZoomWebhook, zoomDeliveryId, type HeaderBag, type ZoomWebhook } from './webhook.js';
+import { STREAM_REVOKED, ZOOM_SIGNATURE_HEADER, ZOOM_TIMESTAMP_HEADER, ZOOM_WEBHOOK_MAX_BYTES, answerUrlValidation, eventsOfWebhook, headerOf, readZoomWebhook, verifyZoomWebhook, verifyFreshZoomWebhook, zoomDeliveryId, type HeaderBag, type ZoomWebhook } from './webhook.js';
 
 /** A webhook delivery kept in the durable inbox until it is acted on: its headers, its raw body, and the connections it may concern. */
 export interface ZoomInboxValue {
   headers: Record<string, string>;
   rawBody: string;
-  connections?: Array<{ ownerRef: string; generation: string }>;
+  /** On a deauthorization. When each was made is kept beside it, since a connection may be gone by the time the event is judged. */
+  connections?: Array<{ ownerRef: string; generation: string; createdAt?: number }>;
+  /**
+   * On the entry of a deletion, which the provider keeps in the place of the webhook that asked for it: the run whose stream
+   * Zoom revoked, as the media worker named it, and the time in milliseconds from which the host's `onRevoked` is asked.
+   */
+  revoked?: { runId: string; after: number };
+  /** On the record of a revocation of our own, which is no webhook: its headers and body are empty. */
+  ownRevocation?: ZoomOwnRevocation;
 }
 
-/** What the provider needs: the Zoom app's client id and webhook secret, the media worker's address, token and id, the token keeper, the API client, and the host's hooks (a run lookup, deauthorization, the durable inbox, connection binding, usage recording). */
+/**
+ * The fields beside a line of `info`, and nothing of a person's: what Zoom answered to a revocation of our own, and whose
+ * doing an `app_deauthorized` was that came near one, with Zoom's time of it less that of the revocation's start.
+ */
+export type ZoomRtmsLogFields =
+  | { state: 'revocation'; outcome: ZoomRevocation['outcome']; status?: number }
+  | { state: 'own_revocation' | 'removal_after_own'; ms: number };
+
+/** Where the provider's lines go. A host that gives `warn` alone gets the warnings and no other line. */
+export interface ZoomRtmsLogger {
+  warn(message: string): void;
+  info?(message: string, fields?: ZoomRtmsLogFields): void;
+}
+
+/** What the provider needs: the Zoom app's client id and webhook secret, the media worker's address, token and id, the token keeper, the API client, and the host's hooks (a run lookup, deauthorization, a revocation, the durable inbox, connection binding, usage recording). */
 export interface ZoomRtmsProviderOptions {
   /** Persisted by the host before a stream can start, retained after credential removal. */
   bindConnection?: (runId: string, generation: string) => Promise<void>;
@@ -63,8 +86,24 @@ export interface ZoomRtmsProviderOptions {
   api?: ZoomApi;
   /** The run a command names. A host passes its manager's `getRun`; without it, a leave the worker could not close is not stopped at Zoom. */
   runOf?: (runId: string) => Promise<MeetingRunRecord | undefined>;
-  /** Resolves only after active and historical associated content has been purged. Credentials remain until then. */
+  /**
+   * A person removed the app in Zoom. Resolves only after active and historical associated content has been purged.
+   * Credentials remain until then. It is not called for a disconnect of our own, which Zoom answers with the same event:
+   * what a host deletes with a disconnect, it deletes where it calls the keeper's `disconnect`.
+   */
   onDeauthorized?: (input: { zoomUserId: string; connections: Array<{ ownerRef: string; generation: string }> }) => Promise<void>;
+  /**
+   * Deletes what a run took, whatever the run keeps: Zoom's webhook says that it revoked the run's stream. The manager's
+   * `purgeRun` does this, and returns at once for a run that is purged. It is asked for every run the media worker knows,
+   * also when the run's own report told the manager, since the worker cannot see whether anything was deleted on it: an
+   * AgentOS that does not read `data.revoked` (0.24.16 and before) lets a run sent with `onParticipantStop: 'leave'` keep
+   * what it took, and drops a stop of a run that is over. A run the worker holds has half a minute first, in which its
+   * reports reach the manager. It resolves only once the run is deleted. One that rejects, or has not ended after five
+   * minutes, is asked again after a pause of its own, also after a restart of this process or of the worker, and no other
+   * webhook waits for it. Without it, a warning line names a run of which the host had taken no report that said so, and
+   * what the run took stays.
+   */
+  onRevoked?: (input: { runId: string }) => Promise<void>;
   /**
    * The identity a run's start names to the media worker. Default `bot`. It does not set the identity the worker
    * publishes under: the worker joins the run's room with the publish token alone, and LiveKit reads a participant's
@@ -73,14 +112,27 @@ export interface ZoomRtmsProviderOptions {
    */
   botIdentity?: string;
   fetchImpl?: typeof fetch;
-  /** Where the provider's warnings go, each a run's id with a reason of the provider's own and never a word of a meeting. */
-  logger?: { warn(message: string): void };
+  /**
+   * Where the provider's lines go: warnings, each a run's id with a reason of the provider's own and never a word of a
+   * meeting, and, where the logger has `info`, what became of a revocation of our own, with no id at all.
+   */
+  logger?: ZoomRtmsLogger;
 }
 
 /** The pause after a failed attempt at the inbox: one second, doubled after each further failure up to {@link INBOX_RETRY_MAX_MS}. */
 const INBOX_RETRY_BASE_MS = 1_000;
 /** The longest pause between two attempts at the inbox: a stream event waiting behind a failure is time-sensitive, as a run waits two minutes for its stream. */
 const INBOX_RETRY_MAX_MS = 30_000;
+
+/** How long the reports of a run the media worker holds have before the host's `onRevoked` is asked for it: they reach the manager first, which then tells its handlers that the platform asked. */
+const REPORTS_FIRST_MS = 30_000;
+/** How long the host's `onRevoked` may be at work on one deletion before that counts as failed, and is asked for again beside it. */
+const DELETION_WAIT_MS = 300_000;
+
+/** The pause after this many failed attempts in a row. */
+function pauseAfter(failures: number): number {
+  return Math.min(INBOX_RETRY_BASE_MS * 2 ** Math.min(failures - 1, 16), INBOX_RETRY_MAX_MS);
+}
 
 /** A delivery that may be taken later: it and every delivery after it wait for the next attempt. Its message names no word of a meeting. */
 class InboxPending extends Error {
@@ -95,6 +147,22 @@ function nameOf(error: unknown): string {
 /** Whether an answer of the media worker refuses a delivery for good: a 4xx other than 408 and 429, which a later attempt cannot change. */
 function refusedForGood(status: number): boolean {
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** When the grant ended: the earlier of the event's two times, the one Zoom sent it at and the one it names. */
+function endedAtOf(webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>): number {
+  return Math.min(webhook.at, Date.parse(webhook.payload.deauthorization_time));
+}
+
+/**
+ * The same end on the provider's own clock: when the delivery was accepted, less the time from that end to the delivery,
+ * which Zoom's own times tell (https://developers.zoom.us/docs/api/webhooks/, "Delivery latency"). So neither a delivery
+ * Zoom had to repeat nor a clock of its own moves it. The end is the one {@link endedAtOf} gives, the earlier of the
+ * event's two times: an event dated after the removal it names tells of a grant that ended at the removal.
+ */
+function endedHereOf(webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>, entry: InboxEntry<ZoomInboxValue>): number {
+  const sentAt = Number(headerOf(entry.value.headers, ZOOM_TIMESTAMP_HEADER)) * 1_000;
+  return entry.acceptedAt - (sentAt - endedAtOf(webhook));
 }
 
 /** A body's text. */
@@ -133,11 +201,14 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
   /** Failed attempts at the inbox since its last full drain, and the time before which the timer and a new delivery do not try again. */
   private inboxFailures = 0;
   private inboxRetryAt = 0;
+  /** The deletions asked of the host's `onRevoked` and not finished, by their entries in the inbox: whether a call is at work, the failed attempts, and the time before which it is not asked again. */
+  private readonly undeleted = new Map<string, { atWork: boolean; failures: number; retryAt: number }>();
 
   constructor(private readonly options: ZoomRtmsProviderOptions) {
     this.api = options.api ?? new ZoomApi({ fetchImpl: options.fetchImpl });
     this.fetch = options.fetchImpl ?? globalThis.fetch;
     this.inbox = options.inbox ?? new MemoryDurableInbox<ZoomInboxValue>();
+    options.tokens.recordRevocations(zoomOwnRevocations(this.inbox, { clock: options.clock, logger: options.logger }));
     this.inboxTimer = setInterval(() => this.drainSoon(), INBOX_RETRY_BASE_MS);
     this.inboxTimer.unref?.();
   }
@@ -371,7 +442,12 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
    * Ordered durable work. A delivery the media worker refuses for good is dropped with a line and the next one is taken;
    * any other failure leaves the current delivery and every one after it pending, writes one line, and sets the pause
    * before the timer or a new delivery tries again: one second, doubled after each further failure, up to thirty seconds. A
-   * call of this method itself does not wait for the pause.
+   * call of this method itself does not wait for the pause. A deletion asked of the host's `onRevoked` is not waited for:
+   * it has an entry of its own, pending until the hook resolves, and as long a pause of its own after one that fails.
+   *
+   * An `app_deauthorized` is held against the records of our own revocations that stand before it, each written before Zoom
+   * was asked: one that answers such a record is no removal by a person. A record is let go once it is two hours old and a
+   * drain has passed every entry.
    */
   drainInbox(): Promise<void> {
     if (this.drainingInbox !== undefined) return this.drainingInbox;
@@ -380,7 +456,7 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
       this.inboxRetryAt = 0;
     }, (error: unknown) => {
       this.inboxFailures += 1;
-      const pause = Math.min(INBOX_RETRY_BASE_MS * 2 ** Math.min(this.inboxFailures - 1, 16), INBOX_RETRY_MAX_MS);
+      const pause = pauseAfter(this.inboxFailures);
       // measured on the clock of the timer that keeps it, never the `clock` option, which a test may hold still
       this.inboxRetryAt = Date.now() + pause;
       const why = error instanceof InboxPending ? error.message : `the inbox failed (${nameOf(error)})`;
@@ -397,7 +473,19 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
   }
 
   private async deliverInbox(): Promise<void> {
-    for (const entry of await this.inbox.pending()) {
+    // read before the entries: a record of ours is let go by its age then
+    const readAt = (this.options.clock ?? Date.now)();
+    const pending = await this.inbox.pending();
+    // the host's deletions first: they need nothing of the worker, so a delivery it cannot take holds back none of them
+    for (const entry of pending) if (entry.value.revoked !== undefined) await this.askDeletion(entry.id, entry.value.revoked);
+    // our own revocations, as far as the walk has come: an event answers one that stands before it, and no other
+    const standing: StandingRevocation[] = [];
+    for (const entry of pending) {
+      if (entry.value.revoked !== undefined) continue;
+      if (entry.value.ownRevocation !== undefined) {
+        standing.push({ id: entry.id, record: entry.value.ownRevocation });
+        continue;
+      }
       let webhook: ZoomWebhook;
       try {
         webhook = readZoomWebhook(entry.value.rawBody);
@@ -409,15 +497,111 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
       }
       if (webhook.kind === 'app_deauthorized') {
         try {
-          await this.deauthorize(webhook.payload.user_id, entry.value.connections ?? []);
+          await this.grantEnded(webhook, entry, standing);
         } catch (error) {
           throw error instanceof InboxPending ? error : new InboxPending(`a removal of the app failed (${nameOf(error)})`);
         }
       } else {
-        await this.handOver(entry, webhook.kind);
+        const answer = await this.handOver(entry, webhook);
+        if (answer?.revokedRun !== undefined) await this.oweDeletion(entry, answer.revokedRun, answer);
       }
       await this.inbox.acknowledge(entry.id);
     }
+    // every delivery that could answer a record as old as that came before this walk began, and the walk has passed it
+    for (const { id, record } of standing) if (readAt - record.startedAt > OWN_REVOCATION_KEEP_MS) await this.inbox.acknowledge(id);
+  }
+
+  /**
+   * Keeps the deletion of a run whose stream Zoom revoked as an entry of its own in the inbox, with the run's id, in the
+   * place of the webhook that asked for it: the worker, which named the run, drops what it knows of it in time, and may
+   * start without its state folder. Without the host's hook nothing is kept: a line says that what the run took stays,
+   * unless the run's reports tell the host, as those of a run the worker holds do, or the host had taken the one that did.
+   */
+  private async oweDeletion(entry: InboxEntry<ZoomInboxValue>, runId: string, answer: Pick<ZoomWebhookAnswer, 'matched' | 'told'>): Promise<void> {
+    if (this.options.onRevoked === undefined) {
+      if (!answer.matched && answer.told !== true) this.sayUndeleted(runId);
+      return;
+    }
+    const id = `${entry.id}:revoked`;
+    const revoked = { runId, after: answer.matched ? Date.now() + REPORTS_FIRST_MS : 0 };
+    const kept = await this.inbox.accept({ id, acceptedAt: entry.acceptedAt, value: { ...entry.value, revoked } });
+    if (kept) await this.askDeletion(id, revoked);
+  }
+
+  /** Says that nothing deletes what a run took whose stream Zoom revoked: the host gave no `onRevoked`. */
+  private sayUndeleted(runId: string): void {
+    this.options.logger?.warn(`[ZoomRtmsProvider] Zoom revoked the stream of run ${runId} and the media worker holds the run no more: with no onRevoked, what the run took is not deleted`);
+  }
+
+  /**
+   * Asks the host for a deletion it owes, unless its time has not come or a call for it is at work. The call is not waited
+   * for: the deliveries after it go on, since a run waits two minutes for its stream's start. A deletion kept by a provider
+   * that had the hook ends with the line above on one that has none.
+   */
+  private async askDeletion(id: string, revoked: NonNullable<ZoomInboxValue['revoked']>): Promise<void> {
+    if (this.options.onRevoked === undefined) {
+      this.sayUndeleted(revoked.runId);
+      await this.inbox.acknowledge(id);
+      return;
+    }
+    const held = this.undeleted.get(id);
+    if (held?.atWork === true || Date.now() < (held?.retryAt ?? revoked.after)) return;
+    void this.deleteRevoked(id, revoked.runId, this.options.onRevoked);
+  }
+
+  /**
+   * One call of the host's hook for a deletion, whose entry goes once the hook resolves. One that rejects, or that has not
+   * ended in {@link DELETION_WAIT_MS}, is asked for again after a pause, with a line. A call given up on that resolves
+   * later ends the deletion too.
+   */
+  private async deleteRevoked(id: string, runId: string, onRevoked: NonNullable<ZoomRtmsProviderOptions['onRevoked']>): Promise<void> {
+    const deletion = { atWork: true, failures: this.undeleted.get(id)?.failures ?? 0, retryAt: 0 };
+    this.undeleted.set(id, deletion);
+    const failed = (why: string): void => {
+      // a later call has taken this one's place, or has ended the deletion
+      if (this.undeleted.get(id) !== deletion || !deletion.atWork) return;
+      deletion.atWork = false;
+      deletion.failures += 1;
+      const pause = pauseAfter(deletion.failures);
+      deletion.retryAt = Date.now() + pause;
+      this.options.logger?.warn(`[ZoomRtmsProvider] the deletion of run ${runId}, whose stream Zoom revoked, ${why}; next attempt in ${pause} ms`);
+    };
+    const waited = setTimeout(() => failed(`has not ended in ${DELETION_WAIT_MS} ms`), DELETION_WAIT_MS);
+    waited.unref?.();
+    try {
+      await onRevoked({ runId });
+      await this.inbox.acknowledge(id);
+      this.undeleted.delete(id);
+    } catch (error) {
+      failed(`failed (${nameOf(error)})`);
+    } finally {
+      clearTimeout(waited);
+    }
+  }
+
+  /**
+   * A grant ended: by a revocation of our own, for which the host is asked to delete nothing, or by a person who removed the
+   * app. Every token made from that grant ended with it, so after our own the other connections of that Zoom user go too.
+   * One that a disconnect of ours is taking down is left to that disconnect, which may hold its lease while it waits for
+   * Zoom, and one made since we asked is left alone, as it may be of a newer grant.
+   */
+  private async grantEnded(
+    webhook: Extract<ZoomWebhook, { kind: 'app_deauthorized' }>,
+    entry: InboxEntry<ZoomInboxValue>,
+    standing: readonly StandingRevocation[],
+  ): Promise<void> {
+    const zoomUserId = webhook.payload.user_id;
+    const connections = entry.value.connections ?? [];
+    const end = { zoomUserId, endedAt: endedAtOf(webhook), endedHere: endedHereOf(webhook, entry), madeAt: connections.flatMap((held) => held.createdAt ?? []) };
+    const own = ownRevocationBehind(end, standing);
+    if (own?.answers === true) {
+      const leaving = new Set(standing.map(({ record }) => record.generation));
+      await this.dropConnections(connections.filter((held) => !leaving.has(held.generation) && (held.createdAt ?? 0) <= own.record.startedAt));
+      this.options.logger?.info?.("[ZoomRtmsProvider] Zoom's app_deauthorized answers a revocation of our own: the host is asked to delete nothing", { state: 'own_revocation', ms: own.ms });
+      return;
+    }
+    await this.deauthorize(zoomUserId, connections.map(({ ownerRef, generation }) => ({ ownerRef, generation })));
+    if (own !== undefined) this.options.logger?.info?.("[ZoomRtmsProvider] Zoom's app_deauthorized is a person's removal of the app, near a revocation of our own", { state: 'removal_after_own', ms: own.ms });
   }
 
   /** Marks the removed connections closing, has the host purge what they took, then removes them. */
@@ -427,6 +611,11 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
       await this.options.tokens.store.withRefreshLease(connection.ownerRef, (store) => store.markClosing(connection.ownerRef, connection.generation));
     }
     await this.options.onDeauthorized?.({ zoomUserId, connections });
+    await this.dropConnections(connections);
+  }
+
+  /** Removes connections of a grant that is over, each under its owner's lease and only while it is the one named. */
+  private async dropConnections(connections: ReadonlyArray<{ ownerRef: string; generation: string }>): Promise<void> {
     for (const target of connections) {
       await this.options.tokens.store.withRefreshLease(target.ownerRef, async (store) => {
         const held = await store.get(target.ownerRef);
@@ -439,8 +628,11 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
    * Hands one of Zoom's stream events to the media worker. Returns once the worker took it, or refused it for good, which
    * is logged with the worker's answer; throws {@link InboxPending} for an answer or a fault a later attempt may change.
    * The answer's body is read either way, so its connection is let go.
+   *
+   * @returns The worker's answer, which names the run of a stream Zoom revoked. Undefined when it refused the event, and
+   * when it took one that names no run and its answer could not be read.
    */
-  private async handOver(entry: InboxEntry<ZoomInboxValue>, kind: ZoomWebhook['kind']): Promise<void> {
+  private async handOver(entry: InboxEntry<ZoomInboxValue>, webhook: ZoomWebhook): Promise<ZoomWebhookAnswer | undefined> {
     let response: Response;
     try {
       response = await this.fetch(`${this.options.workerUrl}/zoom/webhook`, {
@@ -453,11 +645,19 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
       throw new InboxPending(`the media worker could not be reached (${nameOf(error)})`);
     }
     const answer = (await response.json().catch(() => undefined)) as { error?: unknown } | undefined;
-    if (response.ok) return;
+    if (response.ok) {
+      const read = ZoomWebhookAnswer.safeParse(answer).data;
+      // cut short, it may have named a run the host has to delete: the worker answers the same delivery the same again
+      if (read === undefined && webhook.kind === 'rtms_stopped' && webhook.payload.stop_reason === STREAM_REVOKED) {
+        throw new InboxPending("the media worker's answer could not be read");
+      }
+      return read;
+    }
     if (!refusedForGood(response.status)) throw new InboxPending(`the media worker answered ${response.status}`);
     // the worker's own word for the refusal, when its answer carries one in the form it writes
     const word = typeof answer?.error === 'string' && /^[a-z][a-z ]{0,39}$/.test(answer.error) ? ` ${answer.error}` : '';
-    this.options.logger?.warn(`[ZoomRtmsProvider] the media worker refused webhook delivery ${entry.id.slice(0, 12)} (${kind}) for good with ${response.status}${word}; it is dropped`);
+    this.options.logger?.warn(`[ZoomRtmsProvider] the media worker refused webhook delivery ${entry.id.slice(0, 12)} (${webhook.kind}) for good with ${response.status}${word}; it is dropped`);
+    return undefined;
   }
 
   /**
@@ -484,10 +684,10 @@ export class ZoomRtmsProvider implements IMeetingBotProvider {
     };
     if (webhook.kind === 'app_deauthorized') {
       if (webhook.payload.client_id !== this.options.clientId) return { status: 400, body: { error: 'wrong app' } };
-      const endedAt = Math.min(webhook.at, Date.parse(webhook.payload.deauthorization_time));
+      const endedAt = endedAtOf(webhook);
       value.connections = (await this.options.tokens.store.byZoomUser(webhook.payload.user_id))
         .filter((row) => row.zoomAccountId === webhook.payload.account_id && row.createdAt <= endedAt)
-        .map((row) => ({ ownerRef: row.ownerRef, generation: row.generation }));
+        .map((row) => ({ ownerRef: row.ownerRef, generation: row.generation, createdAt: row.createdAt }));
     }
     try {
       await this.inbox.accept({ id: zoomDeliveryId(input.rawBody), acceptedAt: now, value });

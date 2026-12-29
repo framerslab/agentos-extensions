@@ -29,10 +29,10 @@
     "manifest.json"
   ],
   "peerDependencies": {
-    "@framers/agentos": ">=0.13.104"
+    "@framers/agentos": ">=0.23.2"
   },
   "dependencies": {
-    "twilio": "^5.0.0"
+    "twilio": "^6.4.1"
   },
   "devDependencies": {
     "@framers/agentos": "workspace:^",

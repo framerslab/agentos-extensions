@@ -79,6 +79,9 @@ describe('what a stop means', () => {
     expect(eventsOfWebhook('r1', started)[0].eventId).toBe(eventsOfWebhook('r1', started)[0].eventId);
     const byHost = readZoomWebhook('{"event":"meeting.rtms_stopped","event_ts":9,"payload":{"meeting_uuid":"m","rtms_stream_id":"s-1","stop_reason":1}}');
     expect(eventsOfWebhook('r1', byHost)).toEqual([{ eventId: 'zoom-rtms:r1:s-1:stopped:9', runId: 'r1', type: 'stop_command', at: 9 }]);
+    // a revoked stream's assets must be deleted at once, so its stop says so and no other does
+    const revoked = readZoomWebhook('{"event":"meeting.rtms_stopped","event_ts":9,"payload":{"meeting_uuid":"m","rtms_stream_id":"s-1","stop_reason":8}}');
+    expect(eventsOfWebhook('r1', revoked)).toEqual([{ eventId: 'zoom-rtms:r1:s-1:stopped:9', runId: 'r1', type: 'stop_command', at: 9, data: { revoked: true } }]);
     const ended = readZoomWebhook('{"event":"meeting.rtms_stopped","event_ts":9,"payload":{"meeting_uuid":"m","rtms_stream_id":"s-1","stop_reason":6}}');
     expect(eventsOfWebhook('r1', ended)).toEqual([]);
   });

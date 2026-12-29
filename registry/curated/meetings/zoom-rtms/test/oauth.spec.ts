@@ -61,4 +61,22 @@ describe("Zoom's OAuth for a user-managed app", () => {
     const done = fakeFetch({ status: 200, body: { status: 'success' } });
     await expect(revokeZoomToken({ ...config, fetchImpl: done.impl }, 'access-1')).resolves.toBeUndefined();
   });
+  it('tells a revocation Zoom refused in its own words from an answer that says nothing either way', async () => {
+    const cut = () => new Response(new ReadableStream({ start: (controller) => { controller.error(new Error('socket hang up')); } }), { status: 200 });
+    const answers: Array<[string, () => Response, boolean]> = [
+      ['a 200 that says false', () => new Response('{"status":false,"errorCode":-1,"errorMessage":"500 Internal Server Error","result":null}', { status: 200 }), true],
+      ['a 400 with an error word', () => new Response('{"reason":"Invalid Token!","error":"invalid_token"}', { status: 400 }), true],
+      ['a 200 of another shape', () => new Response('{"status":"ok"}', { status: 200 }), false],
+      ['a 200 whose body is cut', cut, false],
+      ['a 503 with an error word', () => new Response('{"error":"server_error"}', { status: 503 }), false],
+      ['a 404 that is no JSON', () => new Response('<html></html>', { status: 404 }), false],
+    ];
+    const refused: Record<string, unknown> = {};
+    for (const [name, answer] of answers) {
+      const error = await revokeZoomToken({ ...config, fetchImpl: (async () => answer()) as typeof fetch }, 'access-1').catch((thrown: unknown) => thrown);
+      expect(error, name).toBeInstanceOf(ZoomOAuthError);
+      refused[name] = (error as ZoomOAuthError).refused;
+    }
+    expect(refused).toEqual(Object.fromEntries(answers.map(([name, , expected]) => [name, expected])));
+  });
 });

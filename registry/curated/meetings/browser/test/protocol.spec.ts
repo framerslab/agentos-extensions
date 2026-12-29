@@ -38,6 +38,16 @@ describe('the command channel protocol', () => {
     }
   });
 
+  it("takes a run's rule for a participant's stop in a job and in a start request, takes either without one, and refuses another word", () => {
+    for (const onParticipantStop of ['purge', 'leave'] as const) {
+      expect(ChannelMessage.parse({ ...job, onParticipantStop })).toEqual({ ...job, onParticipantStop });
+      expect(StartRunRequest.parse({ ...start, onParticipantStop }).onParticipantStop).toBe(onParticipantStop);
+    }
+    expect(StartRunRequest.parse(start).onParticipantStop).toBeUndefined();
+    expect(ChannelMessage.safeParse({ ...job, onParticipantStop: 'delete' }).success).toBe(false);
+    expect(StartRunRequest.safeParse({ ...start, onParticipantStop: 'delete' }).success).toBe(false);
+  });
+
   it('refuses a report with an unknown event', () => {
     expect(ChannelMessage.safeParse({ type: 'report', seq: 4, event: 'recording_started', at: 1 }).success).toBe(false);
   });

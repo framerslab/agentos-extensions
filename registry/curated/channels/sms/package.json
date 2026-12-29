@@ -41,7 +41,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "twilio": "^5.12.2"
+    "twilio": "^6.4.1"
   },
   "repository": {
     "type": "git",
