@@ -8,6 +8,8 @@
  */
 
 import axios, { AxiosInstance } from 'axios';
+import { attributes, elements, openTags, replaceElements, replaceTags, withoutTags } from './html.js';
+import { documentField, shownText } from './pdf.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -85,6 +87,8 @@ export class ContentExtractionService {
   constructor() {
     this.httpClient = axios.create({
       timeout: 30000,
+      // A page or document larger than this is refused as it arrives.
+      maxContentLength: 25 * 1024 * 1024,
       headers: { 'User-Agent': 'AgentOS-ContentExtraction/0.1.0' },
     });
   }
@@ -259,14 +263,8 @@ export class ContentExtractionService {
       timeout: 30000,
     });
 
-    const buffer = Buffer.from(response.data);
-    const content = this.extractTextFromPdfBuffer(buffer);
-
-    // Try to extract basic PDF metadata
-    const pdfString = buffer.toString('latin1');
-    const titleMatch = pdfString.match(/\/Title\s*\(([^)]*)\)/);
-    const authorMatch = pdfString.match(/\/Author\s*\(([^)]*)\)/);
-    const subjectMatch = pdfString.match(/\/Subject\s*\(([^)]*)\)/);
+    const pdfString = Buffer.from(response.data).toString('latin1');
+    const content = this.extractTextFromPdf(pdfString);
 
     // Count pages
     const pageCountMatch = pdfString.match(/\/Type\s*\/Page[^s]/g);
@@ -277,9 +275,9 @@ export class ContentExtractionService {
       content,
       pageCount,
       metadata: {
-        title: titleMatch?.[1],
-        author: authorMatch?.[1],
-        subject: subjectMatch?.[1],
+        title: documentField(pdfString, 'Title'),
+        author: documentField(pdfString, 'Author'),
+        subject: documentField(pdfString, 'Subject'),
       },
     };
   }
@@ -318,212 +316,119 @@ export class ContentExtractionService {
   // ── Private: HTML Processing ──
 
   private extractTitle(html: string): string {
-    const match = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    return match?.[1]?.trim().replace(/\s+/g, ' ') ?? '';
+    const title = elements(html, 'title').next().value;
+    return title ? title.inner.trim().replace(/\s+/g, ' ') : '';
   }
 
   private extractMetaTags(html: string): Record<string, string> {
     const meta: Record<string, string> = {};
-    const metaRegex = /<meta\s+(?:[^>]*?\s+)?(?:name|property)\s*=\s*["']([^"']+)["']\s+(?:[^>]*?\s+)?content\s*=\s*["']([^"']*)["'][^>]*>/gi;
-    let match;
-    while ((match = metaRegex.exec(html)) !== null) {
-      meta[match[1].toLowerCase()] = match[2];
-    }
-    // Also handle content-first meta tags
-    const altRegex = /<meta\s+(?:[^>]*?\s+)?content\s*=\s*["']([^"']*)["']\s+(?:[^>]*?\s+)?(?:name|property)\s*=\s*["']([^"']+)["'][^>]*>/gi;
-    while ((match = altRegex.exec(html)) !== null) {
-      meta[match[2].toLowerCase()] = match[1];
+    for (const tag of openTags(html, 'meta')) {
+      const found = attributes(tag);
+      const name = found.get('name') || found.get('property');
+      const content = found.get('content');
+      if (name && content !== undefined) meta[name.toLowerCase()] = content;
     }
     return meta;
   }
 
   private extractMainContent(html: string): string {
-    // Try to extract main/article content
-    const articleMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i);
-    if (articleMatch) return articleMatch[1];
-
-    const mainMatch = html.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
-    if (mainMatch) return mainMatch[1];
-
-    const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    return bodyMatch?.[1] ?? html;
+    for (const name of ['article', 'main', 'body']) {
+      const element = elements(html, name).next().value;
+      if (element) return element.inner;
+    }
+    return html;
   }
 
-  private htmlToText(html: string): string {
-    const mainHtml = this.extractMainContent(html);
-    return mainHtml
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<nav[\s\S]*?<\/nav>/gi, '')
-      .replace(/<footer[\s\S]*?<\/footer>/gi, '')
-      .replace(/<header[\s\S]*?<\/header>/gi, '')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/p>/gi, '\n\n')
-      .replace(/<\/div>/gi, '\n')
-      .replace(/<\/h[1-6]>/gi, '\n\n')
-      .replace(/<li[^>]*>/gi, '- ')
-      .replace(/<[^>]+>/g, '')
+  /** The page's main part without what is no content of it. */
+  private contentOf(html: string, leftOut: string[]): string {
+    return leftOut.reduce((text, name) => replaceElements(text, name, () => ''), this.extractMainContent(html));
+  }
+
+  private decodeEntities(text: string): string {
+    return text
       .replace(/&nbsp;/g, ' ')
       .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&#39;/g, "'")
-      .replace(/&quot;/g, '"')
+      .replace(/&quot;/g, '"');
+  }
+
+  private htmlToText(html: string): string {
+    let text = this.contentOf(html, ['script', 'style', 'nav', 'footer', 'header']);
+    text = replaceTags(text, /<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n\n')
+      .replace(/<\/div>/gi, '\n')
+      .replace(/<\/h[1-6]>/gi, '\n\n');
+    text = withoutTags(replaceTags(text, /<li(?=[\s/>])[^>]*>/gi, '- '));
+    return this.decodeEntities(text)
       .replace(/\n{3,}/g, '\n\n')
       .replace(/[ \t]+/g, ' ')
       .trim();
   }
 
   private htmlToMarkdown(html: string): string {
-    const mainHtml = this.extractMainContent(html);
-    return mainHtml
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<nav[\s\S]*?<\/nav>/gi, '')
-      .replace(/<footer[\s\S]*?<\/footer>/gi, '')
-      .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '# $1\n\n')
-      .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '## $1\n\n')
-      .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '### $1\n\n')
-      .replace(/<h4[^>]*>([\s\S]*?)<\/h4>/gi, '#### $1\n\n')
-      .replace(/<h5[^>]*>([\s\S]*?)<\/h5>/gi, '##### $1\n\n')
-      .replace(/<h6[^>]*>([\s\S]*?)<\/h6>/gi, '###### $1\n\n')
-      .replace(/<strong[^>]*>([\s\S]*?)<\/strong>/gi, '**$1**')
-      .replace(/<b[^>]*>([\s\S]*?)<\/b>/gi, '**$1**')
-      .replace(/<em[^>]*>([\s\S]*?)<\/em>/gi, '*$1*')
-      .replace(/<i[^>]*>([\s\S]*?)<\/i>/gi, '*$1*')
-      .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
-      .replace(/<a\s+[^>]*href\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)')
-      .replace(/<img\s+[^>]*src\s*=\s*["']([^"']*)["'][^>]*alt\s*=\s*["']([^"']*)["'][^>]*\/?>/gi, '![$2]($1)')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/p>/gi, '\n\n')
-      .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, '- $1\n')
-      .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, '> $1\n')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&#39;/g, "'")
-      .replace(/&quot;/g, '"')
+    let text = this.contentOf(html, ['script', 'style', 'nav', 'footer']);
+    for (let level = 1; level <= 6; level++) {
+      text = replaceElements(text, `h${level}`, ({ inner }) => `${'#'.repeat(level)} ${inner}\n\n`);
+    }
+    for (const [name, mark] of [['strong', '**'], ['b', '**'], ['em', '*'], ['i', '*'], ['code', '`']]) {
+      text = replaceElements(text, name, ({ inner }) => mark + inner + mark);
+    }
+    text = replaceElements(text, 'a', ({ open, inner }) => {
+      const href = attributes(open).get('href');
+      return href === undefined ? inner : `[${inner}](${href})`;
+    });
+    text = replaceTags(text, /<img(?=[\s/>])[^>]*>/gi, (tag) => {
+      const found = attributes(tag);
+      return found.has('src') && found.has('alt') ? `![${found.get('alt')}](${found.get('src')})` : '';
+    });
+    text = replaceTags(text, /<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n');
+    text = replaceElements(text, 'li', ({ inner }) => `- ${inner}\n`);
+    text = replaceElements(text, 'blockquote', ({ inner }) => `> ${inner}\n`);
+    return this.decodeEntities(withoutTags(text))
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
 
   private extractTables(html: string): Array<{ headers: string[]; rows: string[][] }> {
+    const texts = (part: string, name: string): string[] => [...elements(part, name)].map(({ inner }) => withoutTags(inner).trim());
     const tables: Array<{ headers: string[]; rows: string[][] }> = [];
-    const tableRegex = /<table[^>]*>([\s\S]*?)<\/table>/gi;
-    let tableMatch;
-
-    while ((tableMatch = tableRegex.exec(html)) !== null) {
-      const tableHtml = tableMatch[1];
-
-      // Extract headers
-      const headers: string[] = [];
-      const thRegex = /<th[^>]*>([\s\S]*?)<\/th>/gi;
-      let thMatch;
-      while ((thMatch = thRegex.exec(tableHtml)) !== null) {
-        headers.push(thMatch[1].replace(/<[^>]+>/g, '').trim());
-      }
-
-      // Extract rows
-      const rows: string[][] = [];
-      const trRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-      let trMatch;
-      while ((trMatch = trRegex.exec(tableHtml)) !== null) {
-        const cells: string[] = [];
-        const tdRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
-        let tdMatch;
-        while ((tdMatch = tdRegex.exec(trMatch[1])) !== null) {
-          cells.push(tdMatch[1].replace(/<[^>]+>/g, '').trim());
-        }
-        if (cells.length > 0) {
-          rows.push(cells);
-        }
-      }
-
-      if (headers.length > 0 || rows.length > 0) {
-        tables.push({ headers, rows });
-      }
+    for (const { inner } of elements(html, 'table')) {
+      const headers = texts(inner, 'th');
+      const rows = [...elements(inner, 'tr')].map((row) => texts(row.inner, 'td')).filter((cells) => cells.length > 0);
+      if (headers.length > 0 || rows.length > 0) tables.push({ headers, rows });
     }
-
     return tables;
   }
 
   private extractLists(html: string): string[][] {
-    const lists: string[][] = [];
-    const listRegex = /<(?:ul|ol)[^>]*>([\s\S]*?)<\/(?:ul|ol)>/gi;
-    let listMatch;
-
-    while ((listMatch = listRegex.exec(html)) !== null) {
-      const items: string[] = [];
-      const liRegex = /<li[^>]*>([\s\S]*?)<\/li>/gi;
-      let liMatch;
-      while ((liMatch = liRegex.exec(listMatch[1])) !== null) {
-        items.push(liMatch[1].replace(/<[^>]+>/g, '').trim());
-      }
-      if (items.length > 0) {
-        lists.push(items);
-      }
-    }
-
-    return lists;
+    return [...elements(html, 'ul|ol')]
+      .map((list) => [...elements(list.inner, 'li')].map(({ inner }) => withoutTags(inner).trim()))
+      .filter((items) => items.length > 0);
   }
 
   private extractLinks(html: string): Array<{ text: string; href: string }> {
     const links: Array<{ text: string; href: string }> = [];
-    const linkRegex = /<a\s+[^>]*href\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-    let match;
-
-    while ((match = linkRegex.exec(html)) !== null) {
-      const href = match[1].trim();
-      const text = match[2].replace(/<[^>]+>/g, '').trim();
-      if (href && text && !href.startsWith('#') && !href.startsWith('javascript:')) {
-        links.push({ text, href });
-      }
+    for (const { open, inner } of elements(html, 'a')) {
+      const href = attributes(open).get('href')?.trim();
+      const text = withoutTags(inner).trim();
+      if (href && text && !href.startsWith('#') && !href.startsWith('javascript:')) links.push({ text, href });
+      if (links.length === 100) break; // Limit to 100 links
     }
-
-    return links.slice(0, 100); // Limit to 100 links
+    return links;
   }
 
   // ── Private: PDF Processing ──
 
-  private extractTextFromPdfBuffer(buffer: Buffer): string {
+  private extractTextFromPdf(pdf: string): string {
     // Basic PDF text extraction without external dependencies.
     // Handles common text stream encodings (uncompressed streams).
-    const pdfStr = buffer.toString('latin1');
-    const textParts: string[] = [];
-
-    // Extract text from uncompressed streams
-    const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
-    let match;
-
-    while ((match = streamRegex.exec(pdfStr)) !== null) {
-      const streamContent = match[1];
-      // Look for text operations: Tj (show string), TJ (show strings), ' and " operators
-      const textOps = streamContent.match(/\(([^)]*)\)\s*Tj/g) ?? [];
-      for (const op of textOps) {
-        const textMatch = op.match(/\(([^)]*)\)/);
-        if (textMatch) {
-          textParts.push(textMatch[1]);
-        }
-      }
-
-      // Handle TJ arrays
-      const tjArrays = streamContent.match(/\[([\s\S]*?)\]\s*TJ/g) ?? [];
-      for (const arr of tjArrays) {
-        const strings = arr.match(/\(([^)]*)\)/g) ?? [];
-        const line = strings.map((s) => s.slice(1, -1)).join('');
-        if (line.trim()) {
-          textParts.push(line);
-        }
-      }
-    }
-
-    if (textParts.length === 0) {
+    const shown = shownText(pdf);
+    if (shown.length === 0) {
       return '(PDF text extraction requires uncompressed text streams. For compressed PDFs, consider using a dedicated PDF library.)';
     }
-
-    return textParts.join('\n').trim();
+    return shown.join('\n').trim();
   }
 
   // ── Private: YouTube Helpers ──
