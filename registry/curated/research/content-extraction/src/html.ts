@@ -17,42 +17,77 @@ export interface HtmlElement {
 /** The part of a page that can hold tags: up to its last `>`. */
 const tagged = (html: string): string => html.slice(0, html.lastIndexOf('>') + 1);
 
-/** An opening tag of one of the names (`ul|ol`). The boundary keeps `b` from matching `<body>`. */
-const openTag = (names: string): RegExp => new RegExp(`<(?:${names})(?=[\\s/>])[^>]*>`, 'gi');
+/** Where a tag ends, a `>` inside a quoted value left out; -1 when a quote or the tag never ends. */
+function endOfTag(text: string, from: number): number {
+  let before = '';
+  for (let at = from; at < text.length; at++) {
+    const char = text[at];
+    if (char === '>') return at + 1;
+    if ((char === '"' || char === "'") && before === '=') {
+      at = text.indexOf(char, at + 1);
+      if (at === -1) return -1;
+      before = char;
+    } else if (!/\s/.test(char)) {
+      before = char;
+    }
+  }
+  return -1;
+}
+
+/** The opening tags of some names (`ul|ol`) in page order. The boundary keeps `b` from matching `<body>`. */
+function* tags(html: string, names: string): Generator<{ start: number; end: number; open: string }> {
+  const text = tagged(html);
+  const start = new RegExp(`<(?:${names})(?=[\\s/>])`, 'gi');
+  // Once a quote has run off the page, every later tag ends at the next `>`, so the page is searched to its end once.
+  let quotes = true;
+  for (let at = start.exec(text); at !== null; at = start.exec(text)) {
+    let end = quotes ? endOfTag(text, start.lastIndex) : -1;
+    if (end === -1) {
+      quotes = false;
+      end = text.indexOf('>', start.lastIndex) + 1;
+      if (end === 0) return;
+    }
+    start.lastIndex = end;
+    yield { start: at.index, end, open: text.slice(at.index, end) };
+  }
+}
 
 /** The elements of a name in page order, each up to the first closing tag after it, none inside another. */
 export function* elements(html: string, names: string): Generator<HtmlElement> {
-  const text = tagged(html);
-  const open = openTag(names);
   const close = new RegExp(`</(?:${names})>`, 'gi');
-  for (let at = open.exec(text); at !== null; at = open.exec(text)) {
-    close.lastIndex = open.lastIndex;
-    const end = close.exec(text);
+  let inside = 0;
+  for (const tag of tags(html, names)) {
+    if (tag.start < inside) continue;
+    close.lastIndex = tag.end;
+    const end = close.exec(html);
     if (end === null) return; // and none for a later opening tag either
-    yield { start: at.index, end: close.lastIndex, open: at[0], inner: text.slice(open.lastIndex, end.index) };
-    open.lastIndex = close.lastIndex;
+    inside = close.lastIndex;
+    yield { start: tag.start, end: inside, open: tag.open, inner: html.slice(tag.end, end.index) };
   }
 }
 
 /** The page with each element of a name replaced. */
 export function replaceElements(html: string, names: string, replacement: (element: HtmlElement) => string): string {
+  return replaced(html, elements(html, names), replacement);
+}
+
+/** The page with each opening tag of a name replaced. */
+export function replaceTags(html: string, names: string, replacement: (open: string) => string): string {
+  return replaced(html, tags(html, names), ({ open }) => replacement(open));
+}
+
+function replaced<T extends { start: number; end: number }>(html: string, parts: Iterable<T>, replacement: (part: T) => string): string {
   let out = '';
   let from = 0;
-  for (const element of elements(html, names)) {
-    out += html.slice(from, element.start) + replacement(element);
-    from = element.end;
+  for (const part of parts) {
+    out += html.slice(from, part.start) + replacement(part);
+    from = part.end;
   }
   return out + html.slice(from);
 }
 
-/** The page with each single tag a pattern matches replaced. The pattern must end with `>`. */
-export function replaceTags(html: string, tag: RegExp, replacement: string | ((tag: string) => string)): string {
-  const text = tagged(html);
-  return text.replace(tag, replacement as string) + html.slice(text.length);
-}
-
 /** Every opening tag of a name. */
-export const openTags = (html: string, name: string): string[] => tagged(html).match(openTag(name)) ?? [];
+export const openTags = (html: string, name: string): string[] => [...tags(html, name)].map(({ open }) => open);
 
 /** The attributes of one tag, their names in lower case; the first of a repeated name counts, as in a browser. */
 export function attributes(tag: string): Map<string, string> {
@@ -68,4 +103,7 @@ export function attributes(tag: string): Map<string, string> {
 }
 
 /** Text with its tags taken out. */
-export const withoutTags = (html: string): string => replaceTags(html, /<[^>]+>/g, '');
+export function withoutTags(html: string): string {
+  const text = tagged(html);
+  return text.replace(/<[^>]+>/g, '') + html.slice(text.length);
+}

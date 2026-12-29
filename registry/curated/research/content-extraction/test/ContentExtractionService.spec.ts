@@ -490,6 +490,9 @@ describe('ContentExtractionService', () => {
         ]),
       ),
       'only opening brackets': '<'.repeat(N),
+      'tags whose quotes run off the page': `${'<a x="'.repeat(N / 6)}>`,
+      'tags whose quotes run off the page, odd': `${'<b x="'.repeat(N / 6 | 1)}>`,
+      'tags with no end but in quotes': `${'<b '.repeat(N / 3)}x=">"`,
       'quotes that never close': `<a ${`x='`.repeat(N / 3)}>text</a>`,
     };
 
@@ -513,6 +516,13 @@ describe('ContentExtractionService', () => {
       await service.extractPdf('https://example.com/doc.pdf');
       expect(performance.now() - started).toBeLessThan(3000);
     }, 20_000);
+  });
+
+  it('ends a tag at the first > outside its quoted values, and takes a stray quote for a letter', async () => {
+    mockGet.mockResolvedValue({ data: `<meta name="description" content="Revenue > costs"><body><p don't>One</p> <a title='a > b' href="/x">it's</a></body>` });
+    const page = await service.extractUrl('https://example.com/', 'markdown');
+    expect(page.metadata.description).toBe('Revenue > costs');
+    expect(page.content).toBe("One\n\n [it's](/x)");
   });
 
   it('reads captions, and gives up at once on a video page or captions written to be slow', async () => {

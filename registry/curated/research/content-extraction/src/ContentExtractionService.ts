@@ -350,11 +350,11 @@ export class ContentExtractionService {
 
   private htmlToText(html: string): string {
     let text = this.contentOf(html, ['script', 'style', 'nav', 'footer', 'header']);
-    text = replaceTags(text, /<br\s*\/?>/gi, '\n')
+    text = replaceTags(text, 'br', () => '\n')
       .replace(/<\/p>/gi, '\n\n')
       .replace(/<\/div>/gi, '\n')
       .replace(/<\/h[1-6]>/gi, '\n\n');
-    text = withoutTags(replaceTags(text, /<li(?=[\s/>])[^>]*>/gi, '- '));
+    text = withoutTags(replaceTags(text, 'li', () => '- '));
     return this.decodeEntities(text)
       .replace(/\n{3,}/g, '\n\n')
       .replace(/[ \t]+/g, ' ')
@@ -373,11 +373,11 @@ export class ContentExtractionService {
       const href = attributes(open).get('href');
       return href === undefined ? inner : `[${inner}](${href})`;
     });
-    text = replaceTags(text, /<img(?=[\s/>])[^>]*>/gi, (tag) => {
+    text = replaceTags(text, 'img', (tag) => {
       const found = attributes(tag);
       return found.has('src') && found.has('alt') ? `![${found.get('alt')}](${found.get('src')})` : '';
     });
-    text = replaceTags(text, /<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n');
+    text = replaceTags(text, 'br', () => '\n').replace(/<\/p>/gi, '\n\n');
     text = replaceElements(text, 'li', ({ inner }) => `- ${inner}\n`);
     text = replaceElements(text, 'blockquote', ({ inner }) => `> ${inner}\n`);
     return this.decodeEntities(withoutTags(text))
