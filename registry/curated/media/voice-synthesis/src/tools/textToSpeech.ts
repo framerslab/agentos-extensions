@@ -188,8 +188,8 @@ const ERROR_BODY_BYTES = 4096;
 const ERROR_TEXT_LENGTH = 300;
 
 /**
- * How much of the error of an OpenAI Realtime session is shown. It holds what OpenAI's server said, or the start of a
- * transcript, so it has a limit as an error body has.
+ * How much of the error of an OpenAI Realtime session is shown. It may hold what OpenAI's server said, so it has a
+ * limit as an error body has.
  */
 const REALTIME_ERROR_LENGTH = 800;
 

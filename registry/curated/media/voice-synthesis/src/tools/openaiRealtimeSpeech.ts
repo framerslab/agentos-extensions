@@ -26,9 +26,6 @@ export const WAV_HEADER_BYTES = 44;
 /** The least share of the text's words, in order, a reply's transcript must hold for its audio to be returned. */
 export const LEAST_SPOKEN_RATIO = 0.5;
 
-/** How much of a transcript an error shows. */
-const TRANSCRIPT_SHOWN = 300;
-
 /** A clip the model spoke, with what it says it said. */
 export interface RealtimeClip {
   /** The reply's audio: 24 kHz mono 16-bit PCM, its frames in the order they arrived. */
@@ -154,10 +151,10 @@ export async function speakOnce(request: RealtimeSpeechRequest): Promise<Realtim
     throw new Error("openai's reply came with no transcript of what it said, so it was not saved.");
   }
   if (reply.verdict.ratio < LEAST_SPOKEN_RATIO) {
-    const said = transcript.length > TRANSCRIPT_SHOWN ? `${transcript.slice(0, TRANSCRIPT_SHOWN)}...` : transcript;
+    // The share alone, never the transcript: an error is passed on and cut to a length, and a transcript can hold anything.
     throw new Error(
       `openai's reply did not read the text, so it was not saved: its transcript shares ${Math.round(reply.verdict.ratio * 100)}% of the text's words in order, under half` +
-        `${endedEarly ? ', and OpenAI ended the reply before all of its text was spoken' : ''}. It said: ${JSON.stringify(said)}`,
+        `${endedEarly ? ', and OpenAI ended the reply before all of its text was spoken' : ''}.`,
     );
   }
   return { pcm: Buffer.concat(frames, bytes), transcript, verdict: { match: reply.verdict.match, ratio: reply.verdict.ratio } };
