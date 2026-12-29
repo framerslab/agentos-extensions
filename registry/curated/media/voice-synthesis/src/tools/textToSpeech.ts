@@ -503,7 +503,7 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
     const realtime = provider === 'openai' && speechTransport(model) === 'realtime';
     if (provider === 'openai' && !realtime) {
       try {
-        assertSpeechEndpointServes(model, this.now());
+        assertSpeechEndpointServes(model, this.now(), this.config.openaiBaseUrl);
       } catch (error) {
         throw new TTSError(describeError(error));
       }

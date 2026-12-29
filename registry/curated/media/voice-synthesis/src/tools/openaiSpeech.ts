@@ -46,14 +46,33 @@ export function speechTransport(model: string): 'realtime' | 'speech-endpoint' {
 }
 
 /**
+ * Whether an API root is OpenAI's own: `api.openai.com`, or a regional host of it such as `eu.api.openai.com`. Any
+ * other root is a server of the host's own that speaks OpenAI's API, and OpenAI's shutdown does not touch it.
+ *
+ * @param baseUrl - The API root; OpenAI's when not given.
+ * @returns False for another host, and for a root that is no URL.
+ */
+export function isOpenAIRoot(baseUrl: string | undefined): boolean {
+  if (baseUrl === undefined) return true;
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === 'api.openai.com' || host.endsWith('.api.openai.com');
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Refuses a model OpenAI has removed from the speech endpoint, from the
  * shutdown day on.
  *
  * @param model - The model a request to OpenAI's speech endpoint would name.
  * @param now - The time, in milliseconds since the epoch.
+ * @param baseUrl - The API root the request goes to; OpenAI's when not given.
  * @throws Error naming the model, the day, the notice and the replacement.
  */
-export function assertSpeechEndpointServes(model: string, now: number): void {
+export function assertSpeechEndpointServes(model: string, now: number, baseUrl?: string): void {
+  if (!isOpenAIRoot(baseUrl)) return;
   if (!isEndingSpeechModel(model) || now < Date.parse(SPEECH_ENDPOINT_SHUTDOWN.at)) return;
   throw new Error(
     `OpenAI removed ${model} from /v1/audio/speech on ${SPEECH_ENDPOINT_SHUTDOWN.day} (${SPEECH_ENDPOINT_SHUTDOWN.source}). ` +

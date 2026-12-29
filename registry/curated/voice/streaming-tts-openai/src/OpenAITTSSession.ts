@@ -201,7 +201,7 @@ export class OpenAITTSSession extends EventEmitter {
         'OpenAITTSSession posts to /v1/audio/speech and needs its model named: with no model, OpenAIStreamingTTS speaks through the Realtime API.',
       );
     }
-    assertSpeechEndpointServes(model, (providerConfig.now ?? Date.now)());
+    assertSpeechEndpointServes(model, (providerConfig.now ?? Date.now)(), providerConfig.baseUrl);
 
     // Apply defaults.
     this.baseUrl = (providerConfig.baseUrl ?? 'https://api.openai.com').replace(/\/$/, '');

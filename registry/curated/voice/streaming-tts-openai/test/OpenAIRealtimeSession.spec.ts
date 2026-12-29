@@ -488,6 +488,25 @@ describe('a model OpenAI removes from the speech endpoint on 6 January 2027', ()
     session.close();
   });
 
+  it("asks a compatible server for tts-1 on any day: OpenAI's shutdown is not its own", async () => {
+    const tts = provider({ model: 'tts-1', baseUrl: 'http://127.0.0.1:8880', now: () => SHUTDOWN_DAY });
+
+    const session = await tts.startSession();
+    session.on('error', () => {});
+    session.pushTokens('One sentence. ');
+    await session.flush();
+
+    expect(sockets).toHaveLength(0);
+    expect(fetchMock.mock.calls[0]![0]).toBe('http://127.0.0.1:8880/v1/audio/speech');
+    session.close();
+  });
+
+  it("refuses tts-1 from that day on OpenAI's regional hosts too", () => {
+    expect(
+      () => new OpenAITTSSession({ apiKey: 'fixture', model: 'tts-1', baseUrl: 'https://eu.api.openai.com', now: () => SHUTDOWN_DAY }, {}),
+    ).toThrow('OpenAI removed tts-1');
+  });
+
   it('gives the speech-endpoint session no model of its own', () => {
     expect(() => new OpenAITTSSession({ apiKey: 'fixture' }, {})).toThrow('needs its model named');
     expect(() => new OpenAITTSSession({ apiKey: 'fixture', model: 'tts-1', now: () => SHUTDOWN_DAY }, {})).toThrow('OpenAI removed tts-1');

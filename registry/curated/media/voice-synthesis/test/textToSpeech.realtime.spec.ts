@@ -387,6 +387,15 @@ describe('a model OpenAI removes from the speech endpoint on 6 January 2027', ()
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("asks a server of the host's own for tts-1 on any day, when it is set as OpenAI's base URL", async () => {
+    const tool = tts({ now: () => SHUTDOWN_DAY, openaiBaseUrl: 'http://127.0.0.1:8880/v1' });
+    const result = await tool.execute({ text: 'Hi', provider: 'openai', model: 'tts-1' }, {});
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8880/v1/audio/speech');
+    expect(result.output).toMatchObject({ provider: 'openai', model: 'tts-1' });
+    expect(sockets).toHaveLength(0);
+  });
+
   it("leaves a compatible server its own model name: the request goes to that server on any day, and no session opens", async () => {
     const tool = tts({ now: () => SHUTDOWN_DAY, compatibleBaseUrl: 'http://127.0.0.1:8880/v1' });
     const result = await tool.execute({ text: 'Hi', provider: 'openai-compatible' }, {});
