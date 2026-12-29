@@ -1,7 +1,13 @@
 // @ts-nocheck
 /**
  * @file OpenAITTSSession.ts
- * @description Active TTS session backed by the OpenAI Audio Speech API.
+ * @description Active TTS session backed by the OpenAI Audio Speech API, `/v1/audio/speech`.
+ *
+ * The session speaks a model that is named. It has none of its own: OpenAI
+ * removes `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` and its dated snapshots from
+ * the endpoint on 6 January 2027, and their replacement speaks through the
+ * Realtime API, which {@link OpenAIRealtimeSession} serves. From that day a
+ * session that names one of them is refused when it is made.
  *
  * {@link OpenAITTSSession} implements the `StreamingTTSSession` interface
  * (EventEmitter) and provides the following events:
@@ -29,6 +35,7 @@
 
 import { EventEmitter } from 'node:events';
 import { AdaptiveSentenceChunker } from './AdaptiveSentenceChunker.js';
+import { assertSpeechEndpointServes } from './openaiSpeech.js';
 import type { OpenAIStreamingTTSConfig, StreamingTTSConfig, EncodedAudioChunk } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -107,7 +114,7 @@ function wavMetadata(audio: Buffer): { sampleRate: number; durationMs: number } 
  * @example
  * ```ts
  * const session = new OpenAITTSSession(
- *   { apiKey: process.env.OPENAI_API_KEY! },
+ *   { apiKey: process.env.SPEECH_SERVER_KEY!, baseUrl: 'http://localhost:8880', model: 'kokoro' },
  *   {},
  * );
  *
@@ -175,9 +182,14 @@ export class OpenAITTSSession extends EventEmitter {
   // -------------------------------------------------------------------------
 
   /**
-   * @param providerConfig - OpenAI-specific configuration (apiKey required).
+   * @param providerConfig - OpenAI-specific configuration (`apiKey` and
+   *   `model` required).
    * @param _sessionConfig - Generic voice-pipeline session config (currently
    *   used only for future `language` forwarding).
+   * @throws When no model is named, and from 6 January 2027, by the
+   *   config's clock, when the model is one OpenAI removed from the endpoint.
+   *   A session opened before that day reports each sentence asked for from
+   *   it on as an `error`, and posts nothing for it.
    */
   constructor(
     private readonly providerConfig: OpenAIStreamingTTSConfig,
@@ -185,9 +197,17 @@ export class OpenAITTSSession extends EventEmitter {
   ) {
     super();
 
+    const model = typeof providerConfig.model === 'string' ? providerConfig.model.trim() : '';
+    if (!model) {
+      throw new Error(
+        'OpenAITTSSession posts to /v1/audio/speech and needs its model named: with no model, OpenAIStreamingTTS speaks through the Realtime API.',
+      );
+    }
+    assertSpeechEndpointServes(model, (providerConfig.now ?? Date.now)(), providerConfig.baseUrl);
+
     // Apply defaults.
     this.baseUrl = (providerConfig.baseUrl ?? 'https://api.openai.com').replace(/\/$/, '');
-    this.model   = providerConfig.model   ?? 'tts-1';
+    this.model   = model;
     this.voice   = providerConfig.voice   ?? 'nova';
     this.format  = providerConfig.format  ?? 'opus';
 
@@ -310,7 +330,8 @@ export class OpenAITTSSession extends EventEmitter {
    * 3. `'audio_chunk'` with the synthesised audio buffer.
    * 4. `'utterance_complete'` after the buffer is ready.
    *
-   * A failed request emits `error` and increments the batch failure count.
+   * A failed request, and one refused because OpenAI has removed the model
+   * by then, emits `error` and increments the batch failure count.
    * Legacy flush still resolves after draining, but emits no core completion
    * for that failed batch. When delivering `error` throws, later sentences
    * still run and the next flush rejects with that exception. Cancellation
@@ -329,6 +350,8 @@ export class OpenAITTSSession extends EventEmitter {
     if (this.closed) return;
     const controller = new AbortController(); this.abortControllers.add(controller);
     try {
+      // The day is read again here: a session opened before the shutdown may be asked for a sentence after it.
+      assertSpeechEndpointServes(this.model, (this.providerConfig.now ?? Date.now)(), this.providerConfig.baseUrl);
       const response = await fetch(`${this.baseUrl}/v1/audio/speech`, {
         method: 'POST', signal: controller.signal,
         headers: { Authorization: `Bearer ${this.providerConfig.apiKey}`, 'Content-Type': 'application/json' },

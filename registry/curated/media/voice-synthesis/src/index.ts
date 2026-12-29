@@ -3,7 +3,7 @@
  * Voice Synthesis Extension Pack: text_to_speech (Deepgram, OpenAI,
  * ElevenLabs, or an OpenAI-compatible speech server) and speech_to_text
  * (OpenAI, Deepgram, or a Whisper-compatible server). Each picks a provider
- * from the keys it has.
+ * from the keys it has. OpenAI speaks through its Realtime API.
  */
 
 import type { SaveAudio } from './audioFiles.js';
@@ -17,6 +17,10 @@ export interface VoiceSynthesisExtensionOptions {
   elevenLabsBaseUrl?: string;
   openaiApiKey?: string;
   openaiBaseUrl?: string;
+  /** A connecting socket for OpenAI's Realtime API, which carries its own authentication, in place of the one opened with the key. */
+  openaiRealtimeSocket?: (url: string) => unknown;
+  /** The clock the shutdown day of an OpenAI speech-endpoint model is read against, in milliseconds since the epoch. Default `Date.now`. */
+  now?: () => number;
   deepgramApiKey?: string;
   deepgramBaseUrl?: string;
   /** The API base of an OpenAI-compatible speech server, such as http://localhost:8880/v1. */
@@ -46,6 +50,8 @@ export function createExtensionPack(context: any) {
     deepgramBaseUrl: options.deepgramBaseUrl || process.env.DEEPGRAM_BASE_URL,
     openaiApiKey: options.openaiApiKey || context.getSecret?.('openai.apiKey') || process.env.OPENAI_API_KEY,
     openaiBaseUrl: options.openaiBaseUrl || process.env.OPENAI_BASE_URL,
+    openaiRealtimeSocket: options.openaiRealtimeSocket,
+    now: options.now,
     elevenLabsApiKey: options.elevenLabsApiKey || context.getSecret?.('elevenlabs.apiKey') || process.env.ELEVENLABS_API_KEY,
     elevenLabsBaseUrl: options.elevenLabsBaseUrl,
     compatibleBaseUrl: options.compatibleBaseUrl,
