@@ -40,7 +40,8 @@ Credentials resolve from direct options, then `options.secrets`, then the listed
 | --- | --- | --- | --- | --- |
 | `apiKey` | `telnyx.apiKey` | `TELNYX_API_KEY`, `TELNYX_API_V2_KEY` | Yes | None, throws if absent |
 | `connectionId` | `telnyx.connectionId` | `TELNYX_CONNECTION_ID`, `TELNYX_APP_ID` | Yes | None, throws if absent |
-| `publicKey` | `telnyx.publicKey` | `TELNYX_PUBLIC_KEY` | No | `undefined` |
+| `publicKey` | `telnyx.publicKey` | `TELNYX_PUBLIC_KEY` | To receive webhooks | `undefined`, and every webhook is refused |
+| `allowUnverifiedWebhooks` | None | None | No | `false`. `true` takes webhooks unchecked while there is no `publicKey`, for local work only |
 | `fromNumber` | None | `TELNYX_FROM_NUMBER` | No | `undefined` in service, empty string in manager config |
 | `webhookBaseUrl` | None | None | No | `undefined` |
 | `priority` | None | None | No | `50` |
@@ -71,7 +72,7 @@ The tool has side effects: `call` places a phone call, `speak` sends a TTS comma
 
 The provider uses the configured connection ID, caller number and webhook URL. `notify` enables answering machine detection. `conversation` passes a media stream URL with the inbound track. Call state is encoded into the outbound request. The service defaults TTS to a female voice and `en-US` with a text payload.
 
-The provider parses call initiation, answer, hangup, machine detection and stream connection events. It attempts signature verification when `publicKey` is set and rejects missing signature headers, failed verification or timestamps outside its freshness window. Without `publicKey`, it accepts webhooks without signature verification.
+The provider parses call initiation, answer, hangup, machine detection and stream connection events. It takes a webhook only when Telnyx signed it: AgentOS's own Telnyx provider checks the `telnyx-signature-ed25519` and `telnyx-timestamp` headers, and refuses a webhook older than five minutes. Copy the public key from the Telnyx portal.
 
 The pack registers `voice-provider` named `telnyx` and delegates call management to `CallManager`. Its files do not start an HTTP webhook listener or implement a media socket server.
 
@@ -81,7 +82,7 @@ The returned pack exposes the manager used by its call tool through `binding.man
 
 The voice-provider descriptor preserves the raw Telnyx provider and adds a read-only `binding` property. Registry consumers and the returned pack therefore reach the same manager and tool handler. Deactivation disposes only the originally pack-owned manager, including when it has been replaced. Host-owned managers are never disposed by this extension. Construction places no carrier call.
 
-This repair does not change the legacy carrier protocol, signature policy or callback behavior. Use the core carrier profile explicitly for its durable guarantees. The declared core peer floor is required for this binding API.
+The binding does not change the legacy carrier protocol or callback behavior. Use the core carrier profile explicitly for its durable guarantees. The declared core peer floor is required for this binding API.
 
 ## Releases
 

@@ -9,7 +9,6 @@
  * @module @framers/agentos-ext-voice-plivo/PlivoVoiceService
  */
 
-import { createHmac } from 'node:crypto';
 import { escapeXml } from '@framers/agentos';
 
 // ============================================================================
@@ -206,41 +205,6 @@ export class PlivoVoiceService {
     );
 
     return lines.join('\n');
-  }
-
-  // ── Webhook Verification ──
-
-  /**
-   * Verify a Plivo webhook signature (V3 — HMAC-SHA256).
-   *
-   * Plivo V3 signatures are computed as:
-   *   HMAC-SHA256(authToken, requestUrl + nonce)
-   * and sent via the `X-Plivo-Signature-V3` header.
-   *
-   * @param url       - The full request URL (including query string).
-   * @param nonce     - The nonce from `X-Plivo-Signature-V3-Nonce` header.
-   * @param signature - The signature from `X-Plivo-Signature-V3` header.
-   * @param authToken - The Plivo auth token used as the HMAC key.
-   * @returns Whether the signature is valid.
-   */
-  verifySignature(
-    url: string,
-    nonce: string,
-    signature: string,
-    authToken: string,
-  ): boolean {
-    const expected = createHmac('sha256', authToken)
-      .update(url + nonce)
-      .digest('base64');
-
-    // Constant-time comparison
-    if (expected.length !== signature.length) return false;
-
-    let mismatch = 0;
-    for (let i = 0; i < expected.length; i++) {
-      mismatch |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
-    }
-    return mismatch === 0;
   }
 
   // ── Internal ──
