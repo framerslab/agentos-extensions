@@ -130,25 +130,30 @@ export class OpenAIRealtimeSession extends EventEmitter {
   }
 
   /**
-   * Drain this text batch; completion is emitted only if every reply was spoken without an error.
+   * Drain this text batch; completion is emitted only if every reply was spoken without an error and every event
+   * of the batch was delivered without an exception.
    *
-   * @throws The first exception thrown while delivering an event since the previous flush.
+   * @throws The first exception thrown while delivering an event since the previous flush, on a closed session too.
    */
   async flush(): Promise<void> {
-    if (this.closed) return;
+    if (this.closed) {
+      // Nothing is left to drain, but an exception kept while the session ended, such as a lost socket's error
+      // with nothing listening, is this flush's to rethrow.
+      this.rethrowDeliveryFailure();
+      return;
+    }
     this.chunker.flush();
     const tail = this.chain;
     // A flush that starts after its tail was drained has an empty batch of its own.
     const drainedBefore = this.drained?.tail === tail;
     await tail;
-    // Flushes that awaited the same tail share one outcome, so a failed batch never completes.
+    // Flushes that awaited the same tail share one outcome, so a failed batch never completes. An exception kept from
+    // an event's delivery fails the batch too: one flush rethrows it, and no other flush of the batch completes.
     if (drainedBefore || this.drained?.tail !== tail) {
-      this.drained = { tail, failed: this.failures !== this.reportedFailures };
+      this.drained = { tail, failed: this.failures !== this.reportedFailures || this.deliveryFailure !== undefined };
       this.reportedFailures = this.failures;
     }
-    const thrown = this.deliveryFailure;
-    this.deliveryFailure = undefined;
-    if (thrown) throw thrown.error;
+    this.rethrowDeliveryFailure();
     if (!this.closed && !this.drained.failed) this.emit('flush_complete');
   }
 
@@ -179,6 +184,13 @@ export class OpenAIRealtimeSession extends EventEmitter {
   // -------------------------------------------------------------------------
   // Internal
   // -------------------------------------------------------------------------
+
+  /** Throws the exception kept from an event's delivery, if any: each is thrown once. */
+  private rethrowDeliveryFailure(): void {
+    const thrown = this.deliveryFailure;
+    this.deliveryFailure = undefined;
+    if (thrown) throw thrown.error;
+  }
 
   /**
    * Append a sentence to the chain. The tail always settles: a sentence whose event delivery throws fails only

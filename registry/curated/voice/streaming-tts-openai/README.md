@@ -116,7 +116,7 @@ Raw PCM duration comes from sample bytes; compressed duration remains a word-cou
 
 Core consumers receive `audio` in sentence order and `flush_complete` after a synthesis batch drained without an error. The legacy `audio_chunk`, `utterance_start` and `utterance_complete` events remain available. Subscribe to either audio name, not both. Sentences are synthesized one at a time, so a faster second sentence cannot overtake the first. Cancellation stops admitted work and drops queued sentences.
 
-When delivering an event throws, because no `error` listener is attached or a listener throws, later sentences are synthesized and the next `flush` rejects with that exception.
+When delivering an event throws, because no `error` listener is attached or a listener throws, later sentences are synthesized and the next `flush` rejects with that exception. On the Realtime API no other flush waiting on that batch reports `flush_complete`, and a flush on a session whose socket was lost rejects with the exception kept from it.
 
 Core audio accepts PCM, MP3 and Opus. A Realtime session emits raw PCM. On the speech endpoint, WAV is explicitly declared as PCM in a WAV container, and AAC and FLAC remain available to legacy subscribers and are refused before synthesis when a core audio listener is present. Completion reports synthesis, not audible playback. This event-only adapter has no awaited playback sink and does not claim hosted conformance.
 
