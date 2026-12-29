@@ -102,8 +102,15 @@ export function attributes(tag: string): Map<string, string> {
   return found;
 }
 
-/** Text with its tags taken out. */
+/** Text with its tags taken out. It is text, not markup: what is left is never safe to put in a page as it is. */
 export function withoutTags(html: string): string {
-  const text = tagged(html);
-  return text.replace(/<[^>]+>/g, '') + html.slice(text.length);
+  let out = '';
+  let from = 0;
+  for (let at = html.indexOf('<'); at !== -1; at = html.indexOf('<', from)) {
+    const end = html.indexOf('>', at + 2);
+    if (end === -1) break;
+    out += html.slice(from, at);
+    from = end + 1;
+  }
+  return out + html.slice(from);
 }
