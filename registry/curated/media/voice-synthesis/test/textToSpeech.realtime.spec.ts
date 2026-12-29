@@ -321,6 +321,20 @@ describe("what the model's transcript decides", () => {
     expect(saved(dir)).toHaveLength(1);
   });
 
+  it('returns and flags a long reply whose share of words the comparison did not count in full', async () => {
+    // 1,001 one-letter words, read with the first and the last one wrong. Over a million pairs of words lie between
+    // the shared start and end of the two, so the comparison counts that start and end alone, none here, and marks
+    // the ratio as the least the two share (`ratioIsFloor`): it is no ground to refuse the reply.
+    const text = Array(1001).fill('a').join(' ');
+    const transcript = ['x', ...Array(999).fill('a'), 'y'].join(' ');
+    const result = await tts({ audioDir: dir }, () => ({ audio: [pcm(1)], transcript })).execute({ text, provider: 'openai' }, {});
+
+    expect(result.success).toBe(true);
+    expect(result.output).toMatchObject({ transcript, verdict: { match: false, ratio: 0, ratioIsFloor: true }, partialMatch: true, format: 'wav' });
+    expect(saved(dir)).toHaveLength(1);
+    expect(sockets[0].ended).toBe(true);
+  });
+
   it.each([
     ['a transcript with under half of the words', { audio: [pcm(1)], transcript: 'one two nine nine nine nine' }, "openai's reply did not read the text, so it was not saved: its transcript shares 33% of the text's words in order, under half."],
     ['no transcript', { audio: [pcm(1)], transcript: null }, "openai's reply came with no transcript of what it said, so it was not saved."],
