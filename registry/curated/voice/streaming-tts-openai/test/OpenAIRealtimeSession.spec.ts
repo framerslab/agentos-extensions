@@ -228,6 +228,21 @@ describe('with no model named: a Realtime session', () => {
     session.close();
   });
 
+  it("measures a sentence by its PCM bytes, not by its frames' rounded lengths", async () => {
+    // Two frames of 320 bytes: 6.67 ms each, which a frame's own durationMs rounds to 7.
+    const tts = provider({}, () => ({ audio: [Buffer.alloc(320, 1), Buffer.alloc(320, 2)] }));
+    const session = await tts.startSession();
+    const durations: number[] = [];
+    session.on('utterance_complete', ({ durationMs }) => durations.push(durationMs));
+
+    session.pushTokens('One sentence. ');
+    await session.flush();
+
+    expect(durations).toHaveLength(1);
+    expect(durations[0]).toBeCloseTo((640 / 48000) * 1000, 6);
+    session.close();
+  });
+
   it('opens a named Realtime model at the Realtime address of the base URL', async () => {
     // Every trailing slash of the base is left out, not the last alone.
     const tts = provider({ model: 'gpt-realtime-2.1', baseUrl: 'http://127.0.0.1:8787//' });
@@ -347,6 +362,24 @@ describe('with no model named: a Realtime session', () => {
     session.close();
   });
 
+  it('completes no flush of a batch one of whose listeners threw, however many flushes wait on it', async () => {
+    const tts = provider();
+    const session = await tts.startSession();
+    const done = vi.fn();
+    session.on('audio', () => {
+      throw new Error('the player is gone');
+    });
+    session.on('flush_complete', done);
+
+    session.pushTokens('One sentence. ');
+    const outcomes = await Promise.allSettled([session.flush(), session.flush()]);
+
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['rejected', 'fulfilled']);
+    expect((outcomes[0] as PromiseRejectedResult).reason.message).toBe('the player is gone');
+    expect(done).not.toHaveBeenCalled();
+    session.close();
+  });
+
   it('rejects startSession and ends the socket when the server refuses the session', async () => {
     const tts = provider({}, undefined, 'The model `gpt-realtime-2.1-mini` does not exist or you do not have access to it.');
 
@@ -400,6 +433,23 @@ describe('with no model named: a Realtime session', () => {
     await session.flush();
 
     expect(events).toEqual(['error:OpenAI Realtime socket closed before the reply ended', 'close']);
+    expect(tts.isStreaming).toBe(false);
+  });
+
+  it('rejects the first flush after the socket was lost with the error nothing listened for', async () => {
+    // The sentence's reply starts when its end is pushed, with no flush waiting, and the server goes away.
+    const tts = provider({}, () => {
+      sockets[0]!.close();
+      return { audio: [pcm(1)] };
+    });
+    const session = await tts.startSession();
+    const closed = new Promise<void>((resolve) => session.on('close', () => resolve()));
+
+    session.pushTokens('First sentence. ');
+    await closed;
+
+    await expect(session.flush()).rejects.toThrow('OpenAI Realtime socket closed before the reply ended');
+    await expect(session.flush()).resolves.toBeUndefined();
     expect(tts.isStreaming).toBe(false);
   });
 
@@ -461,6 +511,29 @@ describe('a model OpenAI removes from the speech endpoint on 6 January 2027', ()
     expect(fetchMock).not.toHaveBeenCalled();
     expect(sockets).toHaveLength(0);
     expect(tts.isStreaming).toBe(false);
+  });
+
+  it('reads the day again before each request: a sentence asked for after midnight is refused, and nothing is posted for it', async () => {
+    let now = DAY_BEFORE;
+    const tts = provider({ model: 'tts-1', now: () => now });
+    const session = await tts.startSession();
+    const errors: Error[] = [];
+    const done = vi.fn();
+    session.on('error', (error) => errors.push(error));
+    session.on('flush_complete', done);
+
+    session.pushTokens('Before midnight. ');
+    await session.flush();
+    now = SHUTDOWN_DAY;
+    session.pushTokens('After midnight. ');
+    await session.flush();
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).input).toBe('Before midnight.');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toContain('OpenAI removed tts-1 from /v1/audio/speech on 6 January 2027');
+    expect(done).toHaveBeenCalledOnce();
+    session.close();
   });
 
   it("reads a model named in a session's providerOptions the same way", async () => {

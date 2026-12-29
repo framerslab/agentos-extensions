@@ -42,6 +42,16 @@ interface Reply {
   drop?: boolean;
 }
 
+/** What the scripted server answers the opening of a session with, in place of `session.created` at once. */
+interface Opening {
+  /** Refuse the session with this error. */
+  error?: Record<string, unknown>;
+  /** How long the answer takes, in milliseconds. */
+  afterMs?: number;
+  /** Answer nothing. */
+  silent?: boolean;
+}
+
 /** Ten milliseconds of 24 kHz 16-bit mono PCM, every byte `marker`. */
 const pcm = (marker: number): Buffer => Buffer.alloc(480, marker);
 
@@ -57,12 +67,15 @@ class ScriptedSocket extends EventEmitter {
   constructor(
     readonly url: string,
     private readonly script: (text: string) => Reply,
-    refuseSession: string | undefined,
+    /** A session's opening, or the message of an error that refuses it. */
+    opening: string | Opening | undefined,
   ) {
     super();
-    setImmediate(() =>
-      this.serve(refuseSession ? { type: 'error', error: { message: refuseSession } } : { type: 'session.created' }),
-    );
+    const { error, afterMs, silent }: Opening = typeof opening === 'string' ? { error: { message: opening } } : (opening ?? {});
+    if (silent) return;
+    const answer = (): void => this.serve(error ? { type: 'error', error } : { type: 'session.created' });
+    if (afterMs) setTimeout(answer, afterMs);
+    else setImmediate(answer);
   }
 
   send(data: string): void {
@@ -170,13 +183,13 @@ const spoken = (): Reply => ({ audio: [pcm(1), pcm(2), pcm(3)] });
  * The pack's text_to_speech tool with an OpenAI key alone, a scripted
  * Realtime socket and the clock on the day before the shutdown.
  */
-function tts(options: Record<string, unknown> = {}, script: (text: string) => Reply = spoken, refuseSession?: string) {
+function tts(options: Record<string, unknown> = {}, script: (text: string) => Reply = spoken, opening?: string | Opening) {
   const pack = createExtensionPack({
     options: {
       audioDir: AUDIO,
       now: () => DAY_BEFORE,
       openaiRealtimeSocket: (url: string) => {
-        const socket = new ScriptedSocket(url, script, refuseSession);
+        const socket = new ScriptedSocket(url, script, opening);
         sockets.push(socket);
         return socket;
       },
@@ -309,7 +322,7 @@ describe("what the model's transcript decides", () => {
   });
 
   it.each([
-    ['a transcript with under half of the words', { audio: [pcm(1)], transcript: 'one two nine nine nine nine' }, "openai's reply did not read the text, so it was not saved: its transcript shares 33% of the text's words in order, under half. It said: \"one two nine nine nine nine\""],
+    ['a transcript with under half of the words', { audio: [pcm(1)], transcript: 'one two nine nine nine nine' }, "openai's reply did not read the text, so it was not saved: its transcript shares 33% of the text's words in order, under half."],
     ['no transcript', { audio: [pcm(1)], transcript: null }, "openai's reply came with no transcript of what it said, so it was not saved."],
     ['no audio', { audio: [] }, 'openai answered with no audio.'],
     ['a failed reply', { audio: [pcm(1)], status: 'failed', message: 'the model is overloaded' }, "openai's reply failed: the model is overloaded"],
@@ -330,6 +343,47 @@ describe("what the model's transcript decides", () => {
     expect(result).toEqual({ success: false, error: "openai's Realtime session did not open: Incorrect API key provided: [redacted]." });
     expect(saved(dir)).toEqual([]);
     expect(sockets[0].ended).toBe(true);
+  });
+
+  it('says the share of words a refused reply read and never its transcript, so a key the model read out is not in the error', async () => {
+    // The key starts at the 291st character of the transcript.
+    const transcript = `${'nine '.repeat(58)}sk-openai-secret nine`;
+    const result = await tts({ audioDir: dir }, () => ({ audio: [pcm(1)], transcript })).execute({ text: TEXT, provider: 'openai' }, {});
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/^openai's reply did not read the text, so it was not saved: its transcript shares \d+% of the text's words in order, under half\.$/);
+    expect(result.error).not.toContain('sk-openai');
+    expect(saved(dir)).toEqual([]);
+  });
+
+  it('takes each key of a comma-separated list out of an error that names one of them', async () => {
+    const tool = tts({ audioDir: dir, openaiApiKey: 'sk-first-of-two, sk-second-of-two' }, spoken, 'Incorrect API key provided: sk-second-of-two.');
+    const result = await tool.execute({ text: TEXT, provider: 'openai' }, {});
+
+    expect(result).toEqual({ success: false, error: "openai's Realtime session did not open: Incorrect API key provided: [redacted]." });
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('gives the opening of the session and its reply one deadline, however many keys of a list are tried', async () => {
+    // OpenAI refuses the first key after 120 ms and never answers the second: the call has 200 ms, not 200 ms a key.
+    const openings: Opening[] = [{ error: { message: 'Incorrect API key provided.', code: 'invalid_api_key' }, afterMs: 120 }, { silent: true }];
+    const tool = tts({
+      audioDir: dir,
+      requestTimeoutMs: 200,
+      openaiApiKey: 'sk-refused-of-two,sk-silent-of-two',
+      openaiRealtimeSocket: (url: string) => {
+        const socket = new ScriptedSocket(url, spoken, openings[sockets.length]);
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    const result = await tool.execute({ text: TEXT, provider: 'openai' }, {});
+
+    expect(result).toEqual({ success: false, error: 'openai took longer than 200 ms (requestTimeoutMs), so the request was stopped.' });
+    expect(sockets).toHaveLength(2);
+    // The attempt in progress at the deadline ends at its own connect timeout, and its socket with it.
+    await vi.waitFor(() => expect(sockets.map((socket) => socket.ended)).toEqual([true, true]));
+    expect(saved(dir)).toEqual([]);
   });
 
   it('cuts a long error at 800 characters, and takes a key that crosses the cut out whole', async () => {
