@@ -188,6 +188,8 @@ export class OpenAITTSSession extends EventEmitter {
    *   used only for future `language` forwarding).
    * @throws When no model is named, and from 6 January 2027, by the
    *   config's clock, when the model is one OpenAI removed from the endpoint.
+   *   A session opened before that day reports each sentence asked for from
+   *   it on as an `error`, and posts nothing for it.
    */
   constructor(
     private readonly providerConfig: OpenAIStreamingTTSConfig,
@@ -328,7 +330,8 @@ export class OpenAITTSSession extends EventEmitter {
    * 3. `'audio_chunk'` with the synthesised audio buffer.
    * 4. `'utterance_complete'` after the buffer is ready.
    *
-   * A failed request emits `error` and increments the batch failure count.
+   * A failed request, and one refused because OpenAI has removed the model
+   * by then, emits `error` and increments the batch failure count.
    * Legacy flush still resolves after draining, but emits no core completion
    * for that failed batch. When delivering `error` throws, later sentences
    * still run and the next flush rejects with that exception. Cancellation
@@ -347,6 +350,8 @@ export class OpenAITTSSession extends EventEmitter {
     if (this.closed) return;
     const controller = new AbortController(); this.abortControllers.add(controller);
     try {
+      // The day is read again here: a session opened before the shutdown may be asked for a sentence after it.
+      assertSpeechEndpointServes(this.model, (this.providerConfig.now ?? Date.now)(), this.providerConfig.baseUrl);
       const response = await fetch(`${this.baseUrl}/v1/audio/speech`, {
         method: 'POST', signal: controller.signal,
         headers: { Authorization: `Bearer ${this.providerConfig.apiKey}`, 'Content-Type': 'application/json' },

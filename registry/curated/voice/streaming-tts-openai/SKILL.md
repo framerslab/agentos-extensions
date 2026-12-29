@@ -31,7 +31,8 @@ Set `OPENAI_API_KEY` in your environment or agent secrets store.
 OpenAI removes `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` and its dated snapshots from `/v1/audio/speech` on
 6 January 2027 (https://developers.openai.com/api/docs/deprecations). A provider that names one of them keeps
 that endpoint, with its formats (opus, mp3, aac, flac, wav, pcm), until that day; from that day `startSession`
-fails with an error that names the replacement. With no model named, nothing needs to change.
+fails with an error that names the replacement, and a session opened earlier emits that `error` for each
+sentence in place of a request. With no model named, nothing needs to change.
 
 OpenAI prices Realtime speech by audio token: https://developers.openai.com/api/docs/pricing
 
