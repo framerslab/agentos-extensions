@@ -347,11 +347,12 @@ export class ContentExtractionService {
   private decodeEntities(text: string): string {
     return text
       .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&#39;/g, "'")
-      .replace(/&quot;/g, '"');
+      .replace(/&quot;/g, '"')
+      // Last, so `&amp;lt;` stays the text `&lt;`.
+      .replace(/&amp;/g, '&');
   }
 
   private htmlToText(html: string): string {
@@ -413,7 +414,7 @@ export class ContentExtractionService {
     for (const { open, inner } of elements(html, 'a')) {
       const href = attributes(open).get('href')?.trim();
       const text = withoutTags(inner).trim();
-      if (href && text && !href.startsWith('#') && !href.startsWith('javascript:')) links.push({ text, href });
+      if (href && text && !/^(?:#|(?:javascript|data|vbscript):)/i.test(href)) links.push({ text, href });
       if (links.length === 100) break; // Limit to 100 links
     }
     return links;
