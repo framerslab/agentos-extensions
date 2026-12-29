@@ -32,8 +32,12 @@ export interface RealtimeClip {
   pcm: Buffer;
   /** The model's own transcript of that audio. */
   transcript: string;
-  /** Whether the transcript's words equal the text's (`match`), and the share of words the two hold in common, in order (`ratio`, 0 to 1). */
-  verdict: { match: boolean; ratio: number };
+  /**
+   * Whether the transcript's words equal the text's (`match`), and the share of words the two hold in common, in
+   * order (`ratio`, 0 to 1). `ratioIsFloor` is set when the comparison counted the shared start and end of two long
+   * word sequences alone: the ratio is then the least the two share.
+   */
+  verdict: { match: boolean; ratio: number; ratioIsFloor?: true };
 }
 
 /** What {@link speakOnce} needs. */
@@ -70,8 +74,9 @@ function messageOf(error: unknown): string {
  * deadline or the byte limit is passed, no audio came, no transcript came,
  * or the transcript shares under half of the text's words in order. A
  * transcript that shares at least half of them but not all is returned with
- * `verdict.match` false, for the caller to flag. A transcript that matches is
- * returned with `verdict.match` true.
+ * `verdict.match` false, for the caller to flag, and so is one whose share
+ * was not counted in full (`verdict.ratioIsFloor`). A transcript that matches
+ * is returned with `verdict.match` true.
  *
  * @throws Error with a message meant for the caller, for every failure above.
  */
@@ -116,7 +121,7 @@ export async function speakOnce(request: RealtimeSpeechRequest): Promise<Realtim
 
   const frames: Buffer[] = [];
   let bytes = 0;
-  let reply: { transcript: string; verdict: { match: boolean; ratio: number } } | undefined;
+  let reply: { transcript: string; verdict: { match: boolean; ratio: number; ratioIsFloor?: boolean } } | undefined;
   let failure: Error | undefined;
   let endedEarly = false;
   let closedHere = false;
@@ -137,7 +142,7 @@ export async function speakOnce(request: RealtimeSpeechRequest): Promise<Realtim
       }
       frames.push(chunk.audio);
     });
-    session.on('reply_transcript', (ended: { transcript: string; verdict: { match: boolean; ratio: number } }) => {
+    session.on('reply_transcript', (ended: { transcript: string; verdict: { match: boolean; ratio: number; ratioIsFloor?: boolean } }) => {
       reply = ended;
     });
     session.on('error', (error: Error) => {
@@ -170,14 +175,23 @@ export async function speakOnce(request: RealtimeSpeechRequest): Promise<Realtim
   if (!reply || !transcript) {
     throw new Error("openai's reply came with no transcript of what it said, so it was not saved.");
   }
-  if (reply.verdict.ratio < LEAST_SPOKEN_RATIO) {
+  // Past a million pairs of words between their shared start and end, `spokenMatch` counts that start and end alone,
+  // and from `@framers/agentos` 0.27.0 marks the ratio as the least the two share (`ratioIsFloor`). Such a ratio
+  // says nothing of the words between, so it refuses no reply: the clip is returned, flagged, as the core's own
+  // one-shot provider returns it. An earlier core sets no mark, and its ratio is read as it stands.
+  const ratioIsFloor = reply.verdict.ratioIsFloor === true;
+  if (!ratioIsFloor && reply.verdict.ratio < LEAST_SPOKEN_RATIO) {
     // The share alone, never the transcript: an error is passed on and cut to a length, and a transcript can hold anything.
     throw new Error(
       `openai's reply did not read the text, so it was not saved: its transcript shares ${Math.round(reply.verdict.ratio * 100)}% of the text's words in order, under half` +
         `${endedEarly ? ', and OpenAI ended the reply before all of its text was spoken' : ''}.`,
     );
   }
-  return { pcm: Buffer.concat(frames, bytes), transcript, verdict: { match: reply.verdict.match, ratio: reply.verdict.ratio } };
+  return {
+    pcm: Buffer.concat(frames, bytes),
+    transcript,
+    verdict: { match: reply.verdict.match, ratio: reply.verdict.ratio, ...(ratioIsFloor ? { ratioIsFloor: true as const } : {}) },
+  };
 }
 
 /**

@@ -62,9 +62,14 @@ export interface TTSOutput {
   /**
    * OpenAI's Realtime API: whether the transcript's words equal the text's (`match`), and the share of words the two
    * hold in common, in order (`ratio`, 0 to 1). A reply under one half fails the call and is never returned.
+   * `ratioIsFloor` is set when the comparison counted the shared start and end of two long word sequences alone
+   * (`@framers/agentos` 0.27.0 and later say so): the ratio is then the least the two share, and the reply is returned.
    */
-  verdict?: { match: boolean; ratio: number };
-  /** OpenAI's Realtime API: set when the transcript holds at least half of the text's words but not all of them. */
+  verdict?: { match: boolean; ratio: number; ratioIsFloor?: true };
+  /**
+   * OpenAI's Realtime API: set when the transcript holds at least half of the text's words but not all of them, and
+   * when its share was not counted in full (`verdict.ratioIsFloor`).
+   */
   partialMatch?: true;
 }
 
