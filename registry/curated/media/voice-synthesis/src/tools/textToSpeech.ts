@@ -365,11 +365,16 @@ export class TextToSpeechTool implements ITool<TTSInput, TTSOutput> {
     }
   }
 
-  /** Every configured key that is set, the longest first, so one key inside another is taken whole. */
+  /**
+   * Every configured key that is set, the longest first, so one key inside another is taken whole. An OpenAI key
+   * may be a comma-separated list, which a Realtime session tries one key at a time: each key of it is here beside
+   * the list as written, since an error may name one alone.
+   */
   private keys(): string[] {
-    return [this.config.deepgramApiKey, this.config.openaiApiKey, this.config.elevenLabsApiKey, this.config.compatibleApiKey]
-      .filter((key): key is string => typeof key === 'string' && key !== '')
-      .sort((a, b) => b.length - a.length);
+    const set = [this.config.deepgramApiKey, this.config.openaiApiKey, this.config.elevenLabsApiKey, this.config.compatibleApiKey]
+      .filter((key): key is string => typeof key === 'string' && key !== '');
+    const listed = typeof this.config.openaiApiKey === 'string' ? this.config.openaiApiKey.split(',').map((key) => key.trim()) : [];
+    return [...new Set([...set, ...listed.filter((key) => key !== '')])].sort((a, b) => b.length - a.length);
   }
 
   /** `text` with every configured key replaced, so an error that echoes a request cannot pass a key on. */
