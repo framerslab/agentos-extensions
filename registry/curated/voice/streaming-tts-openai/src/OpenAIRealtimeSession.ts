@@ -43,10 +43,13 @@ interface RealtimeSpeechSession {
   close(): void;
 }
 
+/** The bytes of one second of a Realtime session's audio: 24 kHz mono 16-bit PCM. */
+const PCM_BYTES_A_SECOND = 24000 * 2;
+
 /** The sentence whose reply is in progress. */
 interface ReplyInProgress {
-  /** Milliseconds of audio received for it. */
-  durationMs: number;
+  /** Bytes of PCM received for it. A frame's own `durationMs` is rounded to a millisecond, so frames are not summed by it. */
+  bytes: number;
   /** Frames of audio received for it. */
   frames: number;
   /** Whether an error was reported while it ran. */
@@ -199,7 +202,7 @@ export class OpenAIRealtimeSession extends EventEmitter {
   private async speak(sentence: string): Promise<void> {
     this.emit('utterance_start', { text: sentence });
     if (this.closed) return;
-    const reply: ReplyInProgress = { durationMs: 0, frames: 0, failed: false };
+    const reply: ReplyInProgress = { bytes: 0, frames: 0, failed: false };
     this.current = reply;
     try {
       this.realtime.pushTokens(sentence);
@@ -214,14 +217,14 @@ export class OpenAIRealtimeSession extends EventEmitter {
       this.reportError(new Error('OpenAI Realtime reply ended with no audio'));
       return;
     }
-    this.emit('utterance_complete', { text: sentence, durationMs: reply.durationMs });
+    this.emit('utterance_complete', { text: sentence, durationMs: (reply.bytes * 1000) / PCM_BYTES_A_SECOND });
   }
 
   /** Emits one frame on the core and the legacy audio events, as raw PCM. */
   private onAudio(chunk: EncodedAudioChunk): void {
     if (this.closed) return;
     if (this.current) {
-      this.current.durationMs += chunk.durationMs;
+      this.current.bytes += chunk.audio.byteLength;
       this.current.frames += 1;
     }
     const legacy: EncodedAudioChunk = {
