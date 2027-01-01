@@ -71,7 +71,7 @@ test('reads the packages section of pnpm-lock.yaml wherever the snapshots sectio
 });
 
 // A pack's engines field names the Node releases it supports, and npm installs the pack with the @framers/agentos its
-// peer range admits. Every agentos release from 0.10.35 on declares Node 22 or later, so a pack that names Node 20, or
+// peer range admits. Every agentos release from 0.28.2 on declares Node 22.12 or later, so a pack that names Node 20, or
 // names no Node at all (npm then installs it on any release), installs there beside a core that does not support
 // Node 20. The agentos this workspace builds and tests against is the one pnpm-lock.yaml resolves, and the lockfile
 // records the engines field it declares. A pack that depends on another pack of this workspace names no Node that pack

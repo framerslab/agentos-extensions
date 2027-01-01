@@ -31,7 +31,7 @@
     "directory": "registry/curated/productivity/slack-source"
   },
   "publishConfig": { "access": "public" },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.12" },
   "peerDependencies": {
     "@framers/agentos": ">=0.15.92",
     "@framers/agentos-ext-account-sources": ">=0.11.2"

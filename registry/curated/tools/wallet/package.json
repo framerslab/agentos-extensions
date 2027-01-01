@@ -43,7 +43,7 @@
     "uuid": "^14.0.3"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "peerDependencies": {
     "@framers/agentos": ">=0.13.40",
