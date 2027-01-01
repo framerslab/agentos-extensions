@@ -405,6 +405,50 @@ describe('Live centroid clustering in DiarizationSession', () => {
     expect(session.centroids.get('Alice')?.length).toBe(4);
     session.close();
   });
+
+  it('skips silent input PCM before invoking custom/ONNX embedders so silence never merges enrolled speakers', () => {
+    const extractSpy = vi.fn(() => new Float32Array([0, 0, 1]));
+    const engine = new DiarizationEngine();
+    const session = engine.startSession({
+      chunkSizeMs: 100,
+      overlapMs: 20,
+      sampleRate: SAMPLE_RATE,
+      expectedSpeakers: 2,
+      mergeThreshold: 0.99999,
+      embedder: { extract: extractSpy },
+    });
+
+    session.enrollSpeaker('Alice', new Float32Array([1, 0, 0]));
+    session.enrollSpeaker('Bob', new Float32Array([0.99, 0.1, 0]));
+
+    const onIdentified = vi.fn();
+    session.on('speaker_identified', onIdentified);
+    session.pushAudio({ samples: new Float32Array(2000), sampleRate: SAMPLE_RATE, timestamp: 0 });
+
+    expect(extractSpy).not.toHaveBeenCalled();
+    expect(onIdentified).not.toHaveBeenCalled();
+    expect(session.centroids.size).toBe(2);
+    expect(session.centroids.has('Alice')).toBe(true);
+    expect(session.centroids.has('Bob')).toBe(true);
+    session.close();
+  });
+
+  it('emits error when a custom embedder returns an empty embedding instead of silently skipping', () => {
+    const engine = new DiarizationEngine();
+    const session = engine.startSession({
+      chunkSizeMs: 100,
+      overlapMs: 20,
+      embedder: { extract: () => new Float32Array(0) },
+    });
+
+    const onError = vi.fn();
+    session.on('error', onError);
+    session.pushAudio(makeVoiceFrame([220], 120));
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect((onError.mock.calls[0]![0] as Error).message).toMatch(/must not be empty/i);
+    session.close();
+  });
 });
 
 // ---------------------------------------------------------------------------

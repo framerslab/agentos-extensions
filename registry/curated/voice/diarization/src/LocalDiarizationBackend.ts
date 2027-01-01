@@ -218,6 +218,33 @@ const isZeroVector = (vector: Float32Array): boolean => {
   return true;
 };
 
+/** True when `chunk` has no finite acoustic variation above the silence floor (after DC removal). */
+const isSilentChunk = (chunk: Float32Array): boolean => {
+  const n = chunk.length;
+  if (n === 0) return true;
+  let sum = 0;
+  let finiteCount = 0;
+  for (let i = 0; i < n; i++) {
+    const v = chunk[i]!;
+    if (Number.isFinite(v)) {
+      sum += v;
+      finiteCount++;
+    }
+  }
+  if (finiteCount === 0) return true;
+  const mean = sum / finiteCount;
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) {
+    const v = chunk[i]!;
+    if (Number.isFinite(v)) {
+      const d = v - mean;
+      sumSq += d * d;
+    }
+  }
+  const rms = Math.sqrt(sumSq / finiteCount);
+  return !Number.isFinite(rms) || rms <= 1e-6;
+};
+
 // ---------------------------------------------------------------------------
 // Main class
 // ---------------------------------------------------------------------------
@@ -241,6 +268,8 @@ export class LocalDiarizationBackend extends EventEmitter {
 
   private started = false;
   private stopped = false;
+  private disposed = false;
+  private runGeneration = 0;
   private inFlightAsync = 0;
   private pendingChain: Promise<void> = Promise.resolve();
 
@@ -271,7 +300,7 @@ export class LocalDiarizationBackend extends EventEmitter {
    * audio chunks.  Calling `start()` more than once is a no-op.
    */
   start(): void {
-    if (this.started) return;
+    if (this.disposed || this.started) return;
     this.started = true;
     this.stopped = false;
     this.extractor.on('chunk_ready', this._onChunkReady);
@@ -279,21 +308,23 @@ export class LocalDiarizationBackend extends EventEmitter {
 
   /**
    * Detach from the extractor and stop processing (any in-flight async
-   * extraction result is discarded so a closed session's cache is never
-   * repopulated).
+   * extraction result from before this stop is discarded, even if the backend
+   * is later restarted).
    */
   stop(): void {
     this.stopped = true;
+    this.runGeneration++;
     if (!this.started) return;
     this.started = false;
     this.extractor.off('chunk_ready', this._onChunkReady);
   }
 
   /**
-   * Stop processing and initiate disposal of any configured
+   * Stop processing permanently and initiate disposal of any configured
    * {@link SpeakerEmbedder}.
    */
   dispose(): void {
+    this.disposed = true;
     this.stop();
     if (this.embedder && typeof this.embedder.dispose === 'function') {
       try {
@@ -340,7 +371,12 @@ export class LocalDiarizationBackend extends EventEmitter {
 
   private readonly _onChunkReady = (chunk: Float32Array): void => {
     if (this.stopped) return;
+    // Detect silent/pure-DC input PCM before invoking any embedder so even a
+    // custom/ONNX model that emits a non-zero silence vector cannot create a
+    // bogus centroid or trigger expectedSpeakers merges.
+    if (isSilentChunk(chunk)) return;
 
+    const generation = this.runGeneration;
     let extracted: Float32Array | Promise<Float32Array>;
     try {
       extracted = this.embedder
@@ -362,7 +398,7 @@ export class LocalDiarizationBackend extends EventEmitter {
       this.pendingChain = this.pendingChain.then(async () => {
         try {
           const outcome = await settled;
-          if (this.stopped) return;
+          if (this.stopped || generation !== this.runGeneration) return;
           if (!outcome.ok) {
             this.emitError(outcome.error, true);
             return;
@@ -370,7 +406,7 @@ export class LocalDiarizationBackend extends EventEmitter {
           try {
             this.processEmbedding(outcome.value);
           } catch (error) {
-            if (!this.stopped) this.emitError(error, true);
+            if (!this.stopped && generation === this.runGeneration) this.emitError(error, true);
           }
         } finally {
           this.inFlightAsync--;
@@ -383,11 +419,11 @@ export class LocalDiarizationBackend extends EventEmitter {
     if (this.inFlightAsync > 0) {
       const syncEmbedding = extracted;
       this.pendingChain = this.pendingChain.then(() => {
-        if (this.stopped) return;
+        if (this.stopped || generation !== this.runGeneration) return;
         try {
           this.processEmbedding(syncEmbedding);
         } catch (error) {
-          if (!this.stopped) this.emitError(error, true);
+          if (!this.stopped && generation === this.runGeneration) this.emitError(error, true);
         }
       });
       return;
@@ -401,9 +437,9 @@ export class LocalDiarizationBackend extends EventEmitter {
   };
 
   private processEmbedding(embedding: Float32Array): void {
-    // Pure silence carries no speaker signal; skip so it never creates fake
-    // speakers or causes expectedSpeakers clustering to merge real speakers.
-    if (isZeroVector(embedding)) return;
+    // Only skip all-zero vectors from the built-in extractor; malformed empty
+    // or non-finite embeddings from custom/ONNX embedders must fail validation.
+    if (!this.embedder && isZeroVector(embedding)) return;
 
     const { speakerId: rawId, isNew, similarity } = this.cache.getOrCreateSpeaker(embedding);
     let speakerId = rawId;
@@ -518,10 +554,21 @@ export class LocalDiarizationBackend extends EventEmitter {
     let frameCount = 0;
     let fluxFrames = 0;
 
-    const frameStartLimit = n <= fftSize ? 1 : n - fftSize + 1;
+    const frameOffsets: number[] = [];
+    if (n <= fftSize) {
+      frameOffsets.push(0);
+    } else {
+      for (let offset = 0; offset <= n - fftSize; offset += hopSize) {
+        frameOffsets.push(offset);
+      }
+      const lastStart = n - fftSize;
+      if (frameOffsets[frameOffsets.length - 1] !== lastStart) {
+        frameOffsets.push(lastStart);
+      }
+    }
     const frameBuf = new Float32Array(fftSize);
 
-    for (let offset = 0; offset < frameStartLimit; offset += hopSize) {
+    for (const offset of frameOffsets) {
       const copyLen = Math.min(fftSize, n - offset);
       frameBuf.fill(0);
 

@@ -128,7 +128,7 @@ export class ProviderDiarizationBackend {
 
     for (const { word, index } of indexed) {
       const explicitSpeaker = word.speaker !== undefined && word.speaker !== '' ? word.speaker : null;
-      const speakerId = explicitSpeaker ?? lastSpeaker ?? firstLabelledSpeaker;
+      const speakerId: string = explicitSpeaker ?? lastSpeaker ?? firstLabelledSpeaker;
 
       // Check whether any other speaker is still actively speaking at word.start.
       let hasActiveOtherOverlap = false;

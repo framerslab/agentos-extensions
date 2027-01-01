@@ -117,6 +117,7 @@ export class DiarizationEngine implements IDiarizationEngine {
             modelPath: config.onnxModelPath,
             inputName: config.onnxInputName,
             outputName: config.onnxOutputName,
+            inputShape: config.onnxInputShape,
           })
         : undefined);
 

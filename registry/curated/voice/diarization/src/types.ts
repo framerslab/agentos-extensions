@@ -220,6 +220,9 @@ export interface DiarizationConfig {
   /** Optional ONNX output tensor name override (defaults to the model's first output). */
   onnxOutputName?: string;
 
+  /** Optional ONNX input tensor shape (`'2d'` = `[1, samples]`, `'1d'` = `[samples]`). @defaultValue '2d' */
+  onnxInputShape?: '2d' | '1d';
+
   /**
    * Optional custom {@link SpeakerEmbedder} instance (takes precedence over
    * `onnxModelPath` and the built-in spectral extractor).
