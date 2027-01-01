@@ -1,6 +1,6 @@
 # Diarization
 
-This pack registers a speaker diarization engine for the AgentOS voice pipeline. It consumes speaker labels from speech-to-text transcript events, or runs an experimental local backend that matches time-domain audio statistics by cosine similarity.
+This pack registers a speaker diarization engine for the AgentOS voice pipeline. It consumes speaker labels from speech-to-text transcript events (with sequential turn and overlapping-speech separation), or runs an offline local backend combining FFT spectral/vocal feature extraction, optional ONNX speaker-embedding inference, cosine-similarity matching, and live agglomerative centroid clustering.
 
 ## Installation
 
@@ -8,7 +8,7 @@ This pack registers a speaker diarization engine for the AgentOS voice pipeline.
 npm install @framers/agentos-ext-diarization
 ```
 
-Peer dependencies: `@framers/agentos` (`>=0.10.40`) and optional `onnxruntime-node` (`^1.18.0`). No code in the pack loads `onnxruntime-node`.
+Peer dependencies: `@framers/agentos` (`>=0.10.40`) and optional `onnxruntime-node` (`^1.18.0`, loaded lazily only when `onnxModelPath` or `OnnxSpeakerEmbedder` is used).
 
 ## Usage
 
@@ -30,20 +30,26 @@ The pack factory ignores its context. These settings belong to the engine's `sta
 | --- | --- | --- | --- | --- |
 | `backend` | None | None | No | `local` |
 | `similarityThreshold` | None | None | No | `0.7` |
+| `expectedSpeakers` | None | None | No | Unset; when set (positive integer), enables live `ClusteringStrategy` merging capped at this count unless `enableAutoMerge` is `false` |
+| `mergeThreshold` | None | None | No | `0.85` (in `[-1, 1]`; enables live merging when explicitly provided unless `enableAutoMerge` is `false`) |
+| `enableAutoMerge` | None | None | No | `true` when `expectedSpeakers` or `mergeThreshold` is set, else `false` |
 | `chunkSizeMs` | None | None | No | `1500` milliseconds |
 | `overlapMs` | None | None | No | `500` milliseconds |
 | `sampleRate` | None | None | No | `16000` Hz |
-| `expectedSpeakers` | None | None | No | Unset; declared but not read by `startSession` |
-
-The exported `ClusteringStrategy` accepts `mergeThreshold`, defaulting to `0.85`, and its `mergeClusters` method accepts optional `expectedSpeakers`. Sessions do not invoke this strategy.
+| `onnxModelPath` | None | None | No | Unset; path to a local `.onnx` speaker-embedding model |
+| `onnxInputName` | None | None | No | Model's first input tensor |
+| `onnxOutputName` | None | None | No | Model's first output tensor |
+| `embedder` | None | None | No | Built-in 16-dim FFT spectral/vocal extractor |
 
 ## Notes
 
-Local sessions accept PCM samples in `Float32Array` frames through `pushAudio`, emit `speaker_identified` once per audio chunk with that chunk's label, and label transcripts with the most recently identified speaker. `enrollSpeaker` is synchronous; it registers a reference voiceprint and overwrites an existing voiceprint with the same identifier. Local feature extraction splits each chunk into four equal time slices and computes RMS energy, energy position, zero-crossing rate and mean sample difference for each; it computes no spectrum and uses no ONNX model, so it does not reliably tell two voices apart. It is for demos and testing. Local transcript end times are estimated from text length, and confidence is fixed.
+Local sessions accept PCM samples in `Float32Array` frames through `pushAudio`, emit `speaker_identified` once per non-silent audio chunk with that chunk's label and confidence (`0.7` for a newly created speaker, cosine similarity clamped to `[0, 1]` for a matched or force-merged speaker), emit `speakers_merged` when live or explicit clustering collapses drifted centroids (preserving enrolled names over `Speaker_N`), and emit `error` to attached listeners if embedding extraction, dimension checks, or backend processing fail. `enrollSpeaker` is synchronous; it registers a reference voiceprint and overwrites an existing voiceprint with the same identifier. `session.centroids` returns a defensive snapshot of current centroids, and `session.mergeClusters(expectedSpeakers?)` runs agglomerative merging on demand.
 
-Provider sessions ignore audio and enrollment calls. `labelTranscript` selects the most frequent word-level speaker label and gives the whole transcript event to it, so overlapping speech is not separated; it returns `null` when labels are absent. Both backends emit `segment_ready` for a labelled transcript. Sessions emit no `error` event.
+The built-in local extractor computes Hann-windowed radix-2 FFT spectra across 8 log-spaced speech bands (80 Hz–8 kHz), spectral centroid, 85% rolloff, bandwidth, flatness, autocorrelation pitch proxy (70–400 Hz), zero-crossing rate, RMS energy, and spectral flux. For production accuracy in noisy rooms, pass `onnxModelPath` (loaded lazily via `OnnxSpeakerEmbedder` and optional `onnxruntime-node`) or a custom `SpeakerEmbedder`. Local transcript end times are estimated from text length.
 
-The overlap must produce fewer samples than the chunk size, or session creation throws a `RangeError`. The extractor uses the configured sample rate without resampling incoming frames. `close` stops local processing, discards buffered audio, clears every speaker centroid and enrolled voiceprint, emits `close`, clears listeners, and causes subsequent audio, transcript and enrollment inputs to be ignored. Speaker vectors exist only in process memory and are never written or sent anywhere.
+Provider sessions ignore audio and enrollment calls. `labelTranscript` selects the most frequent word-level speaker label and returns a single `DiarizedSegment | null`. `labelTranscriptSegments` splits sequential speaker turns into ordered segments and separates overlapping cross-talk into coherent per-speaker segments flagged with `overlapping: true`, emitting `segment_ready` for each segment and returning `[]` when no word carries a speaker label.
+
+The overlap must produce fewer samples than the chunk size, `expectedSpeakers` (when set) must be a positive integer, and `mergeThreshold` (when set) must be in `[-1, 1]`, or session creation throws a `RangeError`. The extractor uses the configured sample rate without resampling incoming frames. `close` stops local processing, discards buffered audio and late in-flight async extractions, clears every speaker centroid and enrolled voiceprint, initiates disposal of any ONNX/custom embedder (draining in-flight ONNX runs before native release), emits `close`, clears listeners, and causes subsequent audio, transcript and enrollment inputs to be ignored. Speaker vectors exist only in process memory and are never written or sent anywhere.
 
 ## License
 

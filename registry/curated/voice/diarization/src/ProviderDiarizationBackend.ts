@@ -1,18 +1,26 @@
-// @ts-nocheck
 /**
  * @file ProviderDiarizationBackend.ts
- * @description Thin adapter that extracts speaker labels from STT provider
- * transcript events containing word-level speaker annotations.
+ * @description Extracts speaker labels from STT provider transcript events
+ * containing word-level speaker annotations, supporting both single-segment
+ * majority attribution and multi-speaker / overlapping-speech separation.
  *
  * Many cloud STT providers (Deepgram, AssemblyAI, …) support native
  * diarization that produces a `speaker` label on each word in the transcript.
- * This backend consumes those events and re-emits them as
- * {@link DiarizedSegment} objects without any additional compute.
+ * This backend consumes those events and produces {@link DiarizedSegment}
+ * entries without any additional audio compute.
  *
  * @module diarization/ProviderDiarizationBackend
  */
 
 import type { TranscriptEvent, DiarizedSegment, TranscriptWord } from './types.js';
+
+interface SegmentBuilder {
+  speakerId: string;
+  words: TranscriptWord[];
+  startSec: number;
+  endSec: number;
+  firstIndex: number;
+}
 
 // ---------------------------------------------------------------------------
 // Main class
@@ -21,15 +29,16 @@ import type { TranscriptEvent, DiarizedSegment, TranscriptWord } from './types.j
 /**
  * Extracts speaker labels from word-level STT results.
  *
- * Stateless — each call to {@link pushTranscriptEvent} is independent.  The
- * caller is responsible for any session-level bookkeeping.
+ * Stateless — each call to {@link pushTranscriptEvent} or
+ * {@link pushTranscriptSegments} is independent.
  *
  * @example
  * ```ts
  * const backend = new ProviderDiarizationBackend();
  * sttSession.on('transcript', (event) => {
- *   const segment = backend.pushTranscriptEvent(event);
- *   if (segment) console.log(segment.speakerId, segment.text);
+ *   for (const segment of backend.pushTranscriptSegments(event)) {
+ *     console.log(segment.speakerId, segment.text, segment.overlapping);
+ *   }
  * });
  * ```
  */
@@ -39,15 +48,13 @@ export class ProviderDiarizationBackend {
   // -------------------------------------------------------------------------
 
   /**
-   * Process a transcript event and extract the dominant speaker label.
+   * Process a transcript event and extract the dominant speaker label as a
+   * single {@link DiarizedSegment}.
    *
    * The dominant speaker is determined by majority vote across the word-level
    * `speaker` annotations.  If no words carry speaker labels, `null` is
-   * returned.
-   *
-   * For final transcripts (`isFinal: true`) the returned segment covers the
-   * full utterance.  For interim transcripts the segment is a best-effort
-   * approximation based on the current words.
+   * returned.  To separate multi-speaker turns and overlapping cross-talk into
+   * individual segments, use {@link pushTranscriptSegments}.
    *
    * @param event - Transcript event from an STT provider session.
    * @returns A {@link DiarizedSegment} if speaker information is available,
@@ -60,21 +67,15 @@ export class ProviderDiarizationBackend {
       return null;
     }
 
-    // Collect all words that have a speaker label.
     const labelledWords = words.filter((w) => w.speaker !== undefined && w.speaker !== '');
 
     if (labelledWords.length === 0) {
       return null;
     }
 
-    // Majority-vote for the dominant speaker in this transcript event.
     const speakerId = this.dominantSpeaker(labelledWords);
-
-    // Derive segment boundaries from word timestamps (seconds → milliseconds).
     const firstWord = labelledWords[0]!;
     const lastWord = labelledWords[labelledWords.length - 1]!;
-
-    // Average per-word confidence (default 1 if not present).
     const avgConfidence =
       labelledWords.reduce((sum, w) => sum + (w.confidence ?? 1), 0) / labelledWords.length;
 
@@ -85,6 +86,133 @@ export class ProviderDiarizationBackend {
       endMs: Math.round(lastWord.end * 1000),
       confidence: avgConfidence,
     };
+  }
+
+  /**
+   * Separate a transcript event into per-speaker {@link DiarizedSegment}
+   * entries, preserving sequential turn switches and separating overlapping
+   * speech (cross-talk).
+   *
+   * - Sequential turns (speaker A finishes before speaker B starts) emit
+   *   distinct segments in chronological order.
+   * - Overlapping turns (speaker B begins before speaker A's active turn has
+   *   ended) keep each speaker's words coherent in their own segment and set
+   *   `overlapping: true` on each intersecting segment.
+   * - Once an overlapping interval finishes and another speaker has intervened,
+   *   a subsequent utterance by an earlier speaker begins a fresh turn rather
+   *   than bridging across the gap.
+   * - Unlabelled words inherit the most recently active speaker (or the first
+   *   labelled speaker for leading unlabelled words); if no word in the event
+   *   carries a speaker label, an empty array is returned.
+   *
+   * @param event - Transcript event from an STT provider session.
+   * @returns Chronologically ordered list of per-speaker segments.
+   */
+  pushTranscriptSegments(event: TranscriptEvent): DiarizedSegment[] {
+    const words = event.words;
+    if (!words || words.length === 0) return [];
+
+    // Resolve word list in start-time order while preserving original index as tie-breaker.
+    const indexed = words.map((word, index) => ({ word, index }));
+    indexed.sort((a, b) => a.word.start - b.word.start || a.index - b.index);
+
+    const firstLabelled = indexed.find(
+      (item) => item.word.speaker !== undefined && item.word.speaker !== '',
+    );
+    if (!firstLabelled) return [];
+    const firstLabelledSpeaker = firstLabelled.word.speaker!;
+
+    const activeBySpeaker = new Map<string, SegmentBuilder>();
+    const completed: SegmentBuilder[] = [];
+    let lastSpeaker: string | null = null;
+
+    for (const { word, index } of indexed) {
+      const explicitSpeaker = word.speaker !== undefined && word.speaker !== '' ? word.speaker : null;
+      const speakerId = explicitSpeaker ?? lastSpeaker ?? firstLabelledSpeaker;
+
+      // Check whether any other speaker is still actively speaking at word.start.
+      let hasActiveOtherOverlap = false;
+      for (const [otherSpeaker, builder] of activeBySpeaker) {
+        if (otherSpeaker !== speakerId && builder.endSec > word.start) {
+          hasActiveOtherOverlap = true;
+          break;
+        }
+      }
+
+      // Finalise any other speaker's active segment that already finished before word.start.
+      for (const [otherSpeaker, builder] of activeBySpeaker) {
+        if (otherSpeaker !== speakerId && builder.endSec <= word.start) {
+          completed.push(builder);
+          activeBySpeaker.delete(otherSpeaker);
+        }
+      }
+
+      // If this speaker's previous segment already ended, another speaker
+      // intervened, and no active overlap remains, start a fresh turn instead
+      // of bridging across the gap.
+      const prevSelf = activeBySpeaker.get(speakerId);
+      if (
+        prevSelf &&
+        prevSelf.endSec <= word.start &&
+        lastSpeaker !== null &&
+        lastSpeaker !== speakerId &&
+        !hasActiveOtherOverlap
+      ) {
+        completed.push(prevSelf);
+        activeBySpeaker.delete(speakerId);
+      }
+
+      const existing = activeBySpeaker.get(speakerId);
+      if (existing) {
+        existing.words.push(word);
+        if (word.start < existing.startSec) existing.startSec = word.start;
+        if (word.end > existing.endSec) existing.endSec = word.end;
+      } else {
+        activeBySpeaker.set(speakerId, {
+          speakerId,
+          words: [word],
+          startSec: word.start,
+          endSec: word.end,
+          firstIndex: index,
+        });
+      }
+
+      lastSpeaker = speakerId;
+    }
+
+    for (const builder of activeBySpeaker.values()) {
+      completed.push(builder);
+    }
+
+    completed.sort((a, b) => a.startSec - b.startSec || a.firstIndex - b.firstIndex);
+
+    const singleWholeEvent = completed.length === 1 && completed[0]!.words.length === words.length;
+
+    const segments: DiarizedSegment[] = completed.map((builder) => {
+      const avgConfidence =
+        builder.words.reduce((sum, w) => sum + (w.confidence ?? 1), 0) / builder.words.length;
+      return {
+        speakerId: builder.speakerId,
+        text: singleWholeEvent ? event.text : builder.words.map((w) => w.word).join(' '),
+        startMs: Math.round(builder.startSec * 1000),
+        endMs: Math.round(builder.endSec * 1000),
+        confidence: avgConfidence,
+      };
+    });
+
+    // Flag segments whose time ranges intersect another speaker's segment.
+    for (let i = 0; i < segments.length; i++) {
+      for (let j = i + 1; j < segments.length; j++) {
+        const a = segments[i]!;
+        const b = segments[j]!;
+        if (a.speakerId !== b.speakerId && a.startMs < b.endMs && b.startMs < a.endMs) {
+          a.overlapping = true;
+          b.overlapping = true;
+        }
+      }
+    }
+
+    return segments;
   }
 
   // -------------------------------------------------------------------------

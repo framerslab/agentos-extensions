@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * @file ClusteringStrategy.ts
  * @description Agglomerative clustering to merge drifted speaker centroids.
@@ -108,10 +107,14 @@ export class ClusteringStrategy {
 
       if (!shouldMergeDueToThreshold && !shouldMergeDueToCount) break;
 
-      // Merge ids[bestJ] into ids[bestI] (keep the lexicographically earlier
-      // ID as the canonical one for determinism).
-      const keepId = ids[bestI]!;
-      const dropId = ids[bestJ]!;
+      // Prefer an enrolled (non-generated) speaker name over an anonymous
+      // `Speaker_N` identifier; otherwise keep the earlier ID for determinism.
+      const idA = ids[bestI]!;
+      const idB = ids[bestJ]!;
+      const isAutoA = /^Speaker_\d+$/.test(idA);
+      const isAutoB = /^Speaker_\d+$/.test(idB);
+      const keepId = isAutoA && !isAutoB ? idB : idA;
+      const dropId = keepId === idA ? idB : idA;
 
       // Average the two centroids (equal weight — simple heuristic).
       const keepEmb = working.get(keepId)!;

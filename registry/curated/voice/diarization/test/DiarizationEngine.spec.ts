@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * @file DiarizationEngine.spec.ts
  * @description Integration tests for {@link DiarizationEngine} and
@@ -79,7 +78,7 @@ describe('DiarizationEngine', () => {
     const engine = new DiarizationEngine();
     const session = engine.startSession({ chunkSizeMs: 100, overlapMs: 20, sampleRate: 16_000 });
 
-    const identified = vi.fn<[SpeakerIdentified], void>();
+    const identified = vi.fn<(payload: SpeakerIdentified) => void>();
     session.on('speaker_identified', identified);
 
     // Push 120 ms of audio (> 100 ms chunk size) to trigger chunk_ready.
@@ -106,7 +105,7 @@ describe('DiarizationEngine', () => {
       similarityThreshold: 0.5,  // lower threshold so enrollment is easier to match
     });
 
-    const identified = vi.fn<[SpeakerIdentified], void>();
+    const identified = vi.fn<(payload: SpeakerIdentified) => void>();
     session.on('speaker_identified', identified);
 
     // Enrol Alice with an embedding derived from the same audio we'll push.

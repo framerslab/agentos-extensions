@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * @file index.ts
  * @description Pack factory for the Diarization extension pack.
@@ -8,7 +7,7 @@
  * import { createDiarizationEngine } from '@framers/agentos-ext-diarization';
  *
  * const engine = createDiarizationEngine();
- * const session = engine.startSession({ backend: 'local' });
+ * const session = engine.startSession({ backend: 'local', expectedSpeakers: 2 });
  * session.on('speaker_identified', ({ speakerId }) => console.log(speakerId));
  * ```
  *
@@ -98,9 +97,24 @@ export function createExtensionPack(_context: ExtensionPackContext): ExtensionPa
 
 export * from './types.js';
 export { DiarizationEngine } from './DiarizationEngine.js';
-export { DiarizationSession } from './DiarizationSession.js';
+export {
+  DiarizationSession,
+  type BackendDescriptor,
+  type LocalBackendDescriptor,
+  type ProviderBackendDescriptor,
+} from './DiarizationSession.js';
 export { SpeakerEmbeddingCache, cosineSimilarity } from './SpeakerEmbeddingCache.js';
 export { ClusteringStrategy } from './ClusteringStrategy.js';
 export { SlidingWindowExtractor } from './SlidingWindowExtractor.js';
 export { ProviderDiarizationBackend } from './ProviderDiarizationBackend.js';
-export { LocalDiarizationBackend } from './LocalDiarizationBackend.js';
+export {
+  LocalDiarizationBackend,
+  type LocalDiarizationBackendOptions,
+} from './LocalDiarizationBackend.js';
+export {
+  OnnxSpeakerEmbedder,
+  type OnnxInferenceSessionLike,
+  type OnnxRuntimeLike,
+  type OnnxSpeakerEmbedderOptions,
+  type OnnxTensorLike,
+} from './OnnxSpeakerEmbedder.js';

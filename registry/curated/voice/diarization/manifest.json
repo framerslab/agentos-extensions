@@ -1,7 +1,7 @@
 {
   "name": "@framers/agentos-ext-diarization",
   "version": "0.2.4",
-  "description": "Speaker diarization from STT provider labels, with an experimental local backend",
+  "description": "Speaker diarization from STT provider labels (with turn and overlap separation) and an offline local spectral/ONNX backend with live clustering",
   "kind": "diarization-provider",
   "extensionId": "diarization",
   "entryPoint": "./dist/index.js"
