@@ -345,6 +345,13 @@ describe('Live centroid clustering in DiarizationSession', () => {
   });
 
   it('preserves enrolled speaker names over Speaker_N, skips silence under expectedSpeakers, and honors mergeThreshold', () => {
+    const vec16 = (a: number, b: number): Float32Array => {
+      const v = new Float32Array(16);
+      v[0] = a;
+      v[1] = b;
+      return v;
+    };
+
     const engine = new DiarizationEngine();
     const session = engine.startSession({
       backend: 'local',
@@ -356,25 +363,43 @@ describe('Live centroid clustering in DiarizationSession', () => {
     });
 
     // Speaker_0 exists first, Alice is enrolled later with a nearly identical vector -> Alice wins.
-    session.enrollSpeaker('Speaker_0', new Float32Array([1, 0.01, 0, 0]));
-    session.enrollSpeaker('Alice', new Float32Array([1, 0.02, 0, 0]));
-    session.enrollSpeaker('Bob', new Float32Array([0, 1, 0, 0]));
+    session.enrollSpeaker('Speaker_0', vec16(1, 0.01));
+    session.enrollSpeaker('Alice', vec16(1, 0.02));
+    session.enrollSpeaker('Bob', vec16(0, 1));
 
     const merges = session.mergeClusters();
     expect(merges.get('Speaker_0')).toBe('Alice');
     expect(session.centroids.has('Alice')).toBe(true);
     expect(session.centroids.has('Bob')).toBe(true);
     expect(session.centroids.size).toBe(2);
-
-    // Pushing silence must not create a third centroid or merge Alice and Bob.
-    const onIdentified = vi.fn();
-    session.on('speaker_identified', onIdentified);
-    session.pushAudio({ samples: new Float32Array(2000), sampleRate: SAMPLE_RATE, timestamp: 0 });
-    expect(onIdentified).not.toHaveBeenCalled();
-    expect(session.centroids.size).toBe(2);
     expect(() => session.mergeClusters(0)).toThrow(RangeError);
-
     session.close();
+
+    // With auto-merge enabled and matching 16-dim enrolled speakers, silence must neither
+    // emit an error nor create/merge centroids.
+    const autoSession = engine.startSession({
+      backend: 'local',
+      chunkSizeMs: 100,
+      overlapMs: 20,
+      expectedSpeakers: 2,
+      mergeThreshold: 0.9,
+      enableAutoMerge: true,
+    });
+    autoSession.enrollSpeaker('Alice', vec16(1, 0));
+    autoSession.enrollSpeaker('Bob', vec16(0, 1));
+
+    const onIdentified = vi.fn();
+    const onError = vi.fn();
+    autoSession.on('speaker_identified', onIdentified);
+    autoSession.on('error', onError);
+    autoSession.pushAudio({ samples: new Float32Array(2000), sampleRate: SAMPLE_RATE, timestamp: 0 });
+    expect(onError).not.toHaveBeenCalled();
+    expect(onIdentified).not.toHaveBeenCalled();
+    expect(autoSession.centroids.size).toBe(2);
+    expect(autoSession.centroids.has('Alice')).toBe(true);
+    expect(autoSession.centroids.has('Bob')).toBe(true);
+
+    autoSession.close();
   });
 
   it('rejects non-positive expectedSpeakers and out-of-range mergeThreshold in any mode', () => {
@@ -447,6 +472,70 @@ describe('Live centroid clustering in DiarizationSession', () => {
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect((onError.mock.calls[0]![0] as Error).message).toMatch(/must not be empty/i);
+    session.close();
+  });
+
+  it('emits error for non-finite embeddings like [NaN, 0] instead of treating them as silence', () => {
+    const engine = new DiarizationEngine();
+    const session = engine.startSession({
+      chunkSizeMs: 100,
+      overlapMs: 20,
+      embedder: { extract: () => new Float32Array([Number.NaN, 0]) },
+    });
+
+    const onError = vi.fn();
+    session.on('error', onError);
+    session.pushAudio(makeVoiceFrame([220], 120));
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect((onError.mock.calls[0]![0] as Error).message).toMatch(/finite/i);
+    session.close();
+  });
+
+  it('keeps queued sync chunks strictly ordered when a new sync chunk arrives right after an async chunk', async () => {
+    let resolveFirst!: (v: Float32Array) => void;
+    let call = 0;
+    const mixedEmbedder: SpeakerEmbedder = {
+      extract: () => {
+        call++;
+        if (call === 1) {
+          return new Promise<Float32Array>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        if (call === 2) return new Float32Array([0, 1, 0, 0]); // Bob (queued sync)
+        return new Float32Array([0, 0, 1, 0]); // Carol (arrives right after async finishes)
+      },
+    };
+
+    const engine = new DiarizationEngine();
+    const session = engine.startSession({
+      chunkSizeMs: 100,
+      overlapMs: 20,
+      embedder: mixedEmbedder,
+    });
+    session.enrollSpeaker('Alice', new Float32Array([1, 0, 0, 0]));
+    session.enrollSpeaker('Bob', new Float32Array([0, 1, 0, 0]));
+    session.enrollSpeaker('Carol', new Float32Array([0, 0, 1, 0]));
+
+    const order: string[] = [];
+    session.on('speaker_identified', (p: SpeakerIdentified) => {
+      order.push(p.speakerId);
+      if (p.speakerId === 'Alice') {
+        // Push chunk 3 in a microtask after Alice's handler finishes (when async count would hit 0
+        // if queued sync chunks were not tracked) while Bob is still queued on pendingChain.
+        queueMicrotask(() => {
+          session.pushAudio(makeVoiceFrame([320], 100));
+        });
+      }
+    });
+
+    session.pushAudio(makeVoiceFrame([220], 110)); // chunk 1 (async -> Alice)
+    session.pushAudio(makeVoiceFrame([260], 100)); // chunk 2 (sync -> queued Bob)
+    resolveFirst(new Float32Array([1, 0, 0, 0]));
+
+    await new Promise((r) => setTimeout(r, 25));
+    expect(order).toEqual(['Alice', 'Bob', 'Carol']);
     session.close();
   });
 });

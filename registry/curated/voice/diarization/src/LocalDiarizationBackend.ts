@@ -212,8 +212,10 @@ const isPromiseLike = <T>(value: unknown): value is PromiseLike<T> =>
   typeof (value as { then?: unknown }).then === 'function';
 
 const isZeroVector = (vector: Float32Array): boolean => {
+  if (vector.length === 0) return false;
   for (let i = 0; i < vector.length; i++) {
-    if (Math.abs(vector[i] ?? 0) > 1e-12) return false;
+    const value = vector[i]!;
+    if (!Number.isFinite(value) || Math.abs(value) > 1e-12) return false;
   }
   return true;
 };
@@ -415,15 +417,18 @@ export class LocalDiarizationBackend extends EventEmitter {
       return;
     }
 
-    // Preserve strict arrival order if an async chunk is still in flight.
+    // Preserve strict arrival order while any earlier chunk is still queued.
     if (this.inFlightAsync > 0) {
       const syncEmbedding = extracted;
+      this.inFlightAsync++;
       this.pendingChain = this.pendingChain.then(() => {
-        if (this.stopped || generation !== this.runGeneration) return;
         try {
+          if (this.stopped || generation !== this.runGeneration) return;
           this.processEmbedding(syncEmbedding);
         } catch (error) {
           if (!this.stopped && generation === this.runGeneration) this.emitError(error, true);
+        } finally {
+          this.inFlightAsync--;
         }
       });
       return;
@@ -437,9 +442,11 @@ export class LocalDiarizationBackend extends EventEmitter {
   };
 
   private processEmbedding(embedding: Float32Array): void {
-    // Only skip all-zero vectors from the built-in extractor; malformed empty
-    // or non-finite embeddings from custom/ONNX embedders must fail validation.
-    if (!this.embedder && isZeroVector(embedding)) return;
+    const firstCentroid = this.cache.centroids.values().next().value as Float32Array | undefined;
+    const matchesDimension = !firstCentroid || firstCentroid.length === embedding.length;
+    // Only skip valid all-zero vectors from the built-in extractor; malformed empty,
+    // non-finite, or mismatched-dimension embeddings must fail validation.
+    if (!this.embedder && matchesDimension && isZeroVector(embedding)) return;
 
     const { speakerId: rawId, isNew, similarity } = this.cache.getOrCreateSpeaker(embedding);
     let speakerId = rawId;
