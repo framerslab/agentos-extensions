@@ -20,6 +20,7 @@ interface SegmentBuilder {
   startSec: number;
   endSec: number;
   firstIndex: number;
+  interruptedByOther: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,12 +131,13 @@ export class ProviderDiarizationBackend {
       const explicitSpeaker = word.speaker !== undefined && word.speaker !== '' ? word.speaker : null;
       const speakerId: string = explicitSpeaker ?? lastSpeaker ?? firstLabelledSpeaker;
 
-      // Check whether any other speaker is still actively speaking at word.start.
+      // Check whether any other speaker is still actively speaking at word.start
+      // and mark any overlapping other-speaker builders as interrupted.
       let hasActiveOtherOverlap = false;
       for (const [otherSpeaker, builder] of activeBySpeaker) {
         if (otherSpeaker !== speakerId && builder.endSec > word.start) {
           hasActiveOtherOverlap = true;
-          break;
+          builder.interruptedByOther = true;
         }
       }
 
@@ -148,14 +150,13 @@ export class ProviderDiarizationBackend {
       }
 
       // If this speaker's previous segment already ended, another speaker
-      // intervened, and no active overlap remains, start a fresh turn instead
-      // of bridging across the gap.
+      // intervened during it, and no active overlap remains, start a fresh turn
+      // instead of bridging across the gap.
       const prevSelf = activeBySpeaker.get(speakerId);
       if (
         prevSelf &&
         prevSelf.endSec <= word.start &&
-        lastSpeaker !== null &&
-        lastSpeaker !== speakerId &&
+        (prevSelf.interruptedByOther || (lastSpeaker !== null && lastSpeaker !== speakerId)) &&
         !hasActiveOtherOverlap
       ) {
         completed.push(prevSelf);
@@ -174,6 +175,7 @@ export class ProviderDiarizationBackend {
           startSec: word.start,
           endSec: word.end,
           firstIndex: index,
+          interruptedByOther: hasActiveOtherOverlap,
         });
       }
 
@@ -201,11 +203,13 @@ export class ProviderDiarizationBackend {
     });
 
     // Flag segments whose time ranges intersect another speaker's segment.
+    // Segments are sorted by startMs, so we can stop once b starts at or after a ends.
     for (let i = 0; i < segments.length; i++) {
+      const a = segments[i]!;
       for (let j = i + 1; j < segments.length; j++) {
-        const a = segments[i]!;
         const b = segments[j]!;
-        if (a.speakerId !== b.speakerId && a.startMs < b.endMs && b.startMs < a.endMs) {
+        if (b.startMs >= a.endMs) break;
+        if (a.speakerId !== b.speakerId && a.startMs < b.endMs) {
           a.overlapping = true;
           b.overlapping = true;
         }

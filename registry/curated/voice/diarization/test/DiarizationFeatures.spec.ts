@@ -743,4 +743,26 @@ describe('ProviderDiarizationBackend multi-speaker & overlap separation', () => 
     });
     expect(unlabelled).toEqual([]);
   });
+
+  it('does not leak overlap flag onto a later turn after the same speaker spoke mid-overlap', () => {
+    const backend = new ProviderDiarizationBackend();
+
+    const segs = backend.pushTranscriptSegments({
+      text: 'A1 B A2 A3',
+      isFinal: true,
+      timestamp: 0,
+      words: [
+        { word: 'A1', start: 0.0, end: 1.0, speaker: 'Alice', confidence: 0.9 },
+        { word: 'B', start: 0.5, end: 2.0, speaker: 'Bob', confidence: 0.9 },
+        { word: 'A2', start: 1.5, end: 1.6, speaker: 'Alice', confidence: 0.9 },
+        { word: 'A3', start: 5.0, end: 6.0, speaker: 'Alice', confidence: 0.9 },
+      ],
+    });
+
+    expect(segs).toHaveLength(3);
+    expect(segs[0]).toMatchObject({ speakerId: 'Alice', text: 'A1 A2', startMs: 0, endMs: 1600, overlapping: true });
+    expect(segs[1]).toMatchObject({ speakerId: 'Bob', text: 'B', startMs: 500, endMs: 2000, overlapping: true });
+    expect(segs[2]).toMatchObject({ speakerId: 'Alice', text: 'A3', startMs: 5000, endMs: 6000 });
+    expect(segs[2]!.overlapping).toBeUndefined();
+  });
 });
