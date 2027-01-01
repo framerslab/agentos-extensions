@@ -1,7 +1,7 @@
 {
   "name": "@framers/agentos-ext-diarization",
   "version": "0.2.4",
-  "description": "Speaker diarization extension pack for AgentOS voice pipeline — provider delegation and local clustering",
+  "description": "Speaker diarization extension pack for AgentOS voice pipeline — provider turn/overlap separation and local spectral/ONNX clustering",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@framers/agentos": "^0.24.17",
+    "@types/node": "^22.0.0",
     "onnxruntime-node": "1.31.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"

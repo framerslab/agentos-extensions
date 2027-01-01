@@ -1,4 +1,3 @@
-// @ts-nocheck
 /**
  * @file DiarizationSession.spec.ts
  * @description Integration tests for what {@link DiarizationSession.close}
