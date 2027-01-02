@@ -48,7 +48,7 @@
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.12" },
   "repository": { "type": "git", "url": "git+https://github.com/framerslab/agentos-extensions.git", "directory": "registry/curated/meetings/zoom-rtms" },
   "homepage": "https://github.com/framerslab/agentos-extensions/tree/master/registry/curated/meetings/zoom-rtms#readme",
   "bugs": { "url": "https://github.com/framerslab/agentos-extensions/issues" }

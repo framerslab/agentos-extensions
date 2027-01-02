@@ -59,7 +59,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "peerDependencies": {
     "@aws-sdk/client-s3": "^3.0.0",

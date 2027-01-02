@@ -46,7 +46,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "peerDependencies": {
     "@framers/agentos": ">=0.10.40"
